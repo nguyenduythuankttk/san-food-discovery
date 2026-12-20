@@ -14,6 +14,7 @@ import (
 
 	"github.com/nguyenduythuankttk/PBL4/server/internal/device"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/upload"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/aiclient"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
@@ -27,7 +28,7 @@ const (
 	SessionIdle          = "idle"
 
 	sessionFPS     = 2                // app gửi bấy nhiêu khung/giây
-	sessionTimeout = 8 * time.Second  // quá thời gian này chưa chốt -> not_recognized
+	sessionTimeout = 10 * time.Second // quá thời gian này chưa chốt -> not_recognized (8 -> 10 s ngày 20/11)
 	sessionTTL     = 30 * time.Second // sau thời gian này phiên bị xoá -> 404
 )
 
@@ -174,11 +175,13 @@ func (s *Sessions) Frame(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxImageSize+64<<10)
 	fh, err := c.FormFile("file")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file (jpeg) required"})
+		if !bodyTooLarge(c, err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "file (jpeg) required"})
+		}
 		return
 	}
 	data, ok := readFormImage(c, fh)
-	if !ok {
+	if !ok || !upload.RequireImage(c, data) { // file giả: 415 như POST /scans, không gửi AI
 		return
 	}
 
@@ -243,7 +246,7 @@ func (s *Sessions) save(c *gin.Context, userID uuid.UUID, img []byte, result []a
 		return nil, false
 	}
 	res, err := s.h.svc.Create(c.Request.Context(), CreateInput{
-		UserID: userID, Source: PHONE, Image: img, ImageURL: url, ModelMetadata: model, Predictions: result, FramesConfirmed: &frames, StartedAt: &startedAt,
+		UserID: &userID, Source: PHONE, Image: img, ImageURL: url, ModelMetadata: model, Predictions: result, FramesConfirmed: &frames, StartedAt: &startedAt,
 	})
 	if err != nil {
 		s.h.images.Discard(c, []string{url})
@@ -269,10 +272,10 @@ func (s *Sessions) DeviceStart(c *gin.Context) {
 
 // GET /devices/me/latest (X-Device-Key)
 func (s *Sessions) DeviceLatestMe(c *gin.Context) {
-	s.deviceLatest(c, device.CurrentDeviceID(c))
+	s.deviceLatest(c, device.CurrentDeviceID(c), true)
 }
 
-// GET /devices/:id/latest (JWT, chủ hoặc thành viên thiết bị)
+// GET /devices/:id/latest (JWT, chủ thiết bị hoặc admin)
 func (s *Sessions) DeviceLatest(c *gin.Context) {
 	userID, ok := currentUser(c)
 	if !ok {
@@ -295,12 +298,13 @@ func (s *Sessions) DeviceLatest(c *gin.Context) {
 		}
 		return
 	}
-	s.deviceLatest(c, id)
+	s.deviceLatest(c, id, false)
 }
 
 // deviceLatest: scan đầu tiên của thiết bị trong timeout kể từ lúc bấm "Quét" -> confirmed.
 // Không cần biết scan tới từ đường nào (/devices/frames hay /devices/recognitions): cả 2 đều lưu device_id.
-func (s *Sessions) deviceLatest(c *gin.Context, deviceID uint) {
+// forDevice: máy quét hỏi -> kèm qr_content (QR mã nhận) khi lượt quét chưa ai nhận.
+func (s *Sessions) deviceLatest(c *gin.Context, deviceID uint, forDevice bool) {
 	s.mu.Lock()
 	started, ok := s.starts[deviceID]
 	s.mu.Unlock()
@@ -330,6 +334,10 @@ func (s *Sessions) deviceLatest(c *gin.Context, deviceID uint) {
 			return
 		}
 		out["status"], out["scan"] = SessionConfirmed, res
+		// chỉ máy quét nhận mã: chủ máy / admin xem kết quả trên web không nhận hộ lượt quét của khách
+		if forDevice && sc.UserID == nil && sc.ClaimCode != nil {
+			out["qr_content"] = ClaimQRPrefix + *sc.ClaimCode
+		}
 	case s.now().Sub(started) > sessionTimeout:
 		out["status"] = SessionNotRecognized
 	}

@@ -148,7 +148,7 @@ func (s *Service) sendOTP(key, to, code string) error {
 func (s *Service) sendLoop() {
 	for j := range s.mailQueue {
 		if err := sendOTPMail(s.mail, j.to, j.code); err != nil {
-			log.Printf("auth: gui OTP toi %s loi: %v", j.to, err)
+			log.Printf("auth: gửi OTP không thành công (%T)", err)
 			s.otps.drop(j.key) // gửi lỗi thì cho xin lại ngay
 		}
 	}
@@ -179,9 +179,11 @@ func sendOTPMail(m config.SMTPConfig, to, code string) error {
 	}
 	defer c.Close()
 	if ok, _ := c.Extension("STARTTLS"); ok {
-		if err := c.StartTLS(&tls.Config{ServerName: m.Host}); err != nil {
+		if err := c.StartTLS(&tls.Config{ServerName: m.Host, MinVersion: tls.VersionTLS12}); err != nil {
 			return err
 		}
+	} else if m.RequireTLS {
+		return errors.New("SMTP requires STARTTLS in production")
 	}
 	if m.User != "" {
 		if err := c.Auth(smtp.PlainAuth("", m.User, m.Password, m.Host)); err != nil {

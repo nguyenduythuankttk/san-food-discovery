@@ -27,26 +27,6 @@ data class Scan(
 )
 
 /**
- * Lượt bấm "Quét" của máy quét (GET /devices/:id/latest): [status] idle / scanning / confirmed / not_recognized;
- * [startedAt] = lúc bấm (chuỗi giờ server, dùng làm mã lượt); [scan] khác null khi confirmed.
- */
-data class DeviceLatest(val status: String, val startedAt: String?, val scan: Scan?) {
-    /** Lượt ĐÃ XONG và khác lượt làm mốc lúc mở Trang 4 -> mở Trang 5 / Trang 7. */
-    fun isNewOutcome(baselineStart: String?): Boolean =
-        (status == CONFIRMED || status == NOT_RECOGNIZED) && startedAt != null && startedAt != baselineStart
-
-    /** Mốc lúc mở Trang 4: lượt đang quét dở KHÔNG làm mốc (mở màn giữa lúc máy đang quét vẫn thấy kết quả). */
-    fun baseline(): String? = if (status == SCANNING) null else startedAt
-
-    companion object {
-        const val IDLE = "idle"
-        const val SCANNING = "scanning"
-        const val CONFIRMED = "confirmed"
-        const val NOT_RECOGNIZED = "not_recognized"
-    }
-}
-
-/**
  * Món ăn (GET /foods/:id). Các trường sau [imageUrls] theo HOP-DONG-DA-NGON-NGU mục 4.2 (A7); server chưa có đa ngôn ngữ
  * thì để mặc định: [lang] null = server cũ, nội dung luôn tiếng Việt.
  * [name], [description], [ingredients] theo ngôn ngữ server đã dùng ([lang]); [allergens] là MÃ (peanut, fish_sauce...),
@@ -184,10 +164,18 @@ data class Store(
     val hasOwner: Boolean = true,
     /** bị ẩn khỏi bản đồ vì điểm thấp (chỉ chủ quán thấy, qua GET /users/me/store) */
     val hidden: Boolean = false,
+    /** Chỉ có khi tìm quán theo món. Null khi không lọc món hoặc dùng server cũ. */
+    val foodAvailable: Boolean? = null,
 )
 
 /** Một dòng menu của quán (GET /stores/:id/menu). Cùng 1 món có thể có nhiều dòng theo cỡ (size). */
-data class MenuItem(val foodId: Long, val foodName: String, val isAvailable: Boolean)
+data class MenuItem(
+    val foodId: Long,
+    val foodName: String,
+    val isAvailable: Boolean,
+    val size: String = "",
+    val price: String = "",
+)
 
 internal fun parseStore(o: JSONObject): Store {
     val images = o.optJSONArray("images") ?: JSONArray()
@@ -206,6 +194,7 @@ internal fun parseStore(o: JSONObject): Store {
         phone = o.stringOrNull("phone")?.takeIf { it.isNotBlank() },
         hasOwner = o.optBoolean("has_owner", true),
         hidden = o.optBoolean("hidden", false),
+        foodAvailable = if (o.isNull("food_available")) null else o.optBoolean("food_available"),
     )
 }
 
@@ -213,4 +202,6 @@ internal fun parseMenuItem(o: JSONObject) = MenuItem(
     foodId = o.optLong("food_id"),
     foodName = o.optString("food_name"),
     isAvailable = o.optBoolean("is_available", true),
+    size = o.stringOrNull("size").orEmpty(),
+    price = o.stringOrNull("price").orEmpty(),
 )

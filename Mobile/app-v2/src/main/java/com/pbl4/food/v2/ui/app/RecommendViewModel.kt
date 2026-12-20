@@ -40,7 +40,7 @@ internal fun needsRecommendLoad(state: RecommendUiState, foodId: Long, located: 
 
 /**
  * ViewModel phần dữ liệu A11. Màn gọi [load] khi có món hạng 1 / món đã xác nhận (Trang 5) hoặc mở Thẻ món, kèm vị trí nếu
- * đã có quyền. Giao diện CHƯA làm (chưa có mockup, xem design-bump/khung-con-thieu.md).
+ * đã có quyền. Giao diện: khối quán gợi ý cuối Trang 6 (FoodDetailRoute); Trang 5 chưa dùng.
  */
 class RecommendViewModel(private val repo: () -> RecommendRepo = { AppGraph.recommendations }) : ViewModel() {
     private val _state = MutableStateFlow(RecommendUiState())

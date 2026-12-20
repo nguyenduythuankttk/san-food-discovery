@@ -63,6 +63,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import com.pbl4.food.v2.ui.components.BumpButton
+import com.pbl4.food.v2.data.validComment
+import com.pbl4.food.v2.data.draftAfterSend
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.ui.common.RemoteImage
 import com.pbl4.food.v2.ui.common.agoText
@@ -131,6 +134,10 @@ fun CommunityScreen(
     modifier: Modifier = Modifier,
     onEditPost: (FeedPost, String) -> Unit = { _, _ -> },
     onDeletePost: (FeedPost) -> Unit = {},
+    hasMore: Boolean = false,
+    loadingMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val c = BumpTheme.colors
     // mã bài đang sửa / đang hỏi xoá (giữ qua xoay màn)
@@ -167,7 +174,10 @@ fun CommunityScreen(
             Box(Modifier.padding(inner).fillMaxSize().paperGrain(c.ink, seed = 121)) {
                 when {
                     loading && posts.isEmpty() -> CircularProgressIndicator(color = c.turmeric, modifier = Modifier.align(Alignment.Center))
-                    errorRes != null && posts.isEmpty() -> CenterText(stringResource(errorRes))
+                    errorRes != null && posts.isEmpty() -> Column(Modifier.align(Alignment.Center).padding(side), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(errorRes), color = c.ink)
+                        BumpButton(stringResource(R.string.common_retry), onRetry)
+                    }
                     // mockup bump-man-thieu-5 "Cộng đồng trống": 2 bong bóng chat lòng kem, câu, nút "Viết bài đầu tiên"
                     posts.isEmpty() -> com.pbl4.food.v2.ui.components.EmptyState(
                         text = stringResource(R.string.community_empty),
@@ -186,12 +196,16 @@ fun CommunityScreen(
                             contentPadding = PaddingValues(horizontal = side, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp),
                         ) {
+                            errorRes?.let { item { Text(stringResource(it), color = c.ink) } }
                             items(posts, key = { it.id }) { post ->
                                 PostCard(
                                     post, onReact = { onReact(post, it) }, modifier = Modifier.clickable(role = Role.Button) { onOpen(post) },
                                     onEdit = if (post.mine) { { editingId = post.id } } else null,
                                     onDelete = if (post.mine) { { deletingId = post.id } } else null,
                                 )
+                            }
+                            if (hasMore) item {
+                                BumpButton(stringResource(R.string.common_load_more), onLoadMore, Modifier.fillMaxWidth(), loading = loadingMore)
                             }
                         }
                     }
@@ -214,7 +228,7 @@ fun PostDetailScreen(
     errorRes: Int?,
     onBack: () -> Unit,
     onReact: (Reaction) -> Unit,
-    onSend: (String) -> Unit,
+    onSend: (String, () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     /** Bài của mình: ⋯ -> Sửa mở hộp sửa caption (PUT /posts/:id). null = bài người khác (không có ⋯). */
     onEditCaption: ((String) -> Unit)? = null,
@@ -223,6 +237,10 @@ fun PostDetailScreen(
     /** Bình luận của mình ([CommentItem.mine]): (mã, chữ mới) / (mã). */
     onEditComment: (String, String) -> Unit = { _, _ -> },
     onDeleteComment: (String) -> Unit = {},
+    hasMoreComments: Boolean = false,
+    loadingMore: Boolean = false,
+    onLoadMoreComments: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val c = BumpTheme.colors
     var draft by rememberSaveable(post.id) { mutableStateOf("") }
@@ -274,9 +292,13 @@ fun PostDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    val send = { if (draft.isNotBlank() && !sending) { onSend(draft.trim()); draft = "" } }
+                    val send = { if (validComment(draft) && !sending) {
+                        val submitted = draft
+                        onSend(submitted.trim()) { draft = draftAfterSend(draft, submitted) }
+                    } }
+                    Column(Modifier.weight(1f)) {
                     BumpTextField(
-                        draft, { draft = it }, Modifier.weight(1f),
+                        draft, { draft = it }, Modifier.fillMaxWidth(),
                         placeholder = stringResource(R.string.community_comment_hint),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { send() }),
@@ -285,8 +307,10 @@ fun PostDetailScreen(
                         textStyle = scaled(BumpScale.sp(0.055f, 18f, 22f), FontWeight.SemiBold),
                         shape = RoundedCornerShape(50),
                     )
+                    Text("${draft.codePointCount(0, draft.length)}/1000", color = c.paper, style = BumpTheme.typography.label)
+                    }
                     Box(
-                        Modifier.size(max(bw * 0.12f, 48.dp)).clip(CircleShape).clickable(enabled = !sending, role = Role.Button) { send() },
+                        Modifier.size(max(bw * 0.12f, 48.dp)).clip(CircleShape).clickable(enabled = !sending && validComment(draft), role = Role.Button) { send() },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (sending) CircularProgressIndicator(color = c.turmeric, modifier = Modifier.size(24.dp))
@@ -310,12 +334,20 @@ fun PostDetailScreen(
                         )
                     }
                 }
-                errorRes?.let { item { Text(stringResource(it), style = BumpTheme.typography.label, color = c.paper, modifier = Modifier.padding(horizontal = side)) } }
+                errorRes?.let { item {
+                    Column(Modifier.padding(horizontal = side)) {
+                        Text(stringResource(it), style = BumpTheme.typography.label, color = c.paper)
+                        BumpButton(stringResource(R.string.common_retry), onRetry)
+                    }
+                } }
                 items(comments, key = { it.id }) { comment ->
                     CommentBubble(
                         comment, w, Modifier.padding(horizontal = side),
                         onEdit = { editingComment = comment.id }, onDelete = { deletingComment = comment.id },
                     )
+                }
+                if (hasMoreComments) item {
+                    BumpButton(stringResource(R.string.common_load_more), onLoadMoreComments, Modifier.fillMaxWidth().padding(horizontal = side), loading = loadingMore)
                 }
             }
         }
@@ -471,11 +503,11 @@ private fun CommunityPreviewSmall() = BumpTheme { CommunityScreen(PreviewFeed, f
 
 @Preview(name = "12 · Chi tiết bài · 393×852", widthDp = 393, heightDp = 852)
 @Composable
-private fun PostDetailPreview() = BumpTheme { PostDetailScreen(PreviewFeed[0], PreviewComments, false, null, {}, {}, {}) }
+private fun PostDetailPreview() = BumpTheme { PostDetailScreen(PreviewFeed[0], PreviewComments, false, null, {}, {}, { _, _ -> }) }
 
 @Preview(name = "12 · Chi tiết bài · cỡ chữ 1,3", widthDp = 393, heightDp = 852, fontScale = 1.3f)
 @Composable
-private fun PostDetailPreviewFont() = BumpTheme { PostDetailScreen(PreviewFeed[0], PreviewComments, false, null, {}, {}, {}) }
+private fun PostDetailPreviewFont() = BumpTheme { PostDetailScreen(PreviewFeed[0], PreviewComments, false, null, {}, {}, { _, _ -> }) }
 
 @Preview(name = "12 · Trống · tiếng Anh", locale = "en", widthDp = 393, heightDp = 852)
 @Composable

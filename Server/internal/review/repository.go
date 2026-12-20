@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -71,14 +72,45 @@ func (r *Repository) Find(ctx context.Context, targetID uint, reviewID bson.Obje
 	return &result, err
 }
 
-func (r *Repository) List(ctx context.Context, targetID uint, q ListQuery) (*ListResponse, error) {
+// List: 1 trang đánh giá + thống kê theo số sao + đánh giá của viewer ("" = khách)
+func (r *Repository) List(ctx context.Context, targetID uint, viewer string, q ListQuery) (*ListResponse, error) {
 	filter := bson.M{r.target.column(): targetID}
 	result := &ListResponse{Items: []Response{}, Page: q.Page, Size: q.Size}
-	var err error
-	if result.Total, err = r.coll.CountDocuments(ctx, filter); err != nil {
+	cur, err := r.coll.Aggregate(ctx, mongo.Pipeline{
+		{{Key: "$match", Value: filter}},
+		{{Key: "$group", Value: bson.M{"_id": "$score", "n": bson.M{"$sum": 1}}}},
+	})
+	if err != nil {
 		return nil, err
 	}
-	cur, err := r.coll.Find(ctx, filter, options.Find().
+	var scores []struct {
+		Score int   `bson:"_id"`
+		N     int64 `bson:"n"`
+	}
+	if err := cur.All(ctx, &scores); err != nil {
+		return nil, err
+	}
+	var sum int64
+	for _, s := range scores {
+		if s.Score >= 1 && s.Score <= 5 {
+			result.ScoreCounts[s.Score-1] = s.N
+		}
+		result.Total += s.N
+		sum += int64(s.Score) * s.N
+	}
+	if result.RatingCount = result.Total; result.Total > 0 {
+		result.Rating = float64(sum) / float64(result.Total)
+	}
+	if viewer != "" {
+		var mine Response
+		err := r.coll.FindOne(ctx, bson.M{r.target.column(): targetID, "user_id": viewer}).Decode(&mine)
+		if err == nil {
+			result.Mine = &mine
+		} else if !errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, err
+		}
+	}
+	cur, err = r.coll.Find(ctx, filter, options.Find().
 		SetSort(bson.D{{Key: "created_at", Value: -1}, {Key: "_id", Value: -1}}).
 		SetSkip(int64((q.Page-1)*q.Size)).SetLimit(int64(q.Size)))
 	if err != nil {

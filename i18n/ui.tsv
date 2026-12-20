@@ -37,7 +37,6 @@ strings_app.xml	#	 %1$s = địa chỉ máy chủ app đang gọi (API_URL lúc 
 strings_app.xml	login_server	Máy chủ: %1$s	Server: %1$s	サーバー: %1$s		app		0	
 strings_app.xml	detail_title	Chi tiết	Details	詳細		app		0	
 strings_app.xml	common_retry	Thử lại	Try again	再試行		app		0	
-strings_app.xml	scan_no_camera	Tài khoản này chưa có máy quét nào. Quay lại để quét món bằng camera điện thoại.				app		0	
 strings_app.xml									
 strings_app.xml	#	 Lỗi API (data/ErrorMessages.kt so khớp nguyên chuỗi lỗi tiếng Anh của server) 							
 strings_app.xml	error_network	Không kết nối được máy chủ. Kiểm tra WiFi và địa chỉ máy chủ.	Can't reach the server. Check your Wi-Fi and the server address.	サーバーに接続できません。Wi-Fiとサーバーのアドレスを確認してください。		app		0	
@@ -50,7 +49,7 @@ strings_app.xml	error_bad_request	Thông tin chưa hợp lệ, kiểm tra lại 
 strings_app.xml	error_forbidden	Tài khoản không có quyền làm việc này.	Your account isn't allowed to do this.	このアカウントにはこの操作の権限がありません。		app		0	
 strings_app.xml	error_server	Máy chủ đang gặp lỗi. Thử lại sau nhé.	The server ran into an error. Please try again later.	サーバーでエラーが発生しました。しばらくしてからお試しください。		app		0	
 strings_app.xml	error_email_in_use	Email này đã có tài khoản. Đăng nhập nhé.	This email already has an account. Please log in.	このメールアドレスは登録済みです。ログインしてください。		app		0	
-strings_app.xml	error_email_in_use_other	Email này đã có tài khoản khác dùng.				app	Đổi email: email mới đã thuộc tài khoản khác (error_email_in_use bảo đăng nhập, chỉ hợp lúc đăng ký)	0	
+strings_app.xml	error_email_in_use_other	Email này đã có tài khoản khác dùng.	This email is used by another account.	このメールアドレスは別のアカウントで使用されています。		app	Đổi email: email mới đã thuộc tài khoản khác (error_email_in_use bảo đăng nhập, chỉ hợp lúc đăng ký)	0	
 strings_app.xml	error_phone_in_use	Số điện thoại này đã có tài khoản khác dùng.	This phone number is already used by another account.	この電話番号は別のアカウントで使われています。		app		0	
 strings_app.xml	error_upload_unavailable	Máy chủ chưa bật tải ảnh.	The server hasn't enabled photo uploads.	サーバーで写真のアップロードが有効になっていません。		app		0	
 strings_app.xml	error_otp_invalid	Mã xác thực sai hoặc đã hết hạn.	The code is wrong or has expired.	認証コードが違うか、期限が切れています。		app		0	
@@ -59,6 +58,8 @@ strings_app.xml	error_password_too_long	Mật khẩu quá dài.	Password is too 
 strings_app.xml	error_too_far	Bạn đang ở xa quán (cần đứng trong 100 m) nên chưa check-in được.	You're too far from the store to check in (you need to be within 100 m).	お店から離れているためチェックインできません（100 m以内に近づいてください）。		app	100 m = CHECKIN_RADIUS_M mặc định	0	
 strings_app.xml	error_qr_invalid	Mã QR của quán không đúng hoặc đã cũ.	This store QR code is wrong or out of date.	お店のQRコードが正しくないか、古くなっています。		app		0	
 strings_app.xml	error_scan_session	Phiên quét đã hết, hãy quét lại.	The scan session has ended. Please scan again.	スキャンの時間が終わりました。もう一度スキャンしてください。		app		0	
+strings_app.xml	error_claim_invalid	Mã đã hết hạn hoặc không đúng. Quét lại món trên máy quét để có mã mới.	This code is invalid or expired. Scan the dish again at the kiosk to get a new code.	コードが無効か期限切れです。端末でもう一度料理をスキャンしてください。		app	POST /scans/claim 404 | EN/JA: dịch máy Google lúc chạy	0	
+strings_app.xml	error_claim_taken	Kết quả này đã được lưu vào tài khoản khác.	This result has been saved to another account.	この結果は別のアカウントに保存されています。		app	POST /scans/claim 409 | EN/JA: dịch máy Google lúc chạy	0	
 strings_app.xml	error_location_required	Chưa lấy được vị trí của bạn. Bật vị trí rồi thử lại.	Couldn't get your location. Turn on location and try again.	現在地を取得できませんでした。位置情報をオンにして、もう一度お試しください。		app		0	
 strings_app.xml	error_checkin_scan_missing	Chưa có lượt quét để check-in, hãy quét món lại.	No scan to check in with. Please scan the dish again.	チェックインに使うスキャンがありません。もう一度料理をスキャンしてください。		app		0	
 strings_app.xml	error_too_many_requests	Bạn thao tác quá nhanh, thử lại sau ít phút.	Too many attempts. Please try again in a few minutes.	操作が多すぎます。しばらくしてからもう一度お試しください。		app,web	429 "too many requests" (N5)	0	
@@ -66,6 +67,11 @@ strings_app.xml	error_malformed_request	Dữ liệu gửi lên bị lỗi.	The r
 strings_app.xml	error_translation_unavailable	Chưa dịch được lúc này, thử lại sau.	Translation isn't available right now. Please try again later.	現在翻訳できません。しばらくしてからもう一度お試しください。		app,web	503 "translation unavailable" (C6-3, POST /translate)	0	
 strings_auth.xml	#!	 Chuỗi Trang 13 Màn chào, 14 Đăng nhập, 18 Đăng ký, 19 Xác thực email. Bản gốc tiếng Việt. 							
 strings_auth.xml	login_google	Google	Google	Google		app	D1: tên riêng	0	
+strings_auth.xml	google_unavailable	Hãy thêm tài khoản Google và cập nhật Dịch vụ Google Play trên máy.	Add a Google account and update Google Play services on your device.	Google アカウントを追加し、Google Play 開発者サービスを更新してください。		app		0	
+strings_auth.xml	google_admin	Quản trị viên cần đăng nhập bằng email và mật khẩu.	Administrators must sign in with email and password.	管理者はメールアドレスとパスワードでログインしてください。		app		0	
+strings_auth.xml	google_email	Chưa thể liên kết tài khoản Google này. Hãy dùng email và mật khẩu.	This Google account cannot be linked. Use email and password.	この Google アカウントは連携できません。メールアドレスとパスワードをお使いください。		app		0	
+strings_auth.xml	google_retry	Đăng nhập Google chưa thành công. Hãy thử lại hoặc dùng email.	Google sign-in failed. Try again or sign in with email.	Google でログインできませんでした。再試行するか、メールアドレスをお使いください。		app		0	
+strings_auth.xml	google_config	Đăng nhập Google cần máy chủ HTTPS có cấu hình Google. Hãy dùng email.	Google sign-in requires HTTPS and a configured server. Use email instead.	Google ログインには HTTPS とサーバーの設定が必要です。メールアドレスをお使いください。		app		0	
 strings_auth.xml	register_title	Đăng ký	Sign up	新規登録		app		0	
 strings_auth.xml	register_name	Tên	Name	名前		app		0	
 strings_auth.xml	register_button	Đăng ký	Sign up	登録		app		0	
@@ -93,7 +99,6 @@ strings_community.xml	community_empty	Chưa có bài nào	No posts yet	まだ投
 strings_community.xml	community_caption	Viết vài dòng	Write a few lines	ひとこと書く		app		0	
 strings_community.xml	community_post	Đăng	Post	投稿		app		0	
 strings_community.xml	community_comment_hint	Nhập bình luận	Write a comment	コメントを入力		app		0	
-strings_community.xml	community_posting	Đang đăng…	Posting…	投稿中…		app		0	
 strings_community.xml	#	 Mô tả cho trình đọc màn hình 							
 strings_community.xml	reaction_love	Thích lắm	Love it	大好き		app		0	
 strings_community.xml	reaction_chili	Đỉnh	Awesome	最高		app	"Đỉnh" (icon ớt) = tuyệt vời	0	
@@ -118,7 +123,6 @@ strings_detail.xml	lang_short_en	EN				app		0	translatable="false"
 strings_detail.xml	lang_short_ja	JA				app		0	translatable="false"
 strings_detail.xml	#	 Mô tả cho trình đọc màn hình 							
 strings_detail.xml	detail_allergy_unknown	Chưa có thông tin dị ứng	No allergen info yet	アレルゲン情報はまだありません		app		0	
-strings_detail.xml	detail_no_translation	Chưa có bản dịch	Not translated yet	まだ翻訳がありません		app		0	
 strings_detail.xml	cd_save_food	Lưu món	Save dish	料理を保存		app		0	
 strings_detail.xml	cd_unsave_food	Bỏ lưu món	Unsave dish	保存を解除		app		0	
 strings_detail.xml	cd_ingredients	Thành phần: %1$s	Ingredients: %1$s	材料: %1$s		app		0	
@@ -138,8 +142,9 @@ strings_home.xml	cd_sheet_expand	Mở bảng xe đẩy và thẻ quán	Open the 
 strings_home.xml	cd_sheet_collapse	Thu bảng xe đẩy và thẻ quán	Close the cart and store card panel	屋台とお店カードのパネルを閉じる		app		0	
 strings_home.xml	cd_my_location	Vị trí của tôi	My location	現在地		app		0	
 strings_home.xml	cd_map_placeholder	Bản đồ quán quanh đây	Map of nearby stores	近くのお店のマップ		app		0	
-strings_home.xml	home_filter_all	Tất cả quán				app	lọc ghim trên bản đồ Trang chủ	0	
-strings_home.xml	home_filter_near	Trong 5 km				app	lọc ghim: chỉ quán cách vị trí của tôi ≤ 5 km	0	
+strings_home.xml	home_map_error	Chưa tải được bản đồ.	Couldn't load the map.	地図を読み込めませんでした。		app		0	
+strings_home.xml	home_filter_all	Tất cả quán	All places	すべてのお店		app	lọc ghim trên bản đồ Trang chủ	0	
+strings_home.xml	home_filter_near	Trong 5 km	Within 5 km	5 km以内		app	lọc ghim: chỉ quán cách vị trí của tôi ≤ 5 km	0	
 strings_more.xml	#!	 Chuỗi các màn thêm theo bump-man-thieu-1..5 (Thông báo, Menu, Quên mật khẩu). Bản gốc tiếng Việt. 							
 strings_more.xml	notifications_title	Thông báo	Notifications	お知らせ		app		0	
 strings_more.xml	notifications_empty	Chưa có thông báo nào.	No notifications yet.	お知らせはまだありません。		app		0	
@@ -150,13 +155,14 @@ strings_more.xml	menu_profile	Hồ sơ	Profile	プロフィール		app		0
 strings_more.xml	menu_community	Cộng đồng	Community	コミュニティ		app		0	
 strings_more.xml	menu_settings	Cài đặt	Settings	設定		app		0	
 strings_more.xml	menu_about	Giới thiệu	About	アプリについて		app		0	
+strings_more.xml	about_san	SAN · Phiên bản %1$s\n\nQuét món ăn để tìm hiểu ẩm thực Việt Nam, xem thực đơn các quán gần bạn và lưu lại những nơi đã ghé.	SAN · Version %1$s\n\nScan a dish to explore Vietnamese cuisine, browse menus nearby and keep track of places you visit.	SAN · バージョン %1$s\n\n料理をスキャンしてベトナムの食文化に触れ、近くのお店のメニューを見たり、訪れたお店を記録したりできます。		app		0	
 strings_more.xml	forgot_title	Quên mật khẩu	Forgot password	パスワードを忘れた		app		0	
 strings_more.xml	forgot_body	Nhập email để nhận mã	Enter your email to get a code	メールアドレスを入力してコードを受け取る		app		0	
 strings_more.xml	forgot_back_login	Quay lại đăng nhập	Back to log in	ログインに戻る		app		0	
-strings_more.xml	login_forgot	Quên mật khẩu?				app		0	
-strings_more.xml	reset_title	Đặt mật khẩu mới				app		0	
-strings_more.xml	reset_body	Nhập mật khẩu mới cho tài khoản				app		0	
-strings_more.xml	reset_done	Đã đổi mật khẩu, hãy đăng nhập lại.				app		0	
+strings_more.xml	login_forgot	Quên mật khẩu?	Forgot password?	パスワードを忘れた場合		app		0	
+strings_more.xml	reset_title	Đặt mật khẩu mới	Set a new password	新しいパスワードを設定		app		0	
+strings_more.xml	reset_body	Nhập mật khẩu mới cho tài khoản	Enter a new password for your account	新しいパスワードを入力してください		app		0	
+strings_more.xml	reset_done	Đã đổi mật khẩu, hãy đăng nhập lại.	Password changed. Please sign in again.	パスワードを変更しました。再度ログインしてください。		app		0	
 strings_more.xml	phone_scan_title	Quét món	Scan a dish	料理をスキャン		app		0	
 strings_more.xml	phone_scan_left#one		%1$d second left			app		0	
 strings_more.xml	phone_scan_left#other	Còn %1$d giây	%1$d seconds left	残り%1$d秒		app		0	
@@ -168,6 +174,9 @@ strings_more.xml	phone_scan_again	Quét lại	Scan again	もう一度スキャ�
 strings_more.xml	phone_scan_camera	Camera điện thoại	Phone camera	スマホのカメラ		app		0	
 strings_more.xml	phone_scan_denied	Cần quyền camera để quét món bằng điện thoại. Bật quyền camera cho SAN trong Cài đặt.	Camera access is needed to scan dishes with your phone. Turn on camera access for SAN in Settings.	スマホで料理をスキャンするにはカメラの許可が必要です。設定でSANのカメラを許可してください。		app		0	
 strings_more.xml	phone_scan_open_settings	Mở Cài đặt	Open Settings	設定を開く		app		0	
+strings_more.xml	kiosk_claim_title	Máy quét	Scanner	スキャナー		app	tiêu đề màn Máy quét (quét QR kiosk, 19/11)	0	
+strings_more.xml	kiosk_claim_card	Mã QR	QR code	QRコード		app	"chữ trên dải đỏ của thẻ trong khung, như ""Thẻ quán"" ở Trang 17"	0	
+strings_more.xml	kiosk_claim_hint	Trên máy quét, bấm “Mã QR” rồi chạm vào khung để quét. Món sẽ được lưu vào lịch sử của bạn.	Tap “QR code” on the scanner, then tap the frame to scan. The dish will be saved to your history.	端末で「QRコード」を選び、枠をタップして読み取ってください。料理が履歴に保存されます。		app	dưới khung màn Máy quét	0	
 strings_more.xml	checkin_ask_one	Có phải bạn đang ở	Are you at	今いるお店は		app	dòng trên, tên quán ở dòng dưới; JA đảo thành "今いるお店は / <tên>?"	0	
 strings_more.xml	checkin_ask_store	%1$s?	%1$s?	%1$sですか？		app		0	
 strings_more.xml	checkin_ask_many	Bạn đang ở quán nào?	Which store are you at?	どのお店にいますか？		app		0	
@@ -242,7 +251,7 @@ strings_profile.xml	cd_stat_posts#other	%1$d bài đã đăng	%1$d posts	投稿 
 strings_profile.xml	#	 4b Sửa hồ sơ (spec 1.19 Q6, mockup bump-man-g-1 / g-2) 							
 strings_profile.xml	profile_edit_title	Sửa hồ sơ	Edit profile	プロフィール編集		app		0	
 strings_profile.xml	profile_phone_hint	0901 234 567	0901 234 567	0901 234 567		app	D1: số VN mẫu, giữ nguyên	0	
-strings_profile.xml	profile_phone_change	Chạm để đổi số (cần mã gửi tới email)				app		0	
+strings_profile.xml	profile_phone_change	Chạm để đổi số (cần mã gửi tới email)	Tap to change your number (email verification required)	タップして電話番号を変更（メール認証が必要）		app		0	
 strings_profile.xml	profile_delete	Xoá tài khoản	Delete account	アカウントを削除		app		0	
 strings_profile.xml	profile_delete_title	Xoá tài khoản?	Delete account?	アカウントを削除しますか？		app		0	
 strings_profile.xml	profile_delete_body	Bạn sẽ bị đăng xuất và không thể dùng lại tài khoản này.	You'll be logged out and can't use this account again.	ログアウトされ、このアカウントは二度と使えなくなります。		app		0	
@@ -312,8 +321,8 @@ strings_search.xml	search_recent_clear	Xoá	Clear	消去		app		0
 strings_settings.xml	#!	 Chuỗi Trang 15 Cài đặt. Bản gốc tiếng Việt. 							
 strings_settings.xml	settings_title	Cài đặt	Settings	設定		app		0	
 strings_settings.xml	settings_language_title	Ngôn ngữ	Language	言語		app		0	
-strings_settings.xml	lang_system	Ngôn ngữ hệ thống				app		0	
-strings_settings.xml	lang_system_current	Ngôn ngữ hệ thống (%1$s)				app		0	
+strings_settings.xml	lang_system	Ngôn ngữ hệ thống	System language	システムの言語		app		0	
+strings_settings.xml	lang_system_current	Ngôn ngữ hệ thống (%1$s)	System language (%1$s)	システムの言語（%1$s）		app		0	
 strings_settings.xml	settings_no_camera	Chưa có camera	No camera yet	カメラはまだありません		app		0	
 strings_settings.xml	settings_change_email	Đổi email	Change email	メールアドレスを変更		app		0	
 strings_settings.xml	settings_change_password	Đổi mật khẩu	Change password	パスワードを変更		app		0	
@@ -322,19 +331,17 @@ strings_settings.xml	settings_logout_confirm	Đăng xuất?	Log out?	ログア�
 strings_settings.xml	settings_new_email	Email mới	New email	新しいメールアドレス		app		0	
 strings_settings.xml	settings_send_code	Gửi mã	Send code	コードを送信		app		0	
 strings_settings.xml	settings_email_changed	Đã đổi email.	Email changed.	メールアドレスを変更しました。		app		0	
-strings_settings.xml	settings_password_changed	Đã đổi mật khẩu.				app		0	
+strings_settings.xml	settings_password_changed	Đã đổi mật khẩu. Vui lòng đăng nhập lại.	Password changed. Please sign in again.	パスワードを変更しました。再度ログインしてください。		app		0	
 strings_settings.xml	settings_rotate_title	Tạo lại khóa?	Create a new key?	キーを再発行しますか？		app		0	
 strings_settings.xml	settings_rotate_body	Khóa cũ sẽ ngừng hoạt động ngay.	The old key will stop working right away.	古いキーはすぐに使えなくなります。		app		0	
 strings_settings.xml	settings_rotate_confirm	Tạo lại	Create new	再発行		app		0	
 strings_settings.xml	settings_new_key_title	Khóa mới	New key	新しいキー		app		0	
 strings_settings.xml	settings_new_key_body	Khóa chỉ hiện 1 lần. Chép vào DEVICE_KEY trong Firmware/esp32-cam/secrets.h rồi nạp lại camera.	This key is shown only once. Copy it into DEVICE_KEY in Firmware/esp32-cam/secrets.h, then reflash the camera.	このキーは一度だけ表示されます。Firmware/esp32-cam/secrets.h の DEVICE_KEY にコピーして、カメラに書き込み直してください。		app		0	
-strings_settings.xml	settings_language_system	Máy này chưa đổi ngôn ngữ riêng cho app được, đã mở Cài đặt ngôn ngữ của máy.	This phone can't set a separate language for the app, so the phone's language settings were opened.	この端末ではアプリ別の言語を設定できないため、端末の言語設定を開きました。		app		0	
 strings_settings.xml	#	 Mô tả cho trình đọc màn hình 							
 strings_settings.xml	cd_settings_language	Đổi ngôn ngữ	Change language	言語を変更		app		0	
 strings_settings.xml	cd_rotate_key	Tạo lại khóa camera	Create a new camera key	カメラのキーを再発行		app		0	
 strings_settings.xml	settings_email_hint	Mã xác nhận sẽ gửi tới email mới	A verification code will be sent to the new email	確認コードは新しいメールアドレスに送られます		app		0	
 strings_settings.xml	settings_save	Lưu	Save	保存		app		0	
-strings_settings.xml	settings_password_current	Mật khẩu hiện tại	Current password	現在のパスワード		app		0	
 strings_settings.xml	settings_password_new	Mật khẩu mới	New password	新しいパスワード		app		0	
 strings_settings.xml	settings_password_repeat	Nhập lại mật khẩu mới	Repeat new password	新しいパスワード（確認）		app		0	
 strings_settings.xml	settings_password_mismatch	Mật khẩu mới không khớp.	New passwords don't match.	新しいパスワードが一致しません。		app		0	
@@ -353,7 +360,7 @@ strings_store_card.xml	cd_unfavorite_store	Bỏ yêu thích quán	Remove store f
 strings_store_card.xml	cd_collect_store	Sưu tầm thẻ quán	Collect store card	お店カードを集める		app		0	
 strings_store_card.xml	cd_uncollect_store	Bỏ sưu tầm thẻ quán	Remove store card	お店カードを外す		app		0	
 strings_store_card.xml	cd_store_photo	Ảnh quán %1$s	Photo of %1$s	%1$sの写真		app		0	
-strings_store_card.xml	cd_store_qr	Mã QR của quán				app		0	
+strings_store_card.xml	cd_store_qr	Mã QR của quán	Place QR code	お店のQRコード		app		0	
 strings_store_card.xml	store_sold_out	Tạm hết	Sold out	品切れ		app		0	
 strings_stores.xml	#!	 Chuỗi Trang 8 Quán gần đây, Trang 9 Thẻ quán. Bản gốc tiếng Việt. 							
 strings_stores.xml	stores_title	Quán gần đây	Nearby stores	近くのお店		app		0	
@@ -377,7 +384,6 @@ strings_unknown.xml	unknown_tip_light	Thêm đèn	More light	明るくする		ap
 strings_unknown.xml	unknown_tip_whole_plate	Cả đĩa	Whole plate	お皿全体を		app		0	
 strings_unknown.xml	unknown_rescan	Quét lại	Scan again	もう一度スキャン		app		0	
 strings_unknown.xml	#	 Mô tả cho trình đọc màn hình 							
-strings_unknown.xml	cd_fix_dish	Chọn đúng món	Pick the right dish	正しい料理を選ぶ		app		0	
 strings_unknown.xml	cd_unknown_illustration	Chưa nhận ra món	Dish not recognized	料理を認識できませんでした		app		0	
 strings_unknown.xml	cd_confidence_bar	Độ tin cậy %1$d%%, cần ít nhất %2$d%%	Confidence %1$d%%, needs at least %2$d%%	信頼度 %1$d%%、%2$d%%以上必要		app		0	
 strings_allergens.xml	#!	 Mã dị ứng (HOP-DONG-DA-NGON-NGU mục 3): server trả mã, app tự dịch 							
@@ -391,112 +397,126 @@ strings_allergens.xml	allergen_soy	Đậu nành	Soy	大豆	24	app,web,kiosk		0
 strings_allergens.xml	allergen_sesame	Mè	Sesame	ごま	24	app,web,kiosk		0	
 strings_allergens.xml	allergen_fish_sauce	Nước mắm	Fish sauce	ヌクマム（魚醤）	24	app,web,kiosk		0	
 strings_suggest.xml	#!	 Gợi ý món: người dùng gợi ý món chưa có (gom trùng tên), admin thêm món trên web. Bản gốc tiếng Việt, EN/JA dịch lúc chạy. 							
-strings_suggest.xml	menu_suggest	Gợi ý món				app		0	
-strings_suggest.xml	suggest_title	Gợi ý món				app		0	
-strings_suggest.xml	suggest_intro	Chưa có món bạn muốn? Gợi ý để SAN thêm vào.				app		0	
-strings_suggest.xml	suggest_name	Tên món				app		0	
-strings_suggest.xml	suggest_description	Mô tả (không bắt buộc)				app		0	
-strings_suggest.xml	suggest_send	Gửi				app		0	
-strings_suggest.xml	suggest_sent	Đã gửi gợi ý “%1$s”.				app		0	
-strings_suggest.xml	suggest_already	Bạn đã gợi ý “%1$s” rồi.				app		0	
-strings_suggest.xml	suggest_name_required	Nhập tên món.				app		0	
-strings_suggest.xml	suggest_list_title	Mọi người đang gợi ý				app		0	
-strings_suggest.xml	suggest_count	%1$d người gợi ý				app		0	
-strings_suggest.xml	suggest_col_food	Món				app		0	
-strings_suggest.xml	suggest_col_people	Số người				app		0	
-strings_suggest.xml	suggest_me_too	Cũng muốn				app		0	
-strings_suggest.xml	suggest_mine	Đã gợi ý				app		0	
-strings_suggest.xml	suggest_empty	Chưa có gợi ý nào. Bạn gợi ý món đầu tiên nhé!				app		0	
-strings_suggest.xml	search_suggest	Gợi ý thêm món này				app		0	
-strings_suggest.xml	error_food_exists	Món này đã có trong SAN, thử tìm lại nhé.				app		0	
-strings_suggest.xml	error_suggest_name	Tên món phải có chữ hoặc số.				app		0	
+strings_suggest.xml	menu_suggest	Gợi ý món	Suggest a dish	料理を提案		app		0	
+strings_suggest.xml	suggest_title	Gợi ý món	Suggest a dish	料理を提案		app		0	
+strings_suggest.xml	suggest_intro	Chưa có món bạn muốn? Gợi ý để SAN thêm vào.	Can't find your dish? Suggest it for SAN to add.	お探しの料理がありませんか？SANへの追加を提案してください。		app		0	
+strings_suggest.xml	suggest_name	Tên món	Dish name	料理名		app		0	
+strings_suggest.xml	suggest_description	Mô tả (không bắt buộc)	Description (optional)	説明（任意）		app		0	
+strings_suggest.xml	suggest_send	Gửi	Send	送信		app		0	
+strings_suggest.xml	suggest_sent	Đã gửi gợi ý “%1$s”.	Suggested “%1$s”.	「%1$s」を提案しました。		app		0	
+strings_suggest.xml	suggest_already	Bạn đã gợi ý “%1$s” rồi.	You have already suggested “%1$s”.	「%1$s」はすでに提案済みです。		app		0	
+strings_suggest.xml	suggest_name_required	Nhập tên món.	Enter a dish name.	料理名を入力してください。		app		0	
+strings_suggest.xml	suggest_list_title	Mọi người đang gợi ý	Community suggestions	みんなの提案		app		0	
+strings_suggest.xml	suggest_count#one		%1$d person suggested this			app		0	
+strings_suggest.xml	suggest_count#other	%1$d người gợi ý	%1$d people suggested this	%1$d人が提案		app		0	
+strings_suggest.xml	suggest_col_food	Món	Dish	料理		app		0	
+strings_suggest.xml	suggest_col_people	Số người	People	人数		app		0	
+strings_suggest.xml	suggest_me_too	Cũng muốn	Me too	私も希望		app		0	
+strings_suggest.xml	suggest_mine	Đã gợi ý	Suggested	提案済み		app		0	
+strings_suggest.xml	suggest_empty	Chưa có gợi ý nào. Bạn gợi ý món đầu tiên nhé!	No suggestions yet. Suggest the first dish!	まだ提案がありません。最初の料理を提案しましょう！		app		0	
+strings_suggest.xml	search_suggest	Gợi ý thêm món này	Suggest adding this dish	この料理の追加を提案		app		0	
+strings_suggest.xml	error_food_exists	Món này đã có trong SAN, thử tìm lại nhé.	This dish is already in SAN. Try searching again.	この料理はすでにSANにあります。もう一度検索してください。		app		0	
+strings_suggest.xml	error_suggest_name	Tên món phải có chữ hoặc số.	The dish name must contain letters or numbers.	料理名には文字または数字が必要です。		app		0	
 strings_seller.xml	#!	 Chủ quán (role seller): chọn vai trò khi đăng ký, Quán của tôi, thêm / sửa quán, menu, mã QR, nhận quán có sẵn. Bản gốc tiếng Việt, EN/JA dịch lúc chạy. 							
-strings_seller.xml	menu_my_store	Quán tôi				app		0	
-strings_seller.xml	role_title	Bạn là ai?				app		0	
-strings_seller.xml	role_intro	Chọn cách bạn dùng SAN. Chủ quán vẫn dùng được mọi tính năng của khách hàng.				app		0	
-strings_seller.xml	role_customer	Khách hàng				app		0	
-strings_seller.xml	role_customer_desc	Tìm món, xem quán gần, đánh giá và chia sẻ.				app		0	
-strings_seller.xml	role_seller	Chủ quán				app		0	
-strings_seller.xml	role_seller_desc	Đưa quán của bạn lên bản đồ, chọn món và quản lý menu.				app		0	
-strings_seller.xml	seller_become	Trở thành chủ quán				app		0	
-strings_seller.xml	seller_become_title	Trở thành chủ quán?				app		0	
-strings_seller.xml	seller_become_body	Bạn sẽ thêm được quán của mình lên bản đồ và quản lý menu. Mọi tính năng khách hàng vẫn giữ nguyên.				app		0	
-strings_seller.xml	seller_now	Bạn đã là chủ quán.				app		0	
-strings_seller.xml	mystore_title	Quán của tôi				app		0	
-strings_seller.xml	mystore_not_seller	Tài khoản của bạn đang là khách hàng. Trở thành chủ quán để thêm quán lên bản đồ.				app		0	
-strings_seller.xml	mystore_empty	Bạn chưa có quán. Thêm quán mới, quán hiện lên bản đồ ngay.				app		0	
-strings_seller.xml	mystore_create	Thêm quán mới				app		0	
-strings_seller.xml	mystore_claim_hint	Quán của bạn đã có trên bản đồ? Mở thẻ quán đó rồi bấm “Đây là quán của tôi” để gửi yêu cầu nhận quán.				app		0	
-strings_seller.xml	mystore_claim_pending	Đang chờ admin duyệt yêu cầu nhận quán “%1$s”.				app		0	
-strings_seller.xml	mystore_rating	★ %1$.1f · %2$d đánh giá				app		0	
-strings_seller.xml	mystore_hidden	Quán đang bị ẩn khỏi bản đồ vì điểm đánh giá dưới 3.5. Liên hệ admin để mở lại.				app		0	
-strings_seller.xml	mystore_edit	Sửa quán				app		0	
-strings_seller.xml	mystore_qr	Mã QR				app		0	
-strings_seller.xml	mystore_view_card	Xem thẻ quán				app		0	
-strings_seller.xml	mystore_menu	Menu				app		0	
-strings_seller.xml	mystore_menu_empty	Chưa có món nào. Bấm “Thêm món” để chọn món từ danh mục.				app		0	
-strings_seller.xml	mystore_add_dish	Thêm món				app		0	
-strings_seller.xml	mystore_available	Còn bán				app		0	
-strings_seller.xml	mystore_sold_out	Hết món				app		0	
-strings_seller.xml	mystore_remove	Xoá				app		0	
-strings_seller.xml	mystore_add	Thêm				app		0	
-strings_seller.xml	mystore_pick_other	Chọn món khác				app		0	
-strings_seller.xml	mystore_search_food	Tìm món				app		0	
-strings_seller.xml	mystore_food_missing	Không thấy món? Gợi ý món				app		0	
-strings_seller.xml	mystore_price	Giá (đồng)				app		0	
-strings_seller.xml	mystore_qr_title	Mã QR check-in				app		0	
-strings_seller.xml	mystore_qr_hint	In mã này dán tại quán. Khách quét để check-in.				app		0	
-strings_seller.xml	mystore_qr_save	Lưu ảnh				app		0	
-strings_seller.xml	mystore_qr_saved	Đã lưu vào Ảnh / SAN.				app		0	
-strings_seller.xml	mystore_qr_share	Chia sẻ				app		0	
-strings_seller.xml	mystore_price_edit	Sửa giá				app		0	
-strings_seller.xml	mystore_price_size	Cỡ: %1$s				app		0	
+strings_seller.xml	menu_my_store	Quán tôi	My place	自分のお店		app		0	
+strings_seller.xml	role_title	Bạn là ai?	How will you use SAN?	SANの利用目的		app		0	
+strings_seller.xml	role_intro	Chọn cách bạn dùng SAN. Chủ quán vẫn dùng được mọi tính năng của khách hàng.	Choose how you use SAN. Place owners can still use all customer features.	利用方法を選んでください。オーナーもお客様向けの全機能を利用できます。		app		0	
+strings_seller.xml	role_customer	Khách hàng	Customer	お客様		app		0	
+strings_seller.xml	role_customer_desc	Tìm món, xem quán gần, đánh giá và chia sẻ.	Discover dishes, find nearby places, review and share.	料理や近くのお店を探し、レビューや投稿を楽しめます。		app		0	
+strings_seller.xml	role_seller	Chủ quán	Place owner	お店のオーナー		app		0	
+strings_seller.xml	role_seller_desc	Đưa quán của bạn lên bản đồ, chọn món và quản lý menu.	Add your place to the map and manage its menu.	お店を地図に追加し、メニューを管理できます。		app		0	
+strings_seller.xml	seller_become	Trở thành chủ quán	Become a place owner	オーナーとして登録		app		0	
+strings_seller.xml	seller_become_title	Trở thành chủ quán?	Become a place owner?	オーナーとして登録しますか？		app		0	
+strings_seller.xml	seller_become_body	Bạn sẽ thêm được quán của mình lên bản đồ và quản lý menu. Mọi tính năng khách hàng vẫn giữ nguyên.	Add your place to the map and manage its menu. You keep all customer features.	お店を地図に追加してメニューを管理できます。お客様向けの機能も引き続き利用できます。		app		0	
+strings_seller.xml	seller_now	Bạn đã là chủ quán.	You are now a place owner.	オーナーとして登録しました。		app		0	
+strings_seller.xml	mystore_title	Quán của tôi	My place	自分のお店		app		0	
+strings_seller.xml	mystore_not_seller	Tài khoản của bạn đang là khách hàng. Trở thành chủ quán để thêm quán lên bản đồ.	Your account is a customer account. Become a place owner to add your place to the map.	現在はお客様アカウントです。お店を地図に追加するにはオーナー登録が必要です。		app		0	
+strings_seller.xml	mystore_empty	Bạn chưa có quán. Thêm quán mới, quán hiện lên bản đồ ngay.	You don't have a place yet. Add one to show it on the map.	まだお店がありません。追加すると地図に表示されます。		app		0	
+strings_seller.xml	mystore_create	Thêm quán mới	Add a new place	新しいお店を追加		app		0	
+strings_seller.xml	mystore_claim_hint	Quán của bạn đã có trên bản đồ? Mở thẻ quán đó rồi bấm “Đây là quán của tôi” để gửi yêu cầu nhận quán.	Already on the map? Open your place's card and tap “This is my place” to request ownership.	すでに地図にある場合は、お店のカードを開き「自分のお店です」から管理権限を申請してください。		app		0	
+strings_seller.xml	mystore_claim_pending	Đang chờ admin duyệt yêu cầu nhận quán “%1$s”.	Waiting for admin approval for “%1$s”.	「%1$s」の管理権限の承認待ちです。		app		0	
+strings_seller.xml	mystore_claim_cancel	Huỷ yêu cầu	Cancel request	申請を取り消す		app		0	
+strings_seller.xml	mystore_claim_cancel_title	Huỷ yêu cầu nhận quán?	Cancel ownership request?	管理権限の申請を取り消しますか？		app		0	
+strings_seller.xml	mystore_claim_cancel_body	Admin sẽ không xét yêu cầu nhận quán “%1$s” nữa. Bạn có thể gửi lại sau.	The admin will stop reviewing your request for “%1$s”. You can submit it again later.	「%1$s」の申請の審査を取り消します。後から再申請できます。		app		0	
+strings_seller.xml	mystore_claim_keep	Giữ yêu cầu	Keep request	申請を継続		app		0	
+strings_seller.xml	mystore_claim_rejected	Yêu cầu nhận quán bị từ chối	Ownership request rejected	管理権限の申請が却下されました		app		0	
+strings_seller.xml	mystore_claim_reason	Lý do: %1$s	Reason: %1$s	理由：%1$s		app		0	
+strings_seller.xml	mystore_claim_resend	Gửi lại	Resubmit	再申請		app		0	
+strings_seller.xml	mystore_claim_ok	Đã hiểu	Got it	確認		app		0	
+strings_seller.xml	mystore_rating#one		★ %1$.1f · %2$d review			app		0	
+strings_seller.xml	mystore_rating#other	★ %1$.1f · %2$d đánh giá	★ %1$.1f · %2$d reviews	★ %1$.1f・レビュー%2$d件		app		0	
+strings_seller.xml	mystore_hidden	Quán đang bị ẩn khỏi bản đồ vì điểm đánh giá dưới 3.5. Liên hệ admin để mở lại.	Your place is hidden from the map because its rating is below 3.5. Contact an admin to restore it.	評価が3.5未満のため、地図に表示されていません。再表示は管理者にお問い合わせください。		app		0	
+strings_seller.xml	mystore_edit	Sửa quán	Edit place	お店を編集		app		0	
+strings_seller.xml	mystore_qr	Mã QR	QR code	QRコード		app		0	
+strings_seller.xml	mystore_view_card	Xem thẻ quán	View place card	お店のカードを見る		app		0	
+strings_seller.xml	mystore_menu	Menu	Menu	メニュー		app		0	
+strings_seller.xml	mystore_menu_empty	Chưa có món nào. Bấm “Thêm món” để chọn món từ danh mục.	No dishes yet. Tap “Add dish” to choose from the catalog.	まだ料理がありません。「料理を追加」から選んでください。		app		0	
+strings_seller.xml	mystore_add_dish	Thêm món	Add dish	料理を追加		app		0	
+strings_seller.xml	mystore_available	Còn bán	Available	提供中		app		0	
+strings_seller.xml	mystore_sold_out	Hết món	Sold out	売り切れ		app		0	
+strings_seller.xml	mystore_remove	Xoá	Remove	削除		app		0	
+strings_seller.xml	mystore_remove_title	Xoá cỡ món này?	Remove this size?	このサイズを削除しますか？		app		0	
+strings_seller.xml	mystore_add	Thêm	Add	追加		app		0	
+strings_seller.xml	mystore_pick_other	Chọn món khác	Choose another dish	別の料理を選ぶ		app		0	
+strings_seller.xml	mystore_search_food	Tìm món	Search dishes	料理を検索		app		0	
+strings_seller.xml	mystore_food_missing	Không thấy món? Gợi ý món	Can't find a dish? Suggest it	料理が見つからない場合は提案		app		0	
+strings_seller.xml	mystore_price	Giá (đồng)	Price (VND)	価格（ベトナムドン）		app		0	
+strings_seller.xml	mystore_qr_title	Mã QR check-in	Check-in QR code	チェックイン用QRコード		app		0	
+strings_seller.xml	mystore_qr_hint	In mã này dán tại quán. Khách quét để check-in.	Print this code and display it at your place for guests to check in.	このコードを印刷して店内に掲示すると、お客様がチェックインできます。		app		0	
+strings_seller.xml	mystore_qr_save	Lưu ảnh	Save image	画像を保存		app		0	
+strings_seller.xml	mystore_qr_saved	Đã lưu vào Ảnh / SAN.	Saved to Photos / SAN.	写真のSANフォルダに保存しました。		app		0	
+strings_seller.xml	mystore_qr_share	Chia sẻ	Share	共有		app		0	
+strings_seller.xml	mystore_price_edit	Sửa giá	Edit price	価格を編集		app		0	
+strings_seller.xml	menu_size_small	Nhỏ	Small	小		app	Cỡ món S	0	
+strings_seller.xml	menu_size_medium	Vừa	Medium	中		app	Cỡ món M	0	
+strings_seller.xml	menu_size_large	Lớn	Large	大		app	Cỡ món L	0	
+strings_seller.xml	mystore_price_size	Cỡ: %1$s	Size: %1$s	サイズ：%1$s		app		0	
 strings_seller.xml	poster_scan_vi	Quét để check-in				app	Poster QR (S7): in cố định 3 thứ tiếng, không dịch theo ngôn ngữ app, đọc bằng sourceString	0	translatable="false"
 strings_seller.xml	poster_scan_en	Scan to check in				app	Poster QR (S7): giá trị cột vi là chữ đích (tiếng Anh)	0	translatable="false"
 strings_seller.xml	poster_scan_ja	スキャンしてチェックイン				app	Poster QR (S7): giá trị cột vi là chữ đích (tiếng Nhật)	0	translatable="false"
-strings_seller.xml	mystore_leave	Bỏ quán				app		0	
-strings_seller.xml	mystore_leave_title	Bỏ quán?				app		0	
-strings_seller.xml	mystore_leave_delete	Quán do bạn tạo sẽ bị xoá hẳn cùng menu, ảnh và đánh giá.				app		0	
-strings_seller.xml	mystore_leave_release	Bạn sẽ không quản lý quán này nữa. Quán vẫn ở trên bản đồ.				app		0	
-strings_seller.xml	mystore_left	Đã bỏ quán.				app		0	
-strings_seller.xml	storeform_create_title	Thêm quán				app		0	
-strings_seller.xml	storeform_edit_title	Sửa quán				app		0	
-strings_seller.xml	storeform_name	Tên quán				app		0	
-strings_seller.xml	storeform_address	Địa chỉ				app		0	
-strings_seller.xml	storeform_phone	Số điện thoại (không bắt buộc)				app		0	
-strings_seller.xml	storeform_open	Mở cửa				app		0	
-strings_seller.xml	storeform_close	Đóng cửa				app		0	
-strings_seller.xml	storeform_hours_hint	Trái: giờ mở cửa, phải: giờ đóng cửa, dạng 06:00. Giờ đóng nhỏ hơn giờ mở = mở qua đêm.				app		0	
-strings_seller.xml	storeform_location	Vị trí quán				app		0	
-strings_seller.xml	storeform_location_hint	Kéo bản đồ cho ghim nằm đúng chỗ quán.				app		0	
-strings_seller.xml	storeform_location_no_map	Bản build này chưa có bản đồ: dùng vị trí của tôi khi đứng tại quán.				app		0	
-strings_seller.xml	storeform_my_location	Vị trí của tôi				app		0	
-strings_seller.xml	storeform_photos	Ảnh quán				app		0	
-strings_seller.xml	storeform_add_photo	Thêm ảnh				app		0	
-strings_seller.xml	storeform_create	Thêm quán				app		0	
-strings_seller.xml	storeform_created	Đã thêm quán, quán đã hiện trên bản đồ.				app		0	
-strings_seller.xml	storeform_saved	Đã lưu quán.				app		0	
-strings_seller.xml	storeform_name_required	Nhập tên quán.				app		0	
-strings_seller.xml	storeform_address_required	Nhập địa chỉ quán.				app		0	
-strings_seller.xml	storeform_time_invalid	Giờ mở / đóng cửa phải dạng 06:00.				app		0	
-strings_seller.xml	claim_button	Đây là quán của tôi				app		0	
-strings_seller.xml	claim_title	Nhận quán				app		0	
-strings_seller.xml	claim_intro	Bạn là chủ “%1$s”? Gửi số điện thoại và ảnh giấy tờ để admin xác minh.				app		0	
-strings_seller.xml	claim_phone	Số điện thoại liên hệ				app		0	
-strings_seller.xml	claim_note	Ghi chú cho admin (không bắt buộc)				app		0	
-strings_seller.xml	claim_photos	Ảnh xác minh				app		0	
-strings_seller.xml	claim_photos_hint	1–3 ảnh: biển hiệu, giấy phép kinh doanh…				app		0	
-strings_seller.xml	claim_photo_required	Thêm ít nhất 1 ảnh xác minh.				app		0	
-strings_seller.xml	claim_send	Gửi yêu cầu				app		0	
-strings_seller.xml	claim_sent	Đã gửi yêu cầu nhận quán, chờ admin duyệt.				app		0	
-strings_seller.xml	error_not_seller	Chỉ chủ quán làm được việc này. Trở thành chủ quán trong Sửa hồ sơ.				app		0	
-strings_seller.xml	error_already_owner	Bạn đã có quán rồi.				app		0	
-strings_seller.xml	error_claim_pending	Bạn đang có yêu cầu nhận quán chờ duyệt.				app		0	
-strings_seller.xml	error_store_owned	Quán này đã có chủ.				app		0	
-strings_seller.xml	error_no_store	Bạn chưa có quán.				app		0	
-strings_seller.xml	error_review_own_store	Chủ quán không đánh giá quán của mình.				app		0	
-strings_seller.xml	error_menu_exists	Món này (cỡ này) đã có trong menu.				app		0	
-strings_seller.xml	error_price	Nhập giá lớn hơn 0.				app		0	
+strings_seller.xml	mystore_leave	Bỏ quán	Leave place	お店の管理を終了		app		0	
+strings_seller.xml	mystore_leave_title	Bỏ quán?	Leave this place?	お店の管理を終了しますか？		app		0	
+strings_seller.xml	mystore_leave_delete	Quán do bạn tạo sẽ bị xoá hẳn cùng menu, ảnh và đánh giá.	The place you created will be permanently deleted with its menu, photos and reviews.	作成したお店とメニュー、写真、レビューが完全に削除されます。		app		0	
+strings_seller.xml	mystore_leave_release	Bạn sẽ không quản lý quán này nữa. Quán vẫn ở trên bản đồ.	You will no longer manage this place. It will remain on the map.	このお店を管理できなくなります。地図には引き続き表示されます。		app		0	
+strings_seller.xml	mystore_left	Đã bỏ quán.	You have left the place.	お店の管理を終了しました。		app		0	
+strings_seller.xml	storeform_create_title	Thêm quán	Add place	お店を追加		app		0	
+strings_seller.xml	storeform_edit_title	Sửa quán	Edit place	お店を編集		app		0	
+strings_seller.xml	storeform_name	Tên quán	Place name	店名		app		0	
+strings_seller.xml	storeform_address	Địa chỉ	Address	住所		app		0	
+strings_seller.xml	storeform_phone	Số điện thoại (không bắt buộc)	Phone number (optional)	電話番号（任意）		app		0	
+strings_seller.xml	storeform_open	Mở cửa	Opens	開店		app		0	
+strings_seller.xml	storeform_close	Đóng cửa	Closes	閉店		app		0	
+strings_seller.xml	storeform_hours_hint	Trái: giờ mở cửa, phải: giờ đóng cửa, dạng 06:00. Giờ đóng nhỏ hơn giờ mở = mở qua đêm.	Opening time on the left, closing time on the right, in 06:00 format. An earlier closing time means overnight hours.	左が開店、右が閉店時刻です（例：06:00）。閉店が開店より早い時刻の場合は翌日の閉店になります。		app		0	
+strings_seller.xml	storeform_location	Vị trí quán	Place location	お店の位置		app		0	
+strings_seller.xml	storeform_location_hint	Kéo bản đồ cho ghim nằm đúng chỗ quán.	Move the map until the pin is at your place.	ピンがお店の位置に来るように地図を動かしてください。		app		0	
+strings_seller.xml	storeform_location_no_map	Bản build này chưa có bản đồ: dùng vị trí của tôi khi đứng tại quán.	Maps are unavailable in this build. Use your current location while at the place.	このバージョンでは地図を利用できません。店内で現在地を使用してください。		app		0	
+strings_seller.xml	storeform_my_location	Vị trí của tôi	My location	現在地		app		0	
+strings_seller.xml	storeform_photos	Ảnh quán	Place photos	お店の写真		app		0	
+strings_seller.xml	storeform_add_photo	Thêm ảnh	Add photo	写真を追加		app		0	
+strings_seller.xml	storeform_create	Thêm quán	Add place	お店を追加		app		0	
+strings_seller.xml	storeform_created	Đã thêm quán, quán đã hiện trên bản đồ.	Place added and visible on the map.	お店を追加しました。地図に表示されます。		app		0	
+strings_seller.xml	storeform_saved	Đã lưu quán.	Place saved.	お店の情報を保存しました。		app		0	
+strings_seller.xml	storeform_name_required	Nhập tên quán.	Enter the place name.	店名を入力してください。		app		0	
+strings_seller.xml	storeform_address_required	Nhập địa chỉ quán.	Enter the place address.	お店の住所を入力してください。		app		0	
+strings_seller.xml	storeform_time_invalid	Giờ mở / đóng cửa phải dạng 06:00.	Use 06:00 format for opening and closing times.	開店・閉店時刻は06:00の形式で入力してください。		app		0	
+strings_seller.xml	claim_button	Đây là quán của tôi	This is my place	自分のお店です		app		0	
+strings_seller.xml	claim_title	Nhận quán	Claim place	お店の管理権限を申請		app		0	
+strings_seller.xml	claim_intro	Bạn là chủ “%1$s”? Gửi số điện thoại và ảnh giấy tờ để admin xác minh.	Do you own “%1$s”? Send your phone number and verification photos for admin review.	「%1$s」のオーナーですか？確認用の電話番号と写真を送信してください。		app		0	
+strings_seller.xml	claim_phone	Số điện thoại liên hệ	Contact phone number	連絡先電話番号		app		0	
+strings_seller.xml	claim_note	Ghi chú cho admin (không bắt buộc)	Note for admin (optional)	管理者へのメモ（任意）		app		0	
+strings_seller.xml	claim_photos	Ảnh xác minh	Verification photos	確認用の写真		app		0	
+strings_seller.xml	claim_photos_hint	1–3 ảnh: biển hiệu, giấy phép kinh doanh…	1–3 photos: storefront, business license, etc.	1〜3枚：看板、営業許可証など		app		0	
+strings_seller.xml	claim_photo_required	Thêm ít nhất 1 ảnh xác minh.	Add at least one verification photo.	確認用の写真を1枚以上追加してください。		app		0	
+strings_seller.xml	claim_send	Gửi yêu cầu	Submit request	申請を送信		app		0	
+strings_seller.xml	claim_sent	Đã gửi yêu cầu nhận quán, chờ admin duyệt.	Ownership request sent. Waiting for admin approval.	申請を送信しました。管理者の承認をお待ちください。		app		0	
+strings_seller.xml	error_not_seller	Chỉ chủ quán làm được việc này. Trở thành chủ quán trong Sửa hồ sơ.	Only place owners can do this. Register as an owner in Edit profile.	オーナーのみ利用できます。プロフィール編集からオーナー登録してください。		app		0	
+strings_seller.xml	error_already_owner	Bạn đã có quán rồi.	You already have a place.	すでにお店を管理しています。		app		0	
+strings_seller.xml	error_claim_pending	Bạn đang có yêu cầu nhận quán chờ duyệt.	You already have an ownership request awaiting approval.	承認待ちの管理権限申請があります。		app		0	
+strings_seller.xml	error_store_owned	Quán này đã có chủ.	This place already has an owner.	このお店にはすでにオーナーがいます。		app		0	
+strings_seller.xml	error_no_store	Bạn chưa có quán.	You don't have a place yet.	まだお店がありません。		app		0	
+strings_seller.xml	error_review_own_store	Chủ quán không đánh giá quán của mình.	Owners cannot review their own place.	自分のお店はレビューできません。		app		0	
+strings_seller.xml	error_menu_exists	Món này (cỡ này) đã có trong menu.	This dish and size are already on the menu.	この料理とサイズはすでにメニューにあります。		app		0	
+strings_seller.xml	error_price	Nhập giá từ 1 đến 99.999.999 đ.	Enter a price from 1 to 99,999,999 VND.	1～99,999,999ドンの範囲で入力してください。		app		0	
 	kiosk_scan_button	QUÉT\nMÓN	SCAN	スキャン	12	kiosk	nút lớn màn Chờ | D1: VI theo chuoi.h (2 dòng, nút 100×130)	0	
 	kiosk_place_dish	Đặt món vào giữa khay	Place the dish on the tray	料理を中央に置いてください	32	kiosk	màn Đang quét	0	
 	kiosk_cancel	Hủy	Cancel	キャンセル	10	kiosk	nút màn Đang quét | D1: VI theo chuoi.h (Hủy)	0	
@@ -509,3 +529,43 @@ strings_seller.xml	error_price	Nhập giá lớn hơn 0.				app		0
 	kiosk_error_code	Mã lỗi: %s	Error code: %s	エラーコード：%s	28	kiosk	chữ nhỏ màn Mất kết nối | D1: màn đã duyệt chưa dùng	0	
 	kiosk_setup	Nối WiFi %s để cài đặt	Join Wi-Fi %s to set up	Wi-Fi %s に接続して設定	36	kiosk	màn Cài đặt, %s = PBL4-CAM-xxxx | D1: chưa dùng: không làm trang cài đặt (19/11)	0	
 	kiosk_retrying	Đang thử lại…	Retrying…	再接続中…	20	kiosk	màn Mất kết nối, dưới tiêu đề (chuoi.h S_DANG_THU_LAI)	0	
+	kiosk_qr_button	Mã QR	QR code	QRコード	12	kiosk	nút màn Kết quả, mở màn Mã QR (19/11, mockup chưa có) | EN/JA chờ Claude chat	0	
+	kiosk_qr_title	Lưu vào\nđiện thoại	Save to\nphone	スマホに\n保存	20	kiosk	tiêu đề màn Mã QR | EN/JA chờ Claude chat	0	
+	kiosk_qr_body	Quét mã bằng app SAN để lưu món vào lịch sử của bạn	Scan with SAN to save this dish to your history	SANで読み取り、料理を履歴に保存	56	kiosk	màn Mã QR dưới tiêu đề, tự xuống dòng trong cột 134 px | EN/JA chờ Claude chat	0	
+	kiosk_qr_done	Xong	Done	完了	12	kiosk	nút màn Mã QR, về màn Kết quả | EN/JA chờ Claude chat	0	
+strings_reviews.xml	#!	 Chuỗi màn Đánh giá quán / món (27/11, chưa có mockup, làm theo thành phần sẵn có). Bản gốc tiếng Việt. 							
+strings_reviews.xml	reviews_title	Đánh giá	Reviews	レビュー		app		0	
+strings_reviews.xml	reviews_write	Viết đánh giá	Write a review	レビューを書く		app	nút dính đáy màn Đánh giá + tiêu đề màn viết	0	
+strings_reviews.xml	reviews_write_first	Viết đánh giá đầu tiên	Write the first review	最初のレビューを書く		app	màn trống, như community_write_first	0	
+strings_reviews.xml	reviews_edit_title	Sửa đánh giá	Edit review	レビューを編集		app		0	
+strings_reviews.xml	reviews_send	Gửi đánh giá	Submit review	レビューを投稿		app		0	
+strings_reviews.xml	reviews_mine	Của bạn	Yours	自分のレビュー		app	nhãn vàng cạnh tên trên đánh giá của mình	0	
+strings_reviews.xml	reviews_count#one		%1$d review			app		0	
+strings_reviews.xml	reviews_count#other	%1$d đánh giá	%1$d reviews	レビュー%1$d件		app		0	
+strings_reviews.xml	reviews_summary#one		%1$.1f · %2$d review			app		0	
+strings_reviews.xml	reviews_summary#other	%1$.1f · %2$d đánh giá	%1$.1f · %2$d reviews	%1$.1f・レビュー%2$d件		app	hàng sao ở Chi tiết món: điểm trung bình · số đánh giá	0	
+strings_reviews.xml	#	 Màn Viết đánh giá: chữ dưới 5 sao 							
+strings_reviews.xml	reviews_tap_stars	Chạm để chấm sao	Tap to rate	タップして評価		app		0	
+strings_reviews.xml	reviews_score_1	Rất tệ	Very bad	とても悪い		app		0	
+strings_reviews.xml	reviews_score_2	Tệ	Bad	悪い		app		0	
+strings_reviews.xml	reviews_score_3	Bình thường	Average	普通		app		0	
+strings_reviews.xml	reviews_score_4	Tốt	Good	良い		app		0	
+strings_reviews.xml	reviews_score_5	Tuyệt vời	Excellent	とても良い		app		0	
+strings_reviews.xml	reviews_need_stars	Chọn số sao trước khi gửi.	Choose a star rating before submitting.	投稿前に星の数を選んでください。		app		0	
+strings_reviews.xml	reviews_photos	Ảnh (tối đa 5)	Photos (up to 5)	写真（最大5枚）		app		0	
+strings_reviews.xml	reviews_length	%1$d/%2$d	%1$d/%2$d	%1$d/%2$d		app	số ký tự cảm nhận / tối đa	0	
+strings_reviews.xml	reviews_sent	Đã gửi đánh giá.	Review submitted.	レビューを投稿しました。		app		0	
+strings_reviews.xml	reviews_saved	Đã lưu đánh giá.	Review saved.	レビューを保存しました。		app		0	
+strings_reviews.xml	reviews_deleted	Đã xoá đánh giá.	Review deleted.	レビューを削除しました。		app		0	
+strings_reviews.xml	reviews_delete_title	Xoá đánh giá?	Delete review?	レビューを削除しますか？		app		0	
+strings_reviews.xml	reviews_delete_body	Đánh giá của bạn sẽ bị xoá hẳn.	Your review will be permanently deleted.	レビューが完全に削除されます。		app		0	
+strings_reviews.xml	error_review_exists	Bạn đã đánh giá rồi.	You have already reviewed this.	すでにレビュー済みです。		app	server 409 you have already reviewed this item	0	
+strings_reviews.xml	#	 Mô tả cho trình đọc màn hình 							
+strings_reviews.xml	reviews_average	Trung bình %1$s sao	Average %1$s stars	平均%1$sつ星		app	con dấu điểm trung bình, %1$s = 4,2	0	
+strings_reviews.xml	reviews_bar#one		%1$d star: %2$s			app		0	
+strings_reviews.xml	reviews_bar#other	%1$d sao: %2$s	%1$d stars: %2$s	星%1$d：%2$s		app	thanh số đánh giá theo số sao, %2$s là reviews_count	0	
+strings_reviews.xml	cd_reviews_store	Đánh giá quán	Place reviews	お店のレビュー		app	nút ngôi sao ở Thẻ quán	0	
+strings_reviews.xml	cd_review_more	Tuỳ chọn đánh giá	Review options	レビューの操作		app	nút ⋯ trên đánh giá của mình	0	
+strings_reviews.xml	cd_add_photo	Thêm ảnh	Add photo	写真を追加		app		0	
+strings_reviews.xml	cd_remove_photo	Bỏ ảnh	Remove photo	写真を削除		app		0	
+strings_app.xml	common_load_more	Xem thêm	Load more	もっと見る		app	Phân trang bảng tin và bình luận	0	

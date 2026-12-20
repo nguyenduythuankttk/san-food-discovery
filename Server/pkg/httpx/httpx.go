@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 	"github.com/go-playground/validator/v10"
 	"go.mongodb.org/mongo-driver/v2/bson"
 )
@@ -39,6 +41,21 @@ func ParseObjectID(c *gin.Context, name string) (bson.ObjectID, bool) {
 //   - JSON hỏng, sai kiểu dữ liệu, thiếu body: "malformed request".
 func BindError(c *gin.Context, err error) {
 	c.JSON(http.StatusBadRequest, gin.H{"error": BindMessage(err)})
+}
+
+// BindJSONAfter đọc body JSON vào obj như ShouldBindJSON nhưng gọi prepare (vd bỏ khoảng trắng 2 đầu) trước khi
+// kiểm luật binding, để luật required / max áp lên giá trị đã chuẩn hoá. Lỗi thì đã ghi 400, caller chỉ cần return.
+func BindJSONAfter(c *gin.Context, obj any, prepare func()) bool {
+	err := json.NewDecoder(c.Request.Body).Decode(obj)
+	if err == nil {
+		prepare()
+		err = binding.Validator.ValidateStruct(obj)
+	}
+	if err != nil {
+		BindError(c, err)
+		return false
+	}
+	return true
 }
 
 // BindMessage: chữ lỗi BindError trả ra (dùng riêng khi kiểm từng phần tử, vd từng món của file import)

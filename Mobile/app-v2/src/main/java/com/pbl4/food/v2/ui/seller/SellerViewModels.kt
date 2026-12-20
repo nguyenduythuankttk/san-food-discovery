@@ -78,10 +78,14 @@ class MyStoreViewModel : ViewModel() {
         reloadMenu()
     }
 
-    /** [price] = chữ người dùng gõ ("25.000", "25000"): chỉ giữ chữ số. Thêm được thì [onDone] (đóng hộp). */
+    private fun validPrice(price: String): Long? {
+        val amount = parsePrice(price)
+        if (amount == null) _state.update { it.copy(messageRes = R.string.error_price) }
+        return amount
+    }
+
     fun addDish(food: FoodOption, size: String, price: String, onDone: () -> Unit) {
-        val amount = price.filter(Char::isDigit).toLongOrNull()
-        if (amount == null || amount <= 0) return _state.update { it.copy(messageRes = R.string.error_price) }
+        val amount = validPrice(price) ?: return
         act {
             AppGraph.seller.addMenu(food.id, size, amount)
             reloadMenu()
@@ -94,9 +98,8 @@ class MyStoreViewModel : ViewModel() {
      * Giá ≤ 0 / trống -> câu error_price (server cũng trả "price must be greater than 0").
      */
     fun editMenu(item: OwnMenuItem, price: String, available: Boolean, onDone: () -> Unit) {
-        val amount = parsePrice(price)
-        if (amount == null || amount <= 0) return _state.update { it.copy(messageRes = R.string.error_price) }
-        val newPrice = amount.takeIf { it != parsePrice(item.price) }
+        val amount = validPrice(price) ?: return
+        val newPrice = amount.takeIf { it != serverPrice(item.price) }
         val newAvailable = available.takeIf { it != item.available }
         if (newPrice == null && newAvailable == null) return onDone()
         act {
@@ -126,6 +129,13 @@ class MyStoreViewModel : ViewModel() {
         AppGraph.seller.leave()
         _state.update { it.copy(mine = null, menu = emptyList(), messageRes = R.string.mystore_left) }
         onDone()
+        load()
+    }
+
+    /** "Huỷ yêu cầu" (đang chờ) / "Đã hiểu" (bị từ chối): xoá yêu cầu nhận quán rồi tải lại -> màn chưa có quán. */
+    fun dropClaim() = act {
+        AppGraph.seller.dropClaim()
+        _state.update { it.copy(mine = it.mine?.copy(claim = null)) }
         load()
     }
 
@@ -284,7 +294,7 @@ class ClaimStoreViewModel : ViewModel() {
             attempt { AppGraph.seller.myStore() }.onSuccess { mine ->
                 val blocked = when {
                     mine.store != null -> R.string.error_already_owner
-                    mine.claim != null -> R.string.error_claim_pending
+                    mine.claim?.rejected == false -> R.string.error_claim_pending
                     else -> null
                 }
                 _state.update { it.copy(blockedRes = blocked) }

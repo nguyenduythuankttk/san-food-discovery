@@ -2,6 +2,11 @@
 <!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
 <resources>
     <string name="login_google">Google</string>
+    <string name="google_unavailable">Google アカウントを追加し、Google Play 開発者サービスを更新してください。</string>
+    <string name="google_admin">管理者はメールアドレスとパスワードでログインしてください。</string>
+    <string name="google_email">この Google アカウントは連携できません。メールアドレスとパスワードをお使いください。</string>
+    <string name="google_retry">Google でログインできませんでした。再試行するか、メールアドレスをお使いください。</string>
+    <string name="google_config">Google ログインには HTTPS とサーバーの設定が必要です。メールアドレスをお使いください。</string>
     <string name="register_title">新規登録</string>
     <string name="register_name">名前</string>
     <string name="register_button">登録</string>

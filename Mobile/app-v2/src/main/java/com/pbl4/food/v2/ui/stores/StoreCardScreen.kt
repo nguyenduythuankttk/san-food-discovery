@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import com.pbl4.food.v2.ui.seller.formatPrice
 import com.pbl4.food.v2.ui.seller.qrBitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,9 +75,12 @@ import com.pbl4.food.v2.ui.components.StampFrame
 import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.theme.LocalFrameHeight
 import kotlin.math.roundToInt
 
-/** Một món của quán (GET /stores/:id/menu): bấm sticker mở Trang 6. */
+@Immutable
+data class StoreMenuRow(val dish: StoreDish, val size: String, val price: String)
+
 @Immutable
 /** Món ở Trang 9. [available] = false: mọi size đều hết (`is_available`) -> sticker mờ + nhãn "Tạm hết" (Claude chat duyệt 15/11). */
 data class StoreDish(val foodId: Long, val name: String, val available: Boolean = true)
@@ -117,7 +121,7 @@ private fun DishSticker(dish: StoreDish, size: androidx.compose.ui.unit.Dp, onCl
 /**
  * Dữ liệu Trang 9. [openHours] đã định dạng sẵn ("6h – 22h"). [imageUrl] null = quán chưa có ảnh, khung tem dùng tranh
  * mặc định. [isFavorite] = tim ở header (API /users/me/favorites/stores). [isCollected] = nút ruy băng "sưu tầm thẻ"
- * (CHƯA CÓ API, chỉ đổi icon tại chỗ).
+ * (lưu trên máy theo từng tài khoản).
  */
 @Immutable
 data class StoreCardUiState(
@@ -136,6 +140,7 @@ data class StoreCardUiState(
     val visited: Boolean = false,
     /** Thanh thông báo tối ở đáy (vd "Bạn đã check-in quán này từ trước"); null = không hiện */
     val notice: String? = null,
+    val menu: List<StoreMenuRow> = emptyList(),
 )
 
 /**
@@ -156,6 +161,8 @@ fun StoreCardScreen(
     modifier: Modifier = Modifier,
     /** chủ quán xem quán chưa có chủ: nút "Đây là quán của tôi" trên hàng Chỉ đường; null = không hiện */
     onClaim: (() -> Unit)? = null,
+    /** nút ngôi sao giữa "Chỉ đường" và ruy băng: mở màn Đánh giá quán */
+    onReviews: () -> Unit = {},
 ) {
     val c = BumpTheme.colors
     val d = BumpTheme.dimens
@@ -163,7 +170,7 @@ fun StoreCardScreen(
         val w = maxWidth
         val side = max(w * 0.05f, 16.dp)
         val blockW = w * 0.87f
-        val photoH = max(w * 0.42f, min(w * 0.62f, maxHeight * 0.34f))
+        val stampW = min(w * 0.70f, LocalFrameHeight.current.dp * 0.38f)
         val sticker = w * 0.24f
         val qr = (w * 0.22f).coerceIn(72.dp, 104.dp)
         Scaffold(
@@ -175,9 +182,10 @@ fun StoreCardScreen(
                     start = HeaderAction(BumpIcons.Back, stringResource(R.string.cd_back), onBack),
                     end = listOf(
                         HeaderAction(
-                            if (state.isFavorite) BumpIcons.Heart else BumpIcons.Heart,
+                            BumpIcons.Heart,
                             stringResource(if (state.isFavorite) R.string.cd_unfavorite_store else R.string.cd_favorite_store),
                             onToggleFavorite,
+                            filled = state.isFavorite,
                         ),
                     ),
                 )
@@ -196,10 +204,13 @@ fun StoreCardScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(d.blockGap)) {
                         BumpButton(stringResource(R.string.store_directions), onDirections, Modifier.weight(1f))
+                        // nút phụ tròn (spec 1.5) như ruy băng: sao vàng nghệ như hàng sao trong khung tem
+                        BumpIconButton(BumpIcons.Star, stringResource(R.string.cd_reviews_store), onReviews, fill = c.turmeric, seed = 33)
                         BumpIconButton(
-                            BumpIcons.bookmark(state.isCollected),
+                            BumpIcons.Bookmark,
                             stringResource(if (state.isCollected) R.string.cd_uncollect_store else R.string.cd_collect_store),
                             onToggleCollect,
+                            fill = if (state.isCollected) c.brick else null,
                         )
                     }
                 }
@@ -222,8 +233,8 @@ fun StoreCardScreen(
                 ) {
                     // mockup nghiêng ~2° ngược chiều kim đồng hồ (spec 1.5 ghi 1°; theo mockup)
                     Box {
-                        StampFrame(c.turmeric, Modifier.width(w * 0.70f), tilt = -3f) {
-                            StampContent(state, photoH, w)
+                        StampFrame(c.turmeric, Modifier.width(stampW), tilt = -3f) {
+                            StampContent(state, stampW / 0.70f)
                         }
                         // mockup: con dấu đè góc trên phải khung tem, lấn ra ngoài một chút
                         if (state.visited) {
@@ -242,6 +253,9 @@ fun StoreCardScreen(
                             state.dishes.take(3).forEach { dish -> DishSticker(dish, sticker) { onDish(dish) } }
                         }
                     }
+                    if (state.menu.isNotEmpty()) {
+                        StoreMenu(state.menu, onDish, Modifier.padding(top = d.blockGap).width(blockW))
+                    }
                 }
                 state.notice?.let {
                     com.pbl4.food.v2.ui.checkin.CheckinNotice(
@@ -255,9 +269,41 @@ fun StoreCardScreen(
     }
 }
 
+/** Menu đầy đủ theo từng cỡ, kể cả những món không nằm trong ba sticker đầu. */
+@Composable
+private fun StoreMenu(rows: List<StoreMenuRow>, onDish: (StoreDish) -> Unit, modifier: Modifier) {
+    val c = BumpTheme.colors
+    val shape = BumpTheme.shapes.card
+    Column(modifier.clip(shape).background(c.paper).handBorder(c.ink, shape, seed = 412).padding(vertical = 12.dp)) {
+        Text(
+            stringResource(R.string.mystore_menu), Modifier.padding(horizontal = 16.dp),
+            style = BumpTheme.typography.title, color = c.ink,
+        )
+        rows.forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button) { onDish(row.dish) }
+                    .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(row.dish.name, style = scaled(BumpScale.small(), FontWeight.Bold), color = c.ink)
+                    if (row.size.isNotBlank()) Text(row.size, style = scaled(BumpScale.sp(0.042f, 14f, 17f), FontWeight.Normal), color = c.ink)
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(formatPrice(row.price), style = scaled(BumpScale.small(), FontWeight.Bold), color = c.ink)
+                    if (!row.dish.available) {
+                        Text(stringResource(R.string.store_sold_out), style = scaled(BumpScale.sp(0.042f, 14f, 17f), FontWeight.Normal), color = c.brick)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Bên trong khung tem: nền kem, ảnh quán (cắt giữa) + logo S góc trên trái, hàng sao dưới ảnh. */
 @Composable
-private fun StampContent(state: StoreCardUiState, photoH: Dp, w: Dp) {
+private fun StampContent(state: StoreCardUiState, w: Dp) {
     val c = BumpTheme.colors
     val stars = if (state.ratingCount > 0) state.rating.roundToInt().coerceIn(0, 5) else 0
     val ratingDescription = if (state.ratingCount > 0) {
@@ -339,8 +385,6 @@ private fun InfoLine(icon: Int, tint: androidx.compose.ui.graphics.Color, text: 
             text,
             style = BumpTheme.typography.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
             color = c.ink,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 6.dp),
         )
     }

@@ -84,6 +84,9 @@ import com.pbl4.food.v2.ui.components.SystemBarIcons
 import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.components.FittedLabel
+import com.pbl4.food.v2.ui.theme.isCompactHeight
+import com.pbl4.food.v2.ui.theme.LocalFrameHeight
 import kotlin.random.Random
 
 // ======================= Trang 13 — Màn chào =======================
@@ -111,14 +114,15 @@ fun WelcomeScreen(currentLang: String, onChoose: (String) -> Unit, modifier: Mod
             androidx.compose.ui.res.painterResource(R.drawable.bg_graffiti), contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
-        val cardW = w * 0.74f
+        val compact = isCompactHeight
+        val cardW = w * if (compact) 0.80f else 0.74f
         // systemBarsPadding: thẻ (cuộn được khi vẫn dài) không bao giờ cao quá vùng giữa hai thanh hệ thống
         Box(contentAlignment = Alignment.Center, modifier = Modifier.systemBarsPadding()) {
             // tờ giấy phía sau, nghiêng
             Box(
                 Modifier
                     .width(cardW)
-                    .height(cardW * 1.45f)
+                    .height(minOf(cardW * 1.45f, LocalFrameHeight.current.dp - 28.dp))
                     .rotate(-4f)
                     .background(c.paper)
                     .handBorder(c.ink, androidx.compose.ui.graphics.RectangleShape, seed = 131, width = 2.dp),
@@ -131,15 +135,15 @@ fun WelcomeScreen(currentLang: String, onChoose: (String) -> Unit, modifier: Mod
                     .paperGrain(c.ink, seed = 132)
                     .handBorder(c.ink, androidx.compose.ui.graphics.RectangleShape, seed = 133, width = 2.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = cardW * 0.08f, vertical = cardW * 0.08f),
+                    .padding(horizontal = cardW * 0.08f, vertical = if (compact) 12.dp else cardW * 0.08f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(w * 0.03f),
             ) {
-                BumpLogo(w * 0.36f)
+                BumpLogo(w * if (compact) 0.22f else 0.36f)
                 // chữ graffiti SAN: ảnh wordmark_bump cắt từ asset-huy-hieu-SAN.png (spec 1.17, tên file giữ nguyên)
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(R.drawable.wordmark_bump), contentDescription = stringResource(R.string.app_name), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, 
-                    modifier = Modifier.width(w * 0.56f).rotate(-4f),
+                    modifier = Modifier.width(w * if (compact) 0.36f else 0.56f).rotate(-4f),
                 )
                 LanguageOption(R.string.lang_system, AppLanguage.SYSTEM, currentLang, w, onChoose)
                 LanguageOption(R.string.lang_vi, "vi", currentLang, w, onChoose)
@@ -165,7 +169,7 @@ internal val MailCream = androidx.compose.ui.graphics.Color(0xFFEFE6CF)
 
 /**
  * Trang 18 — Đăng ký (mockup bump-dot-E.png, khung phải): header ← "Đăng ký"; logo S 0,4W; 3 ô Tên / Email / Mật khẩu;
- * nút "Đăng ký" vàng nghệ; nút Google (mở trình duyệt, MoreRoutes.openGoogleLogin); "Đăng nhập" gạch chân.
+ * nút "Đăng ký" vàng nghệ; nút Google (chọn tài khoản qua Credential Manager); "Đăng nhập" gạch chân.
  * Bấm "Đăng ký" = gửi mã tới email rồi sang Trang 19.
  */
 @Composable
@@ -184,7 +188,7 @@ fun RegisterScreen(
     var edited by remember { mutableStateOf(false) } // sửa ô sau khi báo lỗi thì ẩn câu lỗi cũ, bấm Đăng ký lại thì hiện
     val submit = { edited = false; onRegister(name, email, password) }
     AuthScaffold(R.string.register_title, onBack, modifier) { w ->
-        BumpLogo(w * 0.5f)
+        BumpLogo(w * if (isCompactHeight) 0.23f else 0.5f)
         BumpTextField(
             name, { name = it; edited = true }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.register_name),
             icon = BumpIcons.Person, iconFill = BumpTheme.colors.turmeric,
@@ -239,10 +243,11 @@ fun OtpScreen(
         // tranh phong bì illus_envelope (lượt D, thay bản tạm cắt từ mockup)
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(R.drawable.illus_envelope), contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.FillWidth, 
-            modifier = Modifier.width(w * 0.70f), // viền trắng của tranh không thấy trên nền kem: phần nét thấy = 0,885 ảnh -> 0,62W
+            modifier = Modifier.width(w * if (isCompactHeight) 0.42f else 0.70f), // viền trắng của tranh không thấy trên nền kem: phần nét thấy = 0,885 ảnh -> 0,62W
         )
         Text(maskEmail(email), style = scaled(BumpScale.row(), FontWeight.Bold), color = c.ink)
-        OtpBoxes(code, { if (it.length <= 6 && it.all(Char::isDigit)) code = it; if (it.length == 6) onSubmit(it) }, w)
+        // chỉ nhận số 0–9 (dán "12ab56" bị bỏ qua, không gửi); đủ 6 số thì tự gửi
+        OtpBoxes(code, { if (it.length <= 6 && it.all { ch -> ch in '0'..'9' }) { code = it; if (it.length == 6) onSubmit(it) } }, w)
         ErrorLine(errorRes, Modifier.bringIntoViewRequester(errorView))
         if (busy) CircularProgressIndicator(color = c.turmeric)
         else BumpButton(stringResource(R.string.otp_confirm), { onSubmit(code) }, Modifier.fillMaxWidth().height(w * 0.18f), textSize = BumpScale.sp(0.085f, 26f, 34f))
@@ -285,7 +290,10 @@ private fun OtpBoxes(code: String, onChange: (String) -> Unit, w: Dp) {
                             .handBorder(if (active) c.turmeric else c.ink, shape, seed = 190 + i, width = if (active) 3.dp else 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(code.getOrNull(i)?.toString() ?: "", style = scaled(BumpScale.sp(0.1f, 30f, 40f), FontWeight.Bold), color = c.ink)
+                        FittedLabel(
+                            code.getOrNull(i)?.toString().orEmpty(),
+                            scaled(BumpScale.sp(0.1f, 30f, 40f), FontWeight.Bold).copy(color = c.ink),
+                        )
                     }
                 }
             }
@@ -318,16 +326,15 @@ internal fun AuthScaffold(
                 )
             },
         ) { inner ->
-            BoxWithConstraints(Modifier.padding(inner).fillMaxSize().paperGrain(c.ink, seed = 141).navigationBarsPadding()) {
+            BoxWithConstraints(Modifier.padding(inner).fillMaxSize().paperGrain(c.ink, seed = 141).navigationBarsPadding().imePadding()) {
                 Column(
                     Modifier
-                        .imePadding()
                         .verticalScroll(rememberScrollState())
                         .fillMaxWidth()
                         .heightIn(min = maxHeight)
                         .padding(start = side, end = side, top = w * 0.07f, bottom = w * 0.05f),
                     // trải đều tới đáy (mockup lấp tới 0,88–0,93H); máy thấp thì cuộn, không thu nhỏ
-                    verticalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = if (maxHeight < 580.dp) Arrangement.spacedBy(10.dp) else Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) { content(w) }
             }

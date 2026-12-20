@@ -13,6 +13,7 @@
     <string name="cd_sheet_collapse">屋台とお店カードのパネルを閉じる</string>
     <string name="cd_my_location">現在地</string>
     <string name="cd_map_placeholder">近くのお店のマップ</string>
-    <string name="home_filter_all">Tất cả quán</string>
-    <string name="home_filter_near">Trong 5 km</string>
+    <string name="home_map_error">地図を読み込めませんでした。</string>
+    <string name="home_filter_all">すべてのお店</string>
+    <string name="home_filter_near">5 km以内</string>
 </resources>

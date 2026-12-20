@@ -77,6 +77,7 @@ data class StoreCardLoadState(
     val errorRes: Int? = null,
     val store: Store? = null,
     val menu: List<MenuItem> = emptyList(),
+    val sizeNames: Map<String, String> = emptyMap(),
     val isFavorite: Boolean = false,
     val visited: Boolean = false,
 )
@@ -97,11 +98,12 @@ class StoreCardViewModel : ViewModel() {
             try {
                 // lỗi từng phần thì giữ giá trị đang có (lần đầu: rỗng / false)
                 val menu = async { runCatching { AppGraph.stores.menu(storeId) }.getOrDefault(old.menu) }
+                val sizes = async { old.sizeNames.ifEmpty { runCatching { AppGraph.seller.sizeNames() }.getOrDefault(emptyMap()) } }
                 val favorite = async { runCatching { AppGraph.stores.isFavorite(storeId) }.getOrDefault(old.isFavorite) }
                 // đã check-in quán này chưa -> dấu "ĐÃ ĐẾN" (GET /checkins; server chưa có thì coi như chưa)
                 val visited = async { runCatching { AppGraph.checkins.list().any { it.storeId == storeId } }.getOrDefault(old.visited) }
                 val store = AppGraph.stores.get(storeId)
-                _state.value = StoreCardLoadState(loading = false, store = store, menu = menu.await(), isFavorite = favorite.await(), visited = visited.await())
+                _state.value = StoreCardLoadState(loading = false, store = store, menu = menu.await(), sizeNames = sizes.await(), isFavorite = favorite.await(), visited = visited.await())
             } catch (e: Exception) {
                 if (!silent) _state.value = StoreCardLoadState(loading = false, errorRes = ErrorMessages.of(e))
             }

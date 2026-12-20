@@ -45,7 +45,7 @@ fun ConfidenceBar(
     Column(modifier.fillMaxWidth().clearAndSetSemantics { this.contentDescription = contentDescription }) {
         MarkerLabels(
             v, t,
-            valueText = stringResource(R.string.percent_value, percentOf(v)),
+            valueText = stringResource(R.string.percent_value, percentVsThreshold(v, t)),
             thresholdText = stringResource(R.string.percent_value, percentOf(t)),
             valueColor = c.paper,
             thresholdColor = c.turmeric,

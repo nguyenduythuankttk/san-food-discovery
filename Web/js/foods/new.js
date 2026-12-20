@@ -55,7 +55,7 @@ suggestion().then((g) => {
   if (g)
     container.insertAdjacentHTML(
       'afterbegin',
-      String(h`<div class="mb-5">${alertBox(h`Điền sẵn từ <strong>${g.count}</strong> đề xuất của người dùng. Kiểm tra lại tên, label rồi chọn kích cỡ; tạo xong đề xuất sẽ được xoá khỏi danh sách Món đề xuất. Model AI không được train lại ở bước này.`, 'info', 'Thêm món từ đề xuất')}</div>`),
+      String(h`<div class="mb-5">${alertBox(h`Kiểm tra tên, nhãn và kích cỡ. Khi tạo món, <strong>${g.count}</strong> đề xuất cùng tên sẽ được xoá.`, 'info', 'Thêm món từ đề xuất')}</div>`),
     )
   else if (key) container.insertAdjacentHTML('afterbegin', String(h`<div class="mb-5">${alertBox('Không tìm thấy đề xuất này (có thể đã được xử lý). Bạn vẫn có thể thêm món bằng form trống.', 'warning')}</div>`))
 })

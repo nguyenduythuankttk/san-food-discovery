@@ -3,6 +3,8 @@ package com.pbl4.food.v2.ui.app
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pbl4.food.v2.data.validComment
+import com.pbl4.food.v2.data.mergeComments
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.data.AppGraph
 import com.pbl4.food.v2.data.CheckinItem
@@ -138,6 +140,9 @@ class ProfileViewModel : ViewModel() {
 
 /** [myId] = mã người đang đăng nhập (null = khách): bài có `userId == myId` mới có nút ⋯ (lượt G). */
 data class FeedLoad(
+    val page: Int = 0,
+    val hasMore: Boolean = false,
+    val loadingMore: Boolean = false,
     val loading: Boolean = true,
     val errorRes: Int? = null,
     val posts: List<Post> = emptyList(),
@@ -149,14 +154,31 @@ class CommunityViewModel : ViewModel() {
     private val _state = MutableStateFlow(FeedLoad())
     val state: StateFlow<FeedLoad> = _state.asStateFlow()
 
+    private var generation = 0
     fun load() {
-        _state.update { it.copy(loading = true, errorRes = null) }
+        val request = ++generation
+        _state.update { it.copy(loading = true, loadingMore = false, errorRes = null) }
         viewModelScope.launch {
             try {
-                val posts = AppGraph.posts.feed()
-                _state.update { it.copy(loading = false, posts = posts, myId = AppGraph.auth.currentUserId()) }
+                val result = AppGraph.posts.feedPage()
+                if (request == generation) _state.update { it.copy(loading = false, posts = result.items, page = 1, hasMore = result.hasMore, myId = AppGraph.auth.currentUserId()) }
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, errorRes = ErrorMessages.of(e)) }
+                if (request == generation) _state.update { it.copy(loading = false, errorRes = ErrorMessages.of(e)) }
+            }
+        }
+    }
+
+    fun loadMore() {
+        val state = _state.value
+        if (state.loading || state.loadingMore || !state.hasMore) return
+        val request = generation
+        _state.update { it.copy(loadingMore = true, errorRes = null) }
+        viewModelScope.launch {
+            try {
+                val result = AppGraph.posts.feedPage(state.page + 1)
+                if (request == generation) _state.update { it.copy(posts = (it.posts + result.items).distinctBy { p -> p.id }, page = result.page, hasMore = result.hasMore, loadingMore = false) }
+            } catch (e: Exception) {
+                if (request == generation) _state.update { it.copy(loadingMore = false, errorRes = ErrorMessages.of(e)) }
             }
         }
     }
@@ -178,7 +200,10 @@ class CommunityViewModel : ViewModel() {
     fun replace(post: Post) = _state.update { s -> s.copy(posts = s.posts.map { if (it.id == post.id) post else it }) }
 
     /** Bài vừa xoá ở màn chi tiết: bỏ khỏi bảng tin, không cần đọc lại. */
-    fun remove(postId: String) = _state.update { s -> s.copy(posts = s.posts.filterNot { it.id == postId }) }
+    fun remove(postId: String) {
+        _state.update { s -> s.copy(posts = s.posts.filterNot { it.id == postId }) }
+        load() // deletion shifts offset pages; reset the cursor before loading more
+    }
 
     /** Sửa chú thích bài của mình ngay trên bảng tin (menu ⋯ -> Sửa, A4); giữ nguyên ảnh. */
     fun editCaption(postId: String, text: String, onError: (Int) -> Unit = {}) {
@@ -197,7 +222,7 @@ class CommunityViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 AppGraph.posts.deletePost(postId)
-                _state.update { s -> s.copy(posts = s.posts.filterNot { it.id == postId }) }
+                remove(postId)
                 onDone(null)
             } catch (e: Exception) {
                 onDone(ErrorMessages.of(e))
@@ -226,6 +251,9 @@ class CommunityViewModel : ViewModel() {
 
 /** [myId]: bài / bình luận có `userId == myId` mới có nút ⋯. [deleted] = vừa xoá bài (giao diện quay lại bảng tin). */
 data class PostDetailLoad(
+    val commentPage: Int = 1,
+    val hasMoreComments: Boolean = false,
+    val loadingMore: Boolean = false,
     val post: Post? = null,
     val comments: List<Comment> = emptyList(),
     val loading: Boolean = true,
@@ -242,23 +270,35 @@ class PostDetailViewModel : ViewModel() {
     private var id: String? = null
 
     fun load(postId: String, initial: Post?) {
-        // vào lại bài đã mở (ViewModel sống theo Activity): giữ bài đang hiện, đọc lại ngầm bài + bình luận
-        if (id == postId && _state.value.post != null) {
-            viewModelScope.launch {
-                runCatching { coroutineScope { val p = async { AppGraph.posts.get(postId) }; AppGraph.posts.comments(postId) to p.await() } }
-                    .onSuccess { (comments, post) -> _state.update { it.copy(post = post, comments = comments, loading = false) } }
-            }
-            return
-        }
         id = postId
+        val request = ++generation
         _state.value = PostDetailLoad(post = initial, loading = true)
         viewModelScope.launch {
             try {
-                val post = async { AppGraph.posts.get(postId) }
-                val comments = AppGraph.posts.comments(postId)
-                _state.value = PostDetailLoad(post = post.await(), comments = comments, loading = false, myId = AppGraph.auth.currentUserId())
+                val (post, comments) = coroutineScope {
+                    val p = async { AppGraph.posts.get(postId) }
+                    AppGraph.posts.commentsPage(postId).let { p.await() to it }
+                }
+                if (request == generation) _state.value = PostDetailLoad(post = post, comments = comments.items, hasMoreComments = comments.hasMore, loading = false, myId = AppGraph.auth.currentUserId())
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, errorRes = ErrorMessages.of(e)) }
+                if (request == generation) _state.update { it.copy(loading = false, errorRes = ErrorMessages.of(e)) }
+            }
+        }
+    }
+
+    private var generation = 0
+    fun loadMoreComments() {
+        val state = _state.value
+        val postId = id ?: return
+        if (state.loading || state.loadingMore || !state.hasMoreComments) return
+        val request = generation
+        _state.update { it.copy(loadingMore = true, errorRes = null) }
+        viewModelScope.launch {
+            try {
+                val page = AppGraph.posts.commentsPage(postId, state.commentPage + 1)
+                if (request == generation) _state.update { it.copy(comments = mergeComments(it.comments, page.items), commentPage = page.page, hasMoreComments = page.hasMore, loadingMore = false) }
+            } catch (e: Exception) {
+                if (request == generation) _state.update { it.copy(loadingMore = false, errorRes = ErrorMessages.of(e)) }
             }
         }
     }
@@ -277,16 +317,20 @@ class PostDetailViewModel : ViewModel() {
         }
     }
 
-    fun send(text: String) {
+    fun send(text: String, onSuccess: () -> Unit = {}) {
         val post = _state.value.post ?: return
+        if (_state.value.sending || !validComment(text)) return
+        val request = generation
         _state.update { it.copy(sending = true, errorRes = null) }
         viewModelScope.launch {
             try {
-                AppGraph.posts.addComment(post.id, text)
-                val comments = AppGraph.posts.comments(post.id)
-                _state.update { it.copy(sending = false, comments = comments, post = it.post?.copy(commentCount = comments.size)) }
+                val comment = AppGraph.posts.addComment(post.id, text.trim())
+                if (request == generation) {
+                    _state.update { it.copy(sending = false, comments = mergeComments(listOf(comment), it.comments), post = it.post?.copy(commentCount = it.post.commentCount + 1)) }
+                    onSuccess()
+                }
             } catch (e: Exception) {
-                _state.update { it.copy(sending = false, errorRes = ErrorMessages.of(e)) }
+                if (request == generation) _state.update { it.copy(sending = false, errorRes = ErrorMessages.of(e)) }
             }
         }
     }
@@ -325,8 +369,7 @@ class PostDetailViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 AppGraph.posts.updateComment(post.id, commentId, text)
-                val comments = AppGraph.posts.comments(post.id)
-                _state.update { it.copy(comments = comments, errorRes = null) }
+                _state.update { it.copy(comments = it.comments.map { c -> if (c.id == commentId) c.copy(content = text.trim()) else c }, errorRes = null) }
             } catch (e: Exception) {
                 _state.update { it.copy(errorRes = ErrorMessages.of(e)) }
             }
@@ -336,15 +379,22 @@ class PostDetailViewModel : ViewModel() {
     /** Xoá bình luận của mình (sau hộp xác nhận), bỏ khỏi danh sách + giảm số bình luận. */
     fun deleteComment(commentId: String) {
         val post = _state.value.post ?: return
+        val request = generation
         viewModelScope.launch {
             try {
                 AppGraph.posts.deleteComment(post.id, commentId)
-                _state.update { s ->
-                    val left = s.comments.filterNot { it.id == commentId }
-                    s.copy(comments = left, post = s.post?.copy(commentCount = left.size), messageRes = R.string.comment_deleted)
+                if (request != generation) return@launch
+                _state.update { s -> s.copy(comments = s.comments.filterNot { it.id == commentId }, post = s.post?.copy(commentCount = (s.post.commentCount - 1).coerceAtLeast(0)), messageRes = R.string.comment_deleted, hasMoreComments = false) }
+                // Deleting shifts offset pages, and can delete replies too. Refresh total and page cursor.
+                try {
+                    val refreshed = AppGraph.posts.get(post.id)
+                    val first = AppGraph.posts.commentsPage(post.id)
+                    if (request == generation) _state.update { it.copy(post = refreshed, comments = first.items, commentPage = 1, hasMoreComments = first.hasMore) }
+                } catch (e: Exception) {
+                    if (request == generation) _state.update { it.copy(errorRes = ErrorMessages.of(e)) }
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(errorRes = ErrorMessages.of(e)) }
+                if (request == generation) _state.update { it.copy(errorRes = ErrorMessages.of(e)) }
             }
         }
     }
@@ -491,7 +541,7 @@ class QrViewModel : ViewModel() {
     private val _state = MutableStateFlow(QrUiState())
     val state: StateFlow<QrUiState> = _state.asStateFlow()
 
-    /** Mở được gì sau khi quét: quán (Trang 9) hoặc camera vừa tham gia (Trang 4). */
+    /** Mở được gì sau khi quét: quán (Trang 9) hoặc lượt quét kiosk vừa nhận (Trang 5 / Trang 7). */
     var target: QrTarget? = null
         private set
 
@@ -533,11 +583,12 @@ class QrViewModel : ViewModel() {
                     }
                 }
             }
-            is QrTarget.DeviceJoin -> {
+            // QR trên màn kiosk: lượt quét vào lịch sử tài khoản, mở thẳng kết quả (không qua thẻ như quán)
+            is QrTarget.ScanClaim -> {
                 _state.value = QrUiState(busy = true)
                 viewModelScope.launch {
                     _state.value = try {
-                        QrUiState(resultName = AppGraph.devices.join(t.code).name, resultIsCamera = true)
+                        QrUiState(claimed = AppGraph.scans.claim(t.code))
                     } catch (e: Exception) {
                         QrUiState(errorRes = ErrorMessages.of(e))
                     }
@@ -554,6 +605,11 @@ class QrViewModel : ViewModel() {
     fun reset() {
         target = null
         _state.value = QrUiState()
+    }
+
+    /** Đã mở Trang 5 / Trang 7 cho lượt quét kiosk vừa nhận. */
+    fun consumeClaimed() {
+        _state.value = _state.value.copy(claimed = null)
     }
 
     fun momentDone() {

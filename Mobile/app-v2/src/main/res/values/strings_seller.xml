@@ -19,7 +19,17 @@
     <string name="mystore_create">Thêm quán mới</string>
     <string name="mystore_claim_hint">Quán của bạn đã có trên bản đồ? Mở thẻ quán đó rồi bấm “Đây là quán của tôi” để gửi yêu cầu nhận quán.</string>
     <string name="mystore_claim_pending">Đang chờ admin duyệt yêu cầu nhận quán “%1$s”.</string>
-    <string name="mystore_rating">★ %1$.1f · %2$d đánh giá</string>
+    <string name="mystore_claim_cancel">Huỷ yêu cầu</string>
+    <string name="mystore_claim_cancel_title">Huỷ yêu cầu nhận quán?</string>
+    <string name="mystore_claim_cancel_body">Admin sẽ không xét yêu cầu nhận quán “%1$s” nữa. Bạn có thể gửi lại sau.</string>
+    <string name="mystore_claim_keep">Giữ yêu cầu</string>
+    <string name="mystore_claim_rejected">Yêu cầu nhận quán bị từ chối</string>
+    <string name="mystore_claim_reason">Lý do: %1$s</string>
+    <string name="mystore_claim_resend">Gửi lại</string>
+    <string name="mystore_claim_ok">Đã hiểu</string>
+    <plurals name="mystore_rating">
+        <item quantity="other">★ %1$.1f · %2$d đánh giá</item>
+    </plurals>
     <string name="mystore_hidden">Quán đang bị ẩn khỏi bản đồ vì điểm đánh giá dưới 3.5. Liên hệ admin để mở lại.</string>
     <string name="mystore_edit">Sửa quán</string>
     <string name="mystore_qr">Mã QR</string>
@@ -30,6 +40,7 @@
     <string name="mystore_available">Còn bán</string>
     <string name="mystore_sold_out">Hết món</string>
     <string name="mystore_remove">Xoá</string>
+    <string name="mystore_remove_title">Xoá cỡ món này?</string>
     <string name="mystore_add">Thêm</string>
     <string name="mystore_pick_other">Chọn món khác</string>
     <string name="mystore_search_food">Tìm món</string>
@@ -41,6 +52,9 @@
     <string name="mystore_qr_saved">Đã lưu vào Ảnh / SAN.</string>
     <string name="mystore_qr_share">Chia sẻ</string>
     <string name="mystore_price_edit">Sửa giá</string>
+    <string name="menu_size_small">Nhỏ</string>
+    <string name="menu_size_medium">Vừa</string>
+    <string name="menu_size_large">Lớn</string>
     <string name="mystore_price_size">Cỡ: %1$s</string>
     <string name="poster_scan_vi" translatable="false">Quét để check-in</string>
     <string name="poster_scan_en" translatable="false">Scan to check in</string>
@@ -87,5 +101,5 @@
     <string name="error_no_store">Bạn chưa có quán.</string>
     <string name="error_review_own_store">Chủ quán không đánh giá quán của mình.</string>
     <string name="error_menu_exists">Món này (cỡ này) đã có trong menu.</string>
-    <string name="error_price">Nhập giá lớn hơn 0.</string>
+    <string name="error_price">Nhập giá từ 1 đến 99.999.999 đ.</string>
 </resources>

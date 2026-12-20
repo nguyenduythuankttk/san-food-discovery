@@ -14,8 +14,7 @@ func (h *Handler) AdminCreate(c *gin.Context) {
 		return
 	}
 	var req AdminCreateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
+	if !httpx.BindJSONAfter(c, &req, func() { trimName(&req.Name) }) {
 		return
 	}
 	res, err := h.svc.Create(userID, &CreateRequest{Name: req.Name, Latitude: req.Latitude, Longitude: req.Longitude})
@@ -74,8 +73,11 @@ func (h *Handler) AdminUpdate(c *gin.Context) {
 		return
 	}
 	var req UpdateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
+	if !httpx.BindJSONAfter(c, &req, func() {
+		if req.Name != nil {
+			trimName(req.Name)
+		}
+	}) {
 		return
 	}
 	res, err := h.svc.UpdateByAdmin(id, userID, &req)

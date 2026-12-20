@@ -30,7 +30,7 @@ import (
 func TestCheckinFlow(t *testing.T) {
 	db := testdb.Open(t)
 	if err := db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}, &food.Size{}, &food.FoodVariant{},
-		&menu.Menu{}, &device.Device{}, &device.DeviceMember{}, &scan.Scan{}, &scan.ScanResult{}, &checkin.Checkin{}); err != nil {
+		&menu.Menu{}, &device.Device{}, &scan.Scan{}, &scan.ScanResult{}, &checkin.Checkin{}); err != nil {
 		t.Fatal(err)
 	}
 	alice, bob, root := &user.User{UserName: "alice", Email: "a@x.vn"}, &user.User{UserName: "bob", Email: "b@x.vn"}, &user.User{UserName: "root", Email: "r@x.vn"}
@@ -56,12 +56,12 @@ func TestCheckinFlow(t *testing.T) {
 	}
 	a, b, cStore, d := stores[0].StoreID, stores[1].StoreID, stores[2].StoreID, stores[3].StoreID
 	for _, m := range []menu.Menu{{StoreID: a, FoodID: pho.FoodID, Size: "M"}, {StoreID: b, FoodID: pho.FoodID, Size: "M"},
-		{StoreID: b, FoodID: pho.FoodID, Size: "L"}, {StoreID: cStore, FoodID: pho.FoodID, Size: "M"}, {StoreID: d, FoodID: bun.FoodID, Size: "M"}} {
+		{StoreID: b, FoodID: pho.FoodID, Size: "L", IsAvailable: true}, {StoreID: cStore, FoodID: pho.FoodID, Size: "M"}, {StoreID: d, FoodID: bun.FoodID, Size: "M"}} {
 		if err := db.Create(&m).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	aliceScan := scan.Scan{UserID: alice.UserID, ImageURL: "http://img/1.jpg", Source: scan.PHONE}
+	aliceScan := scan.Scan{UserID: &alice.UserID, ImageURL: "http://img/1.jpg", Source: scan.PHONE}
 	db.Create(&aliceScan)
 	db.Create(&scan.ScanResult{ScanID: aliceScan.ScanID, Rank: 1, FoodID: pho.FoodID, Confidence: 0.9})
 	db.Create(&scan.ScanResult{ScanID: aliceScan.ScanID, Rank: 2, FoodID: bun.FoodID, Confidence: 0.05})
@@ -155,6 +155,40 @@ func TestCheckinFlow(t *testing.T) {
 		}
 	}
 
+	// Quán ẩn không nhận check-in qua QR hoặc scan hợp lệ.
+	if err := db.Model(&store.Store{}).Where("store_id = ?", a).Update("hidden_at", time.Now()).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		fmt.Sprintf(`{"store_id":%d,"method":"qr","qr_token":"%s",%s}`, a, tokA, here),
+		fmt.Sprintf(`{"store_id":%d,"method":"scan","scan_id":%d,%s}`, a, aliceScan.ScanID, here),
+	} {
+		if code, got := ck(ta, body); code != 404 || got["error"] != "store not found" {
+			t.Fatalf("hidden: %d %v", code, got)
+		}
+	}
+	if err := db.Model(&store.Store{}).Where("store_id = ?", a).Update("hidden_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Danh sách lọc món: nhiều cỡ không nhân đôi quán, tổng và phân trang cùng điều kiện.
+	code, body = call("", "GET", fmt.Sprintf("/stores?food_id=%d&size=1&page=2", pho.FoodID), "")
+	filtered := obj(body)
+	if code != 200 || filtered["total"] != float64(3) || len(filtered["items"].([]any)) != 1 {
+		t.Fatalf("food filter: %d %s", code, body)
+	}
+
+	if filtered["items"].([]any)[0].(map[string]any)["food_available"] != true {
+		t.Fatalf("one size available: %s", body)
+	}
+	_, body = call("", "GET", fmt.Sprintf("/stores?food_id=%d&size=1", pho.FoodID), "")
+	if obj(body)["items"].([]any)[0].(map[string]any)["food_available"] != false {
+		t.Fatalf("all sizes sold out: %s", body)
+	}
+	_, body = call("", "GET", "/stores?size=1", "")
+	if strings.Contains(body, "food_available") {
+		t.Fatalf("availability without food filter: %s", body)
+	}
+
 	// lần đầu 201 first_time, lần sau 200 cùng checkin_id
 	code, got := ck(ta, fmt.Sprintf(`{"store_id":%d,"method":"qr","qr_token":"%s",%s}`, a, tokA, here))
 	if code != 201 || got["first_time"] != true || got["store_id"] != float64(a) || got["checkin_id"] == nil || got["created_at"] == nil {
@@ -245,4 +279,8 @@ func TestCheckinFlow(t *testing.T) {
 	if code, _, _ := nearby("", ""); code != 401 {
 		t.Fatalf("quan gan chua dang nhap: %d", code)
 	}
+    // Chính sách đã chốt: không thêm hạn tuổi scan hoặc buộc món nằm trong menu quán.
+    db.Model(&aliceScan).Update("created_at", time.Now().Add(-24*time.Hour))
+    if code, got := ck(ta, fmt.Sprintf(`{"store_id":%d,"method":"scan","scan_id":%d,%s}`, d, aliceScan.ScanID, here)); code != 201 { t.Fatalf("scan cu, mon khong trong menu: %d %v", code, got) }
+
 }

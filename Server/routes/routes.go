@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -15,9 +16,12 @@ import (
 // mdb (MongoDB): đánh giá món/quán và bài đăng; còn lại ở MySQL (db)
 func Register(r *gin.Engine, db *gorm.DB, mdb *mongo.Database, cfg *config.Config) {
 	r.GET("/health", health(db, mdb, strings.TrimRight(cfg.AIURL, "/")))
+	// route lạ, sai method (Gin không bật 405), file không có ở /uploads: 404 JSON như mọi lỗi khác (SV-SYS-043).
+	// Giữ chữ mặc định của Gin: web (training/index.js notWired) nhận "page not found" là backend chưa có route.
+	r.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "404 page not found"}) })
 	api := r.Group("/api/v1")
 	// requireActiveUser: admin vừa bị xoá thì token còn hạn (15 phút) cũng không dùng được (N5-H7)
-	admin := api.Group("/admin", middleware.RequireAuth(cfg), middleware.RequireAdmin(), requireActiveUser(db))
+	admin := api.Group("/admin", middleware.RequireAuth(cfg), requireActiveUser(db), middleware.RequireAdmin())
 
 	images := newUploader(r, cfg) // nil khi chưa cấu hình R2 hoặc UPLOAD_DIR
 	storeReviews := review.NewRepository(db, mdb, review.StoreTarget)
@@ -38,7 +42,7 @@ func Register(r *gin.Engine, db *gorm.DB, mdb *mongo.Database, cfg *config.Confi
 	registerDevice(api, admin, db, cfg)
 	ai := newAIClient(cfg) // scan và training dùng chung: aiclient nhớ ngưỡng model đang chạy (xem aiclient.Threshold)
 	registerScan(api, admin, db, cfg, images, ai)
-	registerTraining(admin, db, ai)
+	registerTraining(admin, db, ai, images)
 	registerStats(admin, db, cfg, images)
 	registerCheckin(api, db, cfg)
 	registerTranslate(api, db, mdb, cfg)

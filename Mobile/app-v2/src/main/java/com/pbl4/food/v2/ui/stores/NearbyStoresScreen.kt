@@ -90,6 +90,7 @@ data class NearbyStore(
     val isOpen: Boolean,
     val mapX: Float,
     val mapY: Float,
+    val soldOut: Boolean = false,
 )
 
 /**
@@ -190,7 +191,7 @@ fun NearbyStoresScreen(
 }
 
 /** Màu thẻ xoay vòng theo mockup: đỏ gạch, vàng nghệ, kem. */
-private enum class CardTone { Brick, Turmeric, Paper }
+internal enum class CardTone { Brick, Turmeric, Paper }
 
 private val CardColors = CardTone.entries
 
@@ -243,10 +244,10 @@ private fun androidx.compose.foundation.layout.RowScope.FilterChip(
 
 /**
  * Thẻ quán: tranh bên trái 0,27W, tên quán chữ tiêu đề, dòng ghim + khoảng cách + sao.
- * Chưa có quyền vị trí thì dòng 2 là địa chỉ. Quán đóng cửa thêm chữ "Đóng cửa".
+ * Chưa có quyền vị trí thì dòng 2 là địa chỉ. Quán đóng cửa thêm chữ "Đóng cửa". Dùng lại ở khối quán gợi ý Trang 6.
  */
 @Composable
-private fun StoreRow(store: NearbyStore, tone: CardTone, height: Dp, pictureW: Dp, seed: Int, onClick: () -> Unit) {
+internal fun StoreRow(store: NearbyStore, tone: CardTone, height: Dp, pictureW: Dp, seed: Int, onClick: () -> Unit) {
     val c = BumpTheme.colors
     val bg = when (tone) {
         CardTone.Brick -> c.brick
@@ -265,9 +266,11 @@ private fun StoreRow(store: NearbyStore, tone: CardTone, height: Dp, pictureW: D
     val distance = store.distanceMeters?.let { distanceText(it) }
     val ratingText = stringResource(R.string.rating_value, store.rating)
     val closed = stringResource(R.string.stores_closed)
+    val soldOut = stringResource(R.string.store_sold_out)
     val description = buildString {
         append(store.name).append(", ").append(distance ?: store.address)
         if (store.ratingCount > 0) append(", ").append(stringResource(R.string.cd_store_rating, ratingText))
+        if (store.soldOut) append(", ").append(soldOut)
         if (!store.isOpen) append(", ").append(closed)
     }
     Row(
@@ -284,7 +287,16 @@ private fun StoreRow(store: NearbyStore, tone: CardTone, height: Dp, pictureW: D
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        StallPicture(Modifier.width(pictureW).height(height - 16.dp), variant = tone.ordinal) // đỏ: xe đẩy, vàng: gánh, kem: bàn ghế
+        Box(Modifier.width(pictureW), contentAlignment = Alignment.Center) {
+            StallPicture(Modifier.fillMaxWidth().height(height - 16.dp), variant = tone.ordinal)
+            if (store.soldOut) {
+                Text(
+                    soldOut, style = BumpTheme.typography.label, color = c.paper,
+                    modifier = Modifier.clip(BumpTheme.shapes.small).background(c.ink)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 store.name,
@@ -327,11 +339,14 @@ private fun Stars(count: Int, color: Color) {
 /** "120 m" dưới 1 km, "1,2 km" từ 1 km (dấu thập phân theo ngôn ngữ máy). */
 @Composable
 private fun distanceText(meters: Int): String =
-    if (meters < 1000) stringResource(R.string.stores_distance_m, roundMeters(meters))
-    else stringResource(R.string.stores_distance_km, meters / 1000f)
+    roundMeters(meters)?.let { stringResource(R.string.stores_distance_m, it) }
+        ?: stringResource(R.string.stores_distance_km, meters / 1000f)
 
-/** Làm tròn khoảng cách như mockup: dưới 1 km làm tròn tới 10 m. */
-internal fun roundMeters(meters: Int): Int = ((meters + 5) / 10) * 10
+/**
+ * Làm tròn khoảng cách như mockup: dưới 1 km làm tròn tới 10 m. null = hiện km: so 1 km SAU khi làm tròn,
+ * để 995–999 m ra "1,0 km" chứ không "1000 m" (MOB-EXP-043).
+ */
+internal fun roundMeters(meters: Int): Int? = ((meters + 5) / 10 * 10).takeIf { it < 1000 }
 
 /**
  * TODO(map): khung giữ chỗ cho bản đồ Vietmap: ảnh nền graffiti (asset-bg-graffiti.png) + chữ SAN (ảnh wordmark_bump, xoay −8°).

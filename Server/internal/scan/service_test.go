@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"github.com/nguyenduythuankttk/PBL4/server/internal/device"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/aiclient"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/testdb"
@@ -28,11 +27,12 @@ func newTestService(t *testing.T, db *gorm.DB, predictions string, threshold flo
 	return NewService(NewRepository(db), food.NewRepository(db), aiclient.New(ai.URL), threshold)
 }
 
+func uid(u uuid.UUID) *uuid.UUID { return &u }
+
 func newTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := testdb.Open(t)
-	// device_members: điều kiện "scan user được xem" (repository.visible) đọc bảng này
-	if err := db.AutoMigrate(&food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}, &Scan{}, &ScanResult{}, &device.DeviceMember{}); err != nil {
+	if err := db.AutoMigrate(&food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}, &Scan{}, &ScanResult{}); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []food.Food{{Name: "Phở", Label: "pho"}, {Name: "Bún bò Huế", Label: "bun_bo_hue"}} {
@@ -56,15 +56,15 @@ func TestCreateMarksRecognizedByThreshold(t *testing.T) {
 		{"dung bang nguong", `[{"label":"pho","confidence":0.6}]`, true, 1, "Phở"},
 		{"duoi nguong van luu top-k", `[{"label":"pho","confidence":0.4},{"label":"bun_bo_hue","confidence":0.3}]`, false, 2, "Phở"},
 		{"AI tra chua sap xep", `[{"label":"bun_bo_hue","confidence":0.1},{"label":"pho","confidence":0.8}]`, true, 2, "Phở"},
-		// label hạng 1 của AI chưa có trong bảng foods: bị bỏ qua, món còn lại lên hạng 1 nhưng không đạt ngưỡng
-		{"label la o hang 1", `[{"label":"mon_la","confidence":0.9},{"label":"pho","confidence":0.05}]`, false, 1, "Phở"},
+		// label hạng 1 lạ: hạng 2 vẫn không được nhận diện, dù vượt ngưỡng.
+		{"label la o hang 1", `[{"label":"mon_la","confidence":0.9},{"label":"pho","confidence":0.8}]`, false, 1, ""},
 		{"khong khop mon nao", `[{"label":"mon_la","confidence":0.9}]`, false, 0, ""},
 		{"AI khong tra gi", `[]`, false, 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := newTestService(t, newTestDB(t), tc.predictions, 0.6)
 			res, err := svc.Create(context.Background(), CreateInput{
-				UserID: uuid.New(), Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
+				UserID: uid(uuid.New()), Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -72,6 +72,9 @@ func TestCreateMarksRecognizedByThreshold(t *testing.T) {
 			if res.Recognized != tc.recognized || res.Threshold != 0.6 || len(res.Results) != tc.results {
 				t.Fatalf("recognized=%v threshold=%v results=%d, want recognized=%v threshold=0.6 results=%d",
 					res.Recognized, res.Threshold, len(res.Results), tc.recognized, tc.results)
+			}
+			if tc.name == "label la o hang 1" && (res.Results[0].Rank != 2 || res.Food != nil) {
+				t.Fatalf("khong duoc nang hang: %+v", res)
 			}
 			if tc.top != "" && (res.Results[0].Rank != 1 || res.Results[0].FoodName != tc.top) {
 				t.Fatalf("hang 1 = %+v, want %q", res.Results[0], tc.top)
@@ -99,7 +102,7 @@ func TestScanKeepsModelThreshold(t *testing.T) {
 			defer ai.Close()
 			svc := NewService(NewRepository(db), food.NewRepository(db), aiclient.New(ai.URL), 0.6)
 			userID := uuid.New()
-			got, err := svc.Create(t.Context(), CreateInput{UserID: userID, Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg"})
+			got, err := svc.Create(t.Context(), CreateInput{UserID: &userID, Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +131,7 @@ func TestRecognizedIsComputedOnRead(t *testing.T) {
 	userID := uuid.New()
 	svc := newTestService(t, db, `[{"label":"pho","confidence":0.4}]`, 0.6)
 	created, err := svc.Create(context.Background(), CreateInput{
-		UserID: userID, Source: ESP32, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
+		UserID: &userID, Source: ESP32, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +173,7 @@ func TestCreateKeepsGivenPredictionsAndSkipsAI(t *testing.T) {
 
 	frames := uint(5)
 	res, err := svc.Create(context.Background(), CreateInput{
-		UserID: uuid.New(), Source: ESP32, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
+		UserID: uid(uuid.New()), Source: ESP32, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
 		Predictions:     []aiclient.Prediction{{Label: "bun_bo_hue", Confidence: 0.2}, {Label: "pho", Confidence: 0.71}},
 		FramesConfirmed: &frames,
 	})
@@ -187,7 +190,7 @@ func TestCreateKeepsGivenPredictionsAndSkipsAI(t *testing.T) {
 
 	// ảnh chụp 1 lần (không có predictions): vẫn gọi AI, frames_confirmed để trống
 	res, err = svc.Create(context.Background(), CreateInput{
-		UserID: uuid.New(), Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/2.jpg",
+		UserID: uid(uuid.New()), Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/2.jpg",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +214,8 @@ func TestCreateMatchesLegacyLabel(t *testing.T) {
 		}
 	}
 	svc := newTestService(t, db, `[{"label":"tau_hu","confidence":0.9},{"label":"banh_can","confidence":0.06},{"label":"Phở","confidence":0.04}]`, 0.6)
-	res, err := svc.Create(context.Background(), CreateInput{UserID: uuid.New(), Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg"})
+	uid := uuid.New()
+	res, err := svc.Create(context.Background(), CreateInput{UserID: &uid, Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +258,7 @@ func TestScanResponseCarriesFood(t *testing.T) {
 	user := uuid.New()
 	create := func(preds string) *Response {
 		res, err := newTestService(t, db, preds, 0.6).Create(context.Background(), CreateInput{
-			UserID: user, Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
+			UserID: &user, Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -293,17 +297,17 @@ func TestListAllForAdmin(t *testing.T) {
 	svc := newTestService(t, db, `[{"label":"pho","confidence":0.9}]`, 0.6)
 	a, b := uuid.New(), uuid.New()
 	for _, u := range []uuid.UUID{a, b, b} {
-		if _, err := svc.Create(context.Background(), CreateInput{UserID: u, Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg"}); err != nil {
+		if _, err := svc.Create(context.Background(), CreateInput{UserID: uid(u), Source: UPLOAD, Image: []byte("jpeg"), ImageURL: "http://img/1.jpg"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	db.Model(&Scan{}).Where("user_id = ?", a).Update("created_at", time.Now().Add(-time.Hour)) // scan của a cũ nhất
 	all, err := svc.List(nil, ListQuery{Page: 1, Size: 1})
-	if err != nil || all.Total != 3 || len(all.Items) != 1 || all.Items[0].UserID != b {
+	if err != nil || all.Total != 3 || len(all.Items) != 1 || *all.Items[0].UserID != b {
 		t.Fatalf("admin: %v %+v", err, all)
 	}
 	mine, err := svc.List(&a, ListQuery{Page: 1, Size: 10})
-	if err != nil || mine.Total != 1 || mine.Items[0].UserID != a {
+	if err != nil || mine.Total != 1 || *mine.Items[0].UserID != a {
 		t.Fatalf("user a: %v %+v", err, mine)
 	}
 }

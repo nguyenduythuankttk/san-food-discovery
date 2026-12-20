@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/app"
@@ -23,11 +25,24 @@ import (
 )
 
 func main() {
+	check := flag.Bool("check-production", false, "validate production settings and exit without opening databases")
+	flag.Parse()
 	cfg := config.Load()
-
-	db, err := gorm.Open(mysql.Open(cfg.DB.DSN()), &gorm.Config{
-		TranslateError: true,
-	})
+	if *check {
+		if !cfg.Production {
+			log.Fatal("Set PBL4_ENV=production before validating")
+		}
+		log.Print("Production configuration accepted. No database connections opened.")
+		return
+	}
+	dbConfig := &gorm.Config{TranslateError: true}
+	if cfg.Production {
+		gin.SetMode(gin.ReleaseMode)
+		dbConfig.Logger = logger.New(log.Default(), logger.Config{
+			LogLevel: logger.Error, ParameterizedQueries: true, IgnoreRecordNotFoundError: true,
+		})
+	}
+	db, err := gorm.Open(mysql.Open(cfg.DB.DSN()), dbConfig)
 	if err != nil {
 		log.Fatalf("Khong ket noi duoc DB: %v", err)
 	}
@@ -41,7 +56,7 @@ func main() {
 		cancel()
 	}
 	if err != nil {
-		log.Fatalf("Khong ket noi duoc MongoDB (%s): %v", cfg.Mongo.URI, err)
+		log.Fatal("Không kết nối được MongoDB. Kiểm tra MONGO_URI và trạng thái dịch vụ.")
 	}
 	mdb := mclient.Database(cfg.Mongo.DB)
 
@@ -52,13 +67,28 @@ func main() {
 
 	go store.ScanWeekly(db) // ẩn quán điểm thấp, 3 giờ sáng thứ Hai
 
-	r := gin.Default()
+	r := gin.New()
+	if cfg.Production {
+		// Log route templates only. OAuth codes and user queries must stay out of access logs.
+		r.Use(func(c *gin.Context) {
+			c.Next()
+			log.Printf("%s %s %d", c.Request.Method, c.FullPath(), c.Writer.Status())
+		})
+		if err := r.SetTrustedProxies(nil); err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		r.Use(gin.Logger())
+	}
+	r.Use(gin.Recovery())
 	r.Use(middleware.CORS(cfg.AdminWebURLs))
 	routes.Register(r, db, mdb, cfg)
 
 	// Tắt êm (N5-H5): Ctrl+C / SIGTERM thì ngừng nhận kết nối mới, chờ request đang chạy xong (tối đa 10 giây)
 	// rồi mới đóng MySQL, MongoDB. Trước đây r.Run tắt ngang, request đang ghi DB bị cắt giữa chừng.
-	srv := &http.Server{Addr: ":" + cfg.Port, Handler: r}
+	srv := &http.Server{Addr: ":" + cfg.Port, Handler: r,
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
+		IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	stopped := make(chan error, 1)
 	go func() { stopped <- srv.ListenAndServe() }()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

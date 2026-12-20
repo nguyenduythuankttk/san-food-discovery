@@ -1,5 +1,4 @@
-import QRCode from 'qrcode'
-import { Check, Copy, Cpu, KeyRound, LocateFixed, MapPin, Pencil, QrCode, Save } from 'lucide'
+import { Check, Copy, Cpu, KeyRound, LocateFixed, MapPin, Pencil, Save } from 'lucide'
 import { api, errorMessage } from '../shared/api.js'
 import { initAdmin } from '../shared/layout.js'
 import {
@@ -23,7 +22,7 @@ import {
   trackDirty,
 } from '../shared/ui.js'
 
-const { claims } = initAdmin('devices')
+initAdmin('devices')
 
 const PAGE_SIZE = 10
 const list = document.getElementById('list')
@@ -69,17 +68,17 @@ function draw(data, q) {
           <div class="min-w-0">
             <div class="flex flex-wrap items-baseline gap-x-2">
               <h2 class="font-display text-base font-bold break-words text-fg [overflow-wrap:anywhere]">${d.name}</h2>
-              <span class="text-xs text-muted">#${d.device_id}</span>
+              <span class="text-xs text-muted">#${d.device_id} · ${d.enabled === false ? 'Đã khóa' : 'Đang bật'}</span>
             </div>
             ${d.latitude != null && d.longitude != null
               ? h`<p class="mt-1 text-sm text-muted tabular">Vĩ độ ${d.latitude} · Kinh độ ${d.longitude}</p>`
-              : h`<p class="mt-1 text-sm text-muted">Chưa có toạ độ · Cập nhật vị trí cho thiết bị này.</p>`}
+              : h`<p class="mt-1 text-sm text-muted">Chưa có toạ độ</p>`}
             <p class="mt-1 text-xs text-muted">${d.last_seen_at ? `Hoạt động gần nhất: ${formatDateTime(d.last_seen_at)}` : 'Chưa ghi nhận hoạt động'}</p>
           </div>
         </div>
         <div class="flex shrink-0 flex-wrap gap-2">
+          <button type="button" class="${btn('secondary', 'sm')}" data-toggle="${i}">${d.enabled === false ? 'Mở khóa' : 'Tạm khóa'}</button>
           ${mapLink(d.latitude, d.longitude, d.name)}
-          ${d.owner_id === claims.sub && h`<button type="button" class="${btn('secondary', 'sm')}" data-share="${i}" aria-label="Chia sẻ ${d.name}">${icon(QrCode)}Chia sẻ</button>`}
           <button type="button" class="${btn('secondary', 'sm')}" data-edit="${i}" aria-label="Cập nhật ${d.name}">${icon(Pencil)}Cập nhật</button>
           <button type="button" class="${btn('ghost', 'sm')}" data-rotate="${i}" aria-label="Tạo lại khoá kết nối của ${d.name}">${icon(KeyRound)}Tạo lại khoá</button>
         </div>
@@ -87,8 +86,16 @@ function draw(data, q) {
     )}</ul>
     <div class="border-t border-line px-4 py-4 sm:px-6" data-pages></div>`,
   )
-  // server chỉ cho chủ thiết bị tạo QR chia sẻ (thiết bị do chính admin này đăng ký)
-  list.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', () => shareDialog(data.items[Number(b.dataset.share)])))
+  list.querySelectorAll('[data-toggle]').forEach((b) => b.addEventListener('click', async () => {
+    const d = data.items[Number(b.dataset.toggle)]
+    setBusy(b, true)
+    try {
+      await api(`/admin/devices/${d.device_id}`, { method: 'PATCH', body: { enabled: d.enabled === false } })
+      toast(d.enabled === false ? 'Đã mở khóa thiết bị' : 'Đã khóa thiết bị')
+      await devices.load()
+    } catch (err) { toast(errorMessage(err), 'danger') }
+    finally { setBusy(b, false) }
+  }))
   list.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => deviceDialog(data.items[Number(b.dataset.edit)])))
   list.querySelectorAll('[data-rotate]').forEach((b) => b.addEventListener('click', () => rotateDialog(data.items[Number(b.dataset.rotate)])))
 }
@@ -124,7 +131,6 @@ function rotateDialog(device) {
 function deviceDialog(device) {
   const m = openModal({
     title: device ? 'Cập nhật thiết bị ESP' : 'Thêm thiết bị ESP',
-    description: 'Đặt tên dễ nhận biết và khai báo vị trí lắp đặt của thiết bị.',
     body: h`<form id="device-form" novalidate class="space-y-5 pb-2">
       <div data-form-error></div>
       <fieldset class="min-w-0 space-y-5">
@@ -135,7 +141,7 @@ function deviceDialog(device) {
         </div>
       </fieldset>
       <div class="space-y-3">
-        <p class="text-sm leading-relaxed text-muted">Đây là vị trí lắp đặt đã khai báo, không tự cập nhật khi ESP di chuyển. Chỉ dùng vị trí hiện tại khi bạn đang ở cạnh thiết bị.</p>
+        <p class="text-sm leading-relaxed text-muted">Vị trí không tự cập nhật. Chỉ dùng vị trí hiện tại khi ở cạnh thiết bị.</p>
         <div class="flex flex-wrap gap-2"><button type="button" class="${btn('secondary', 'sm')}" data-locate>${icon(LocateFixed)}Dùng vị trí hiện tại</button><span data-map></span></div>
         <div data-locate-error></div>
       </div>
@@ -212,7 +218,7 @@ function deviceDialog(device) {
 function showKey(m, created, title = 'Đã thêm thiết bị ESP') {
   m.lock(true) // phải bấm nút xác nhận đã lưu khoá mới đóng được
   render(m.dialog.querySelector('[data-title]'), title)
-  render(m.dialog.querySelector('[data-description]'), `${created.name} · #${created.device_id}`)
+  m.dialog.querySelector('[data-description]').textContent = `${created.name} · #${created.device_id}`
   render(
     m.body,
     h`<div class="space-y-4 pb-2">
@@ -235,42 +241,6 @@ function showKey(m, created, title = 'Đã thêm thiết bị ESP') {
     } catch {
       render(m.body.querySelector('[data-copy-error]'), alertBox('Không sao chép tự động được. Bạn có thể chọn và sao chép khoá bên dưới.', 'danger'))
     }
-  })
-}
-
-/** QR để người khác quét bằng app mobile và xem ảnh thiết bị này chụp. Bấm tạo (không tự gọi khi mở) vì mỗi lần tạo làm mã cũ hết hiệu lực. */
-function shareDialog(device) {
-  const m = openModal({
-    title: 'Chia sẻ thiết bị ESP',
-    description: `${device.name} · #${device.device_id}`,
-    body: h`<div class="space-y-4 pb-2">
-      <div data-error></div>
-      <div data-qr></div>
-      <p class="text-sm leading-relaxed text-muted">Người dùng mở app mobile, bấm nút quét QR giữa thanh điều hướng rồi quét mã này để xem món thiết bị chụp và nhận diện (chỉ ảnh chụp sau khi tham gia). Mã dùng được cho nhiều người trong 10 phút; tạo mã mới thì mã cũ hết hiệu lực.</p>
-    </div>`,
-    footer: h`<button type="button" class="${btn()}" data-close>Đóng</button><button type="button" class="${btn('primary')}" data-create>${icon(QrCode)}Tạo mã QR</button>`,
-  })
-  const create = m.footer.querySelector('[data-create]')
-  create.addEventListener('click', async () => {
-    m.lock(true)
-    setBusy(create, true)
-    render(m.body.querySelector('[data-error]'), '')
-    try {
-      const res = await api(`/devices/${device.device_id}/share`, { method: 'POST' })
-      const image = await QRCode.toDataURL(res.qr_content, { width: 320, margin: 2, color: { dark: '#141a1b', light: '#f3eee0' } })
-      render(
-        m.body.querySelector('[data-qr]'),
-        h`<div class="flex flex-col items-center gap-3">
-          <img src="${image}" alt="Mã QR chia sẻ ${device.name}" class="size-64 rounded-tile border-2 border-ink">
-          <p class="text-sm text-muted" aria-live="polite">Hết hạn lúc ${formatDateTime(res.expires_at)}</p>
-        </div>`,
-      )
-      create.lastChild.textContent = 'Tạo mã mới'
-    } catch (err) {
-      render(m.body.querySelector('[data-error]'), alertBox(errorMessage(err), 'danger'))
-    }
-    m.lock(false)
-    setBusy(create, false)
   })
 }
 

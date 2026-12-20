@@ -77,6 +77,8 @@ Server:
   - /users/me/store: GET, POST (tạo), PATCH, DELETE (bỏ quán), /images, /qr-token, /menu.
     Middleware ownStore gắn :id = quán của người gọi để dùng lại handler admin, không sửa được quán người khác.
   - POST /stores/:id/claim (chủ quán), /admin/store-claims (GET, POST /:id/approve, DELETE /:id).
+    27/11: DELETE /:id đổi thành POST /:id/reject {"reason"?} (giữ yêu cầu bị từ chối cho chủ quán đọc lý do),
+    thêm DELETE /users/me/store/claim (huỷ / bỏ thông báo); xem docs/openapi.yaml.
   - Middleware notStoreOwner chặn chủ quán viết / sửa đánh giá quán mình (403).
   - Files: internal/store/owner.go, claim.go (mới), routes/store.go, routes/menu.go, routes/review.go.
   - Test: routes/seller_test.go.

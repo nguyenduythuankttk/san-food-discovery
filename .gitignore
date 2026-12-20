@@ -25,6 +25,9 @@ __pycache__/
 *.markdown
 # ngoại lệ: README ở thư mục gốc là hướng dẫn chạy dự án cho cả nhóm
 !/README.md
+!/THREAT-MODEL.md
+!/docs/phuc-hoi-du-lieu.md
+!/docs/production.md
 *.prompt.txt
 /AI/ai-service/model/*_errors.txt
 
@@ -43,3 +46,14 @@ __pycache__/
 # Docker (docker-compose.yml): biến môi trường thật và bản dump database (dữ liệu người dùng)
 /.env
 /db/**/*.gz
+
+# Ảnh huấn luyện, nhật ký kiểm thử và bản sao riêng của người vận hành.
+/train/
+/outputs/
+/backups/
+*.archive.gz
+*.tar.gz
+.env.*
+!.env.example
+*.jks
+*.keystore

@@ -10,20 +10,20 @@ initAdmin('status')
 const EVERY_MS = 5_000
 const ONLINE_MS = 90_000 // heartbeat 60 giây / lần, chừa 1 lần trễ mạng
 const SERVICES = [
-  ['mysql', 'MySQL', 'Tài khoản, món, quán, lượt quét'],
-  ['mongo', 'MongoDB', 'Bài đăng, bình luận, đánh giá'],
-  ['ai', 'AI nhận diện', 'Model 30 món (AI service)'],
+  ['mysql', 'MySQL'],
+  ['mongo', 'MongoDB'],
+  ['ai', 'AI nhận diện'],
 ]
 const el = (id) => document.getElementById(id)
 
-const light = (ok, label, sub) => h`
+const light = (ok, label) => h`
   <div class="flex items-center gap-4 rounded-tile border-2 border-ink p-4 ${ok ? 'bg-moss text-paper' : 'bg-brick text-paper'}">
     <span class="relative grid size-11 shrink-0 place-items-center rounded-full border-2 border-paper bg-paper/15" aria-hidden="true">
       <span class="size-4 rounded-full ${ok ? 'bg-sun' : 'bg-paper'} ${ok ? '' : 'animate-pulse'}"></span>
     </span>
     <div class="min-w-0">
       <p class="font-display text-lg leading-tight font-bold">${label}</p>
-      <p class="text-sm opacity-90">${ok ? 'Đang chạy' : 'Mất kết nối'} · ${sub}</p>
+      <p class="text-sm opacity-90">${ok ? 'Đang chạy' : 'Mất kết nối'}</p>
     </div>
   </div>`
 
@@ -43,7 +43,7 @@ async function services() {
       ? h`<div class="flex flex-col items-center text-center" role="alert">${sanArt('plug')}
           <h2 class="mt-4 text-2xl text-fg">Không tới được máy chủ Go</h2>
           <p class="mt-2 max-w-md text-sm text-muted">${errorMessage(apiError)}</p></div>`
-      : h`<div class="grid gap-3 md:grid-cols-3">${SERVICES.map(([key, label, sub]) => light(health[key] === 'ok', label, sub))}</div>
+      : h`<div class="grid gap-3 md:grid-cols-3">${SERVICES.map(([key, label]) => light(health[key] === 'ok', label))}</div>
         <p class="mt-4 text-xs text-muted tabular">Máy chủ Go: ${health.status === 'ok' ? 'đang chạy' : 'lỗi'}${health.latencyMs != null ? ` · ${health.latencyMs} ms` : ''} · phiên bản ${health.version ?? '?'}</p>`,
   )
 }
@@ -74,7 +74,7 @@ async function devices() {
     el('devices'),
     h`<div class="flex items-baseline justify-between gap-3">
         <h2 class="text-[1.375rem] text-fg">Máy quét</h2>
-        <p class="font-display text-2xl tabular ${online ? 'text-moss' : 'text-brick'}">${online} / ${items.length} online</p>
+        <p class="font-display text-xl tabular ${online ? 'text-moss' : 'text-brick'}">${online}/${items.length} trực tuyến</p>
       </div>
       ${items.length
         ? h`<ul class="mt-4 divide-y divide-line">${items.map((d, i) => {
@@ -82,10 +82,10 @@ async function devices() {
             return h`<li class="flex items-start gap-3 py-2.5">
               <span class="mt-1.5 size-2.5 shrink-0 rounded-full ${on ? 'bg-moss' : 'bg-brick'}" aria-hidden="true"></span>
               <span class="min-w-0 flex-1">
-                <span class="block truncate font-medium text-fg">${d.name} <span class="text-xs font-normal text-muted">#${d.device_id} · ${on ? 'online' : 'offline'}</span></span>
-                <span class="block truncate text-xs text-muted tabular">Quét gần nhất: ${scanLine(lastScans[i])}</span>
+                <span class="block wrap-anywhere font-medium text-fg">${d.name} <span class="text-xs font-normal text-muted">#${d.device_id} · ${on ? 'Trực tuyến' : 'Ngoại tuyến'}</span></span>
+                <span class="block text-xs text-muted tabular">Quét gần nhất: ${scanLine(lastScans[i])}</span>
               </span>
-              <span class="shrink-0 text-xs text-muted tabular">${d.last_seen_at ? ago(age(d)) : 'chưa kết nối lần nào'}</span>
+              <span class="shrink-0 text-xs text-muted tabular">${d.last_seen_at ? ago(age(d)) : 'Chưa kết nối'}</span>
             </li>`
           })}</ul>`
         : emptyState({ art: 'plate', title: 'Chưa có máy quét', description: 'Thêm máy ở trang Thiết bị ESP.', cls: 'py-6' })}`,

@@ -9,7 +9,6 @@
     <!-- Nhãn ngắn trên nút chọn ngôn ngữ (spec 1.5), không dịch -->
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="detail_allergy_unknown">アレルゲン情報はまだありません</string>
-    <string name="detail_no_translation">まだ翻訳がありません</string>
     <string name="cd_save_food">料理を保存</string>
     <string name="cd_unsave_food">保存を解除</string>
     <string name="cd_ingredients">材料: %1$s</string>

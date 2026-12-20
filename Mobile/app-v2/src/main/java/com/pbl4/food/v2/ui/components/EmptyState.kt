@@ -1,5 +1,7 @@
 package com.pbl4.food.v2.ui.components
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -38,7 +40,10 @@ fun EmptyState(
 ) {
     val w = BumpScale.w().dp
     Box(if (fillHeight) modifier.fillMaxSize() else modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            modifier = if (fillHeight) Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp) else Modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             if (picture != null) {
                 picture()
                 Spacer(Modifier.height(w * 0.08f))

@@ -11,22 +11,22 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- localeConfig: Android 13+ cho chọn ngôn ngữ riêng cho app trong Cài đặt hệ thống (VI / EN / JA).
-         Nút chọn ngôn ngữ trong app làm ở màn Cài đặt (giai đoạn sau).
-         Cho phép http:// (backend demo chạy trong LAN) chỉ ở bản debug: src/debug/AndroidManifest.xml -->
+    <!-- Chỉ bản debug cho phép HTTP tới backend thử nghiệm trong LAN. -->
     <application
         android:name=".BumpApp"
         android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
-        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Bump">
-        <!-- Khóa màn hình dọc (spec 1.10). singleTask: trình duyệt đăng nhập Google quay về đúng màn đang mở (onNewIntent) -->
+        <!-- Khoá màn hình dọc (spec 1.10, người dùng 20/12). Compose đo lại khi đổi ngôn ngữ,
+             kích thước hoặc hướng mà vẫn giữ ngăn xếp màn hình và biểu mẫu đang nhập. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="locale|layoutDirection"
+            android:configChanges="locale|layoutDirection|screenLayout|orientation|screenSize|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTask"
             android:screenOrientation="portrait"
@@ -34,13 +34,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <!-- Server chuyển về đây sau khi đăng nhập Google (MOBILE_REDIRECT_URL, mặc định pbl4food://oauth) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="pbl4food" android:host="oauth" />
             </intent-filter>
         </activity>
     </application>

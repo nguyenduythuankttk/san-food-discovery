@@ -3,10 +3,11 @@ package com.pbl4.food.v2.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Quán của tôi (GET /users/me/store): [store] = null khi chưa có; [claim] = yêu cầu nhận quán đang chờ admin duyệt. */
+/** Quán của tôi (GET /users/me/store): [store] = null khi chưa có; [claim] = yêu cầu nhận quán đang chờ duyệt / bị từ chối. */
 data class MyStore(val store: Store?, val ownerCreated: Boolean, val claim: StoreClaim?)
 
-data class StoreClaim(val storeId: Long, val storeName: String)
+/** [rejected]: admin từ chối ([rejectReason] có thể trống, [rejectedAt] RFC3339); server giữ tới khi chủ quán bấm "Đã hiểu". */
+data class StoreClaim(val storeId: Long, val storeName: String, val rejected: Boolean = false, val rejectReason: String = "", val rejectedAt: String? = null)
 
 /** Một dòng menu quán mình: món + cỡ + giá (chuỗi số của server, vd "25000"). */
 data class OwnMenuItem(val foodId: Long, val foodName: String, val size: String, val price: String, val available: Boolean)
@@ -31,7 +32,9 @@ data class StoreInput(
 class SellerRepository(private val http: HttpClient, private val auth: AuthRepository) {
     suspend fun myStore(): MyStore {
         val o = auth.authed("GET", "/users/me/store") as JSONObject
-        val claim = o.optJSONObject("claim")?.let { StoreClaim(it.getLong("store_id"), it.optString("store_name")) }
+        val claim = o.optJSONObject("claim")?.let {
+            StoreClaim(it.getLong("store_id"), it.optString("store_name"), it.optString("status") == "rejected", it.optString("reject_reason"), it.stringOrNull("rejected_at"))
+        }
         return MyStore(o.optJSONObject("store")?.let(::parseStore), o.optBoolean("owner_created"), claim)
     }
 
@@ -109,6 +112,16 @@ class SellerRepository(private val http: HttpClient, private val auth: AuthRepos
     suspend fun claim(storeId: Long, phone: String, note: String, imageUrls: List<String>) {
         val body = JSONObject().put("phone", phone.trim()).put("note", note.trim()).put("image_urls", JSONArray(imageUrls))
         auth.authed("POST", "/stores/$storeId/claim", body)
+    }
+
+    /** Huỷ yêu cầu nhận quán đang chờ, hoặc bỏ yêu cầu đã bị từ chối ("Đã hiểu"). */
+    suspend fun dropClaim() {
+        // 404 = yêu cầu đã không còn (admin vừa duyệt / đã xoá ở máy khác) -> coi như xong để màn tải lại.
+        try {
+            auth.authed("DELETE", "/users/me/store/claim")
+        } catch (e: ApiException) {
+            if (e.status != 404) throw e
+        }
     }
 
     /** POST /uploads (multipart "image") -> link ảnh. */

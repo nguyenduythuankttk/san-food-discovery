@@ -1,49 +1,111 @@
-# PBL4 — Hệ thống hỗ trợ khám phá ẩm thực địa phương
+<p align="center">
+  <img src="Web/public/san/bump_logo.webp" width="112" alt="Logo SAN">
+</p>
 
-ESP32-CAM quay liên tục → AI nhận diện món ăn Việt (30 món, ResNet-50 fine-tune) → backend Go lưu kết quả → web quản trị và app Android hiển thị.
+<h1 align="center">SAN — khám phá ẩm thực địa phương bằng AI nhận diện món</h1>
+
+<p align="center">
+  Đồ án PBL4 · Kiosk ESP32 chụp món → AI nhận diện 30 món Việt → app Android tìm quán bán món đó gần bạn
+</p>
+
+<p align="center">
+  <img src="docs/anh-readme/app-1.jpg" alt="App SAN: chọn ngôn ngữ, bản đồ quán, nhận diện món, chi tiết món">
+  <br>
+  <sub>Chọn ngôn ngữ · bản đồ quán · nhận diện món · chi tiết món</sub>
+</p>
+
+Khách đặt món lên khay kiosk (hoặc giơ điện thoại lên món ăn), camera gửi ảnh về server, AI đoán món nào. Khi cùng một món vượt ngưỡng tin cậy 0,6 trong 5 lần đoán liên tiếp thì hệ thống chốt món, hiện tên món bằng tiếng Việt, Anh, Nhật và gợi ý các quán đang bán món đó quanh khách. Chủ quán tự quản lý quán và menu trong app, quản trị viên duyệt quán, quản lý món, xem thống kê và train thêm món mới cho AI trên web.
+
+## Ảnh chụp màn hình
+
+### App Android (Kotlin, Jetpack Compose)
+
+<img src="docs/anh-readme/app-2.jpg" alt="App SAN: thẻ quán, cộng đồng, hồ sơ, ba miền">
+
+<sub>Thẻ quán có mã QR check-in · cộng đồng · hồ sơ (sách khám phá món) · ba miền (món đã khám phá theo vùng). Ảnh chụp trên máy ảo, dữ liệu mẫu.</sub>
+
+### Web quản trị
+
+<table>
+  <tr>
+    <td><img src="docs/anh-readme/web-tong-quan.jpg" alt="Web quản trị: trang Tổng quan"></td>
+    <td><img src="docs/anh-readme/web-mon.jpg" alt="Web quản trị: danh sách món"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Tổng quan: tình trạng hệ thống, việc cần xử lý</sub></td>
+    <td align="center"><sub>30 món, từ khoá tìm kiếm, ảnh</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/anh-readme/web-quan-chi-tiet.jpg" alt="Web quản trị: chi tiết quán"></td>
+    <td><img src="docs/anh-readme/web-thong-ke.jpg" alt="Web quản trị: thống kê lượt quét"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Chi tiết quán, giờ mở cửa, đánh giá, menu</sub></td>
+    <td align="center"><sub>Thống kê lượt quét, tỉ lệ nhận diện, báo sai món</sub></td>
+  </tr>
+</table>
+
+### Kiosk (ESP32-S3, màn cảm ứng 2,8")
+
+<img src="docs/anh-readme/kiosk.jpg" alt="Các màn hình kiosk: nối WiFi, chờ, đang quét, kết quả, chưa rõ, mất kết nối">
+
+<sub>Nối WiFi · chờ (chọn VI / EN / 日本語) · đang quét · kết quả · chưa rõ món · mất kết nối server. Bản xem trước giao diện LVGL.</sub>
+
+## Tính năng
+
+| Phần | Làm được gì |
+|---|---|
+| **App Android** | Bản đồ quán (Vietmap), tìm món / quán gõ không dấu vẫn khớp, chi tiết món (nguyên liệu, dị ứng, quán gần bạn đang bán), quét món bằng camera điện thoại, quét QR của kiosk để nhận kết quả, check-in quán bằng QR, đánh giá quán và món có ảnh, cộng đồng (bài đăng, react, bình luận), yêu thích, sách khám phá 30 món, đăng nhập email / OTP / Google, giao diện Việt, Anh, Nhật |
+| **Chủ quán** | Đăng ký làm chủ quán từ app, tạo quán mới hoặc xin nhận quán có sẵn (admin duyệt), sửa thông tin, ảnh, menu theo size và giá, lưu mã QR check-in |
+| **Kiosk** | Bấm "Quét món", camera gửi khung ảnh liên tục tới khi AI chốt món, hiện tên 3 thứ tiếng và độ tin cậy, mã QR để khách nhận lượt quét vào app; cấu hình WiFi qua điểm phát riêng của kiosk |
+| **Web quản trị** | Món, quán và menu, duyệt quán / món người dùng đề xuất, thiết bị ESP (tạo lại key, vị trí), in mã QR quán, thống kê, trạng thái hệ thống, xoá đánh giá vi phạm, superadmin thêm admin |
+| **AI** | ResNet-50 chạy ONNX trên CPU, chốt món qua nhiều khung, train thêm món mới bằng cách chỉ train lại lớp cuối, lưu và đổi qua lại giữa các phiên bản model |
 
 ## Kiến trúc
 
+```mermaid
+flowchart LR
+    K["Kiosk ESP32-S3<br/>màn cảm ứng + camera"] -- "khung ảnh JPEG" --> API
+    C["ESP32-CAM"] -- "khung ảnh JPEG" --> API
+    A["App Android"] -- "REST /api/v1" --> API
+    W["Web quản trị"] -- "REST /api/v1" --> API
+    API["Server Go (Gin)<br/>:8080"] -- "ảnh" --> AI["AI service<br/>Python + ONNX :8001"]
+    AI -- "món + độ tin cậy" --> API
+    API --- MY[("MySQL<br/>người dùng, món, quán, scan")]
+    API --- MG[("MongoDB<br/>đánh giá, bài đăng")]
+    API --- R2[("Cloudflare R2<br/>hoặc thư mục uploads")]
 ```
-ESP32-CAM ──:81/stream──► AI demo_web.py (:8002) ── chốt món (≥ 0,6 trong 5 khung) ──► POST /devices/recognitions
-   │                         │ /video, /api/result                                        │
-   │                         ▼                                                            ▼
-   │                    Web admin /live                                        Backend Go (:8080) ── MySQL (người dùng, món, quán, scan, thiết bị)
-   │                                                                               │      └─ MongoDB (đánh giá, bài đăng)
-   └─ nút chụp / GET /scan ── 1 ảnh ──► POST /devices/scans ──► Go gọi AI server.py (:8001)   └─ R2 hoặc UPLOAD_DIR (ảnh)
-                                                                                   ▼
-                                                                   App Android (GET /scans), Web admin (:8000)
-```
+
+- **Kiosk / ESP32-CAM:** máy gửi khung ảnh tới `POST /api/v1/devices/frames` (header `X-Device-Key`). Go chuyển sang AI, AI giữ chuỗi đoán riêng cho từng máy và chỉ báo "đã chốt" khi một món đạt ngưỡng `AI_MIN_CONFIDENCE` đủ `CONFIRM_FRAMES` lần liên tiếp. Lúc đó Go lưu lượt quét, kiosk hiện kết quả và mã QR.
+- **Điện thoại:** app gửi ảnh camera lên server theo cùng cách chốt nhiều khung. Dưới ngưỡng thì lượt quét trả `"recognized": false` (chưa rõ món / không phải món ăn).
+- **Người dùng xác nhận món đúng** (hoặc chọn món khác khi AI đoán sai). Các xác nhận này là dữ liệu cho trang Thống kê và cho lần train sau.
+
+## Thư mục
 
 | Thư mục | Nội dung | Công nghệ |
 |---|---|---|
-| `AI/ai-service/` | Nhận diện món: đọc stream, chạy model ONNX, logic chốt nhiều khung, gửi kết quả sang Go | Python, onnxruntime, OpenCV |
-| `Server/` | API chính `/api/v1`: tài khoản (JWT, OTP email, Google/Facebook), món, quán, menu, thiết bị, scan, đánh giá, bài đăng | Go, Gin, GORM, MySQL, MongoDB |
-| `Web/` | Trang quản trị (món, quán, thiết bị, camera nhận diện) | HTML/JS, Vite, Tailwind |
-| `Mobile/` | App cho du khách | Android, Kotlin, Jetpack Compose |
-| `Firmware/esp32-cam/` | Firmware ESP32-CAM: phát stream, báo IP lên server, nút chụp dự phòng | Arduino (ESP32) |
-| `scripts/` | Script khởi động demo trên Windows | PowerShell |
+| `Server/` | API chính `/api/v1`: tài khoản (JWT, OTP email, Google), món, quán, menu, chủ quán, thiết bị, lượt quét, đánh giá, bài đăng, thống kê, train AI | Go, Gin, GORM, MySQL, MongoDB |
+| `AI/ai-service/` | Nhận diện món, chốt nhiều khung, train thêm món, quản lý phiên bản model | Python, onnxruntime, OpenCV |
+| `AI/tools/` | Tách model, tính đặc trưng 30 món gốc (chạy trên Kaggle) | Python |
+| `Mobile/app-v2/` | App SAN cho du khách và chủ quán | Kotlin, Jetpack Compose, Vietmap SDK |
+| `Web/` | Trang quản trị | HTML/JS, Vite, Tailwind |
+| `Firmware/kiosk/` | Firmware kiosk: giao diện 3 thứ tiếng, WiFi, gửi khung ảnh, mã QR | Arduino (ESP32-S3), LVGL 9 |
+| `Firmware/esp32-cam/` | Firmware ESP32-CAM: gửi khung ảnh, cấu hình WiFi qua điểm phát riêng | Arduino (ESP32) |
+| `i18n/` | Bảng chữ VI / EN / JA dùng chung cho app và kiosk (`python3 scripts/i18n_build.py` sinh file) | TSV |
+| `docs/` | `openapi.yaml` (hợp đồng API), sổ tay kiến trúc, hướng dẫn | |
+| `scripts/` | Khởi động demo trên Windows, sao lưu / khôi phục DB, nhập món, dịch | PowerShell, Python |
 
-Hai luồng nhận diện:
-- **Luồng chính (stream):** AI xem video liên tục, chỉ công nhận món khi cùng 1 món đạt ngưỡng 0,6 trong 5 lần đoán liên tiếp, rồi gửi đúng kết quả đó sang Go (Go không đoán lại).
-- **Luồng dự phòng (chụp 1 ảnh):** nút GPIO13 hoặc `GET http://<IP ESP32>/scan`, và ảnh tải lên từ app. Go gửi ảnh sang `server.py` để đoán.
+## Model AI
 
-Cả hai luồng đều qua ngưỡng `AI_MIN_CONFIDENCE`: dưới ngưỡng thì scan trả `"recognized": false` (không nhận diện được / không phải món ăn).
+ResNet-50 (`resnet50.a1_in1k`) fine-tune trên bộ 30VNFoods (17 581 ảnh train, 2 515 val, 5 040 test).
 
-## Cần cài
+| Top-1 (test) | Top-5 (test) | Kích thước ONNX | Thời gian / ảnh trên CPU |
+|---|---|---|---|
+| 88,19 % | 98,02 % | 94 MB | ~39 ms |
 
-| Công cụ | Phiên bản | Dùng cho |
-|---|---|---|
-| Go | theo `Server/go.mod` (1.26.5) | Server; test cần CGO (gcc) vì dùng SQLite |
-| Python | 3.10 trở lên | AI service (`pip install -r AI/ai-service/requirements.txt`) |
-| Node.js | 20.19+ hoặc 22.12+ | Web admin |
-| MySQL 8 + MongoDB | — | Database của Server |
-| Arduino IDE + gói **esp32 by Espressif** | — | Nạp firmware |
-| Android Studio | — | App |
+<img src="AI/ai-service/model/rn50_strong_curves.png" alt="Đồ thị loss và accuracy qua 10 epoch">
 
-## Chuẩn bị model AI
-
-Các file này không có trên GitHub (repo chưa có bản Release): xin người phụ trách AI rồi đặt vào các đường dẫn tính từ gốc repo. `backbone.onnx` + `head.npz` tự tách được từ `food30.onnx` bằng `AI/tools/tach_model.py`; `base_features.npz` tính 1 lần trên Kaggle bằng `AI/tools/build_base_features.py`.
+Các file model không có trên GitHub: xin người phụ trách AI rồi đặt vào đúng đường dẫn. `backbone.onnx` + `head.npz` tự tách được từ `food30.onnx` bằng `AI/tools/tach_model.py`; `base_features.npz` tính 1 lần trên Kaggle bằng `AI/tools/build_base_features.py`.
 
 | File | Đường dẫn | Dùng cho |
 |---|---|---|
@@ -52,64 +114,76 @@ Các file này không có trên GitHub (repo chưa có bản Release): xin ngư�
 | `head.npz` | `AI/ai-service/model/head.npz` | Lớp phân loại ban đầu |
 | `base_features.npz` | `AI/ai-service/data/base/base_features.npz` | Đặc trưng của 30 món gốc để train và kiểm định |
 
-Hướng dẫn chạy AI và quản lý các phiên bản model nằm trong [AI/ai-service/README.txt](AI/ai-service/README.txt).
+Hướng dẫn chạy AI và quản lý phiên bản model: [AI/ai-service/README.txt](AI/ai-service/README.txt).
 
-## Cấu hình (không commit file nào dưới đây)
+## Cài đặt
+
+| Công cụ | Phiên bản | Dùng cho |
+|---|---|---|
+| Docker + Docker Compose | — | Chạy cả hệ thống bằng 1 lệnh |
+| Go | theo `Server/go.mod` (1.26.5) | Server; test cần CGO (gcc) vì dùng SQLite |
+| Python | 3.10 trở lên | AI service |
+| Node.js | 20.19+ hoặc 22.12+ | Web quản trị |
+| MySQL 8 + MongoDB 7 | — | Database (nếu không dùng Docker) |
+| Arduino IDE / arduino-cli + **esp32 by Espressif** 3.x | — | Nạp firmware (thư viện kiosk: xem `Firmware/kiosk/README.txt`) |
+| Android Studio | — | App |
+
+### Cấu hình (không commit file nào dưới đây)
 
 | File | Tạo từ | Điền gì |
 |---|---|---|
-| `Server/.env` | `Server/.env.example` | MySQL, MongoDB, `JWT_SECERT`, tài khoản admin, R2 hoặc `UPLOAD_DIR`, `AI_MIN_CONFIDENCE` |
-| `Web/.env` | `Web/.env.example` | `VITE_API_URL`, `VITE_AI_URL` |
-| `Firmware/esp32-cam/secrets.h` | `Firmware/esp32-cam/secrets.example.h` | WiFi, `SERVER_URL` (IP LAN của laptop), `DEVICE_KEY` |
-| `Mobile/local.properties` | — | `API_URL=http://<IP LAN laptop>:8080`, key Vietmap |
 | `.env` (thư mục gốc) | `.env.example` | Chạy bằng Docker: mật khẩu database, địa chỉ public, key của server |
+| `Server/.env` | `Server/.env.example` | MySQL, MongoDB, `JWT_SECERT`, tài khoản admin, R2 hoặc `UPLOAD_DIR`, `AI_URL`, SMTP, Google OAuth |
+| `Web/.env` | `Web/.env.example` | `VITE_API_URL`, `VITE_AI_URL` |
+| `Firmware/kiosk/kiosk_fw/secrets.h` | `secrets.example.h` cùng thư mục | WiFi, địa chỉ server, device key (hoặc gõ lệnh Serial `!ssid` / `!pass` / `!url` / `!key`) |
+| `Firmware/esp32-cam/secrets.h` | `secrets.example.h` cùng thư mục | Như trên; không có thì cấu hình qua điểm phát `PBL4-CAM-xxxx` |
+| `Mobile/local.properties` | — | `API_URL=https://<máy chủ API>`, key Vietmap. Xem [Đăng nhập Google trên Android](docs/google-android.txt) |
 
-**Device key bị lộ** (lỡ commit, gửi nhầm): web admin → Thiết bị → **Tạo lại key** (`POST /api/v1/devices/:id/rotate-key`). Key cũ hết hiệu lực ngay; dán key mới vào `secrets.h` rồi nạp lại firmware.
+**Device key bị lộ:** web quản trị → Thiết bị ESP → **Tạo lại khoá**. Key cũ hết hiệu lực ngay; nạp key mới vào máy.
 
-## Chạy bằng Docker (deploy)
+## Chạy bằng Docker
 
-MySQL, MongoDB, server Go, AI và web admin chạy chung bằng `docker-compose.yml`, mọi cấu hình nằm trong `.env` ở thư mục gốc.
+**Dữ liệu thật hoặc máy chủ công khai** — Đọc [quy trình production](docs/production.md), [mô hình đe dọa](THREAT-MODEL.md) và [diễn tập phục hồi](docs/phuc-hoi-du-lieu.md). Các lệnh Compose mặc định dưới đây dành cho phát triển và demo.
+
+MySQL, MongoDB, server Go, AI và web quản trị chạy chung bằng `docker-compose.yml`, cấu hình nằm trong `.env` ở thư mục gốc.
 
 1. `cp .env.example .env` rồi điền (khi deploy đổi các địa chỉ `localhost` thành IP / tên miền của máy chủ).
-2. Đặt model vào `AI/ai-service/model/food30.onnx`. Muốn mang dữ liệu cũ sang: chép `db/mysql/pbl4.sql.gz` và `db/mongo/pbl4.archive.gz` (không có trên GitHub) vào máy chủ; volume còn trống thì container tự nạp.
-3. `docker compose up -d --build` → API `http://<máy chủ>:8080/health`, web admin `http://<máy chủ>:8000`. Không có dump thì database trống: server tự tạo bảng và tài khoản admin, nhập món như bước 4 phần Chạy demo.
+2. Đặt model vào `AI/ai-service/model/`. Muốn mang dữ liệu cũ sang: chép `db/mysql/pbl4.sql.gz` và `db/mongo/pbl4.archive.gz` (không có trên GitHub) vào máy chủ; volume còn trống thì container tự nạp.
+3. `docker compose up -d --build` → API `http://<máy chủ>:8080/health`, web quản trị `http://<máy chủ>:8000`.
 
-Sau mỗi lần `git pull`: chạy lại `docker compose up -d --build`. Dữ liệu nằm trong volume nên không mất. Muốn nạp lại từ file dump mới: `docker compose down -v` (xoá hết dữ liệu trong Docker) rồi `up` lại.
+Database trống thì server tự tạo bảng và tài khoản admin (`ADMIN_EMAIL`). Nhập 30 món: `cd AI/ai-service && python seed_foods.py --email <ADMIN_EMAIL>`. Muốn có sẵn quán, menu, đánh giá mẫu để demo: `cd Server && go run ./cmd/seed`.
 
-MySQL, MongoDB, AI chỉ mở cho chính máy đó (127.0.0.1): MySQL `3308`, MongoDB `27018`, AI `8001` (đổi bằng `MYSQL_PORT`, `MONGO_PORT`, `AI_PORT` trong `.env`). Chạy server ngoài Docker (`go run`) dùng database này thì sửa `Server/.env`: `DB_HOST=127.0.0.1`, `DB_PORT=3308`, `DB_USER`/`DB_PASSWORD` giống `.env` gốc, `MONGO_URI=mongodb://<MONGO_USER>:<MONGO_PASSWORD>@127.0.0.1:27018/?authSource=admin`, và đặt `PORT` khác 8080 (server trong Docker đang giữ 8080) hoặc `docker compose stop api` trước.
+Sau mỗi lần `git pull`: chạy lại `docker compose up -d --build`, dữ liệu nằm trong volume nên không mất. `docker compose down -v` xoá hết dữ liệu trong Docker.
 
-## Chạy demo
+MySQL, MongoDB, AI chỉ mở cho chính máy đó (127.0.0.1): MySQL `3308`, MongoDB `27018`, AI `8001` (đổi bằng `MYSQL_PORT`, `MONGO_PORT`, `AI_PORT`). Chạy server ngoài Docker dùng database này thì sửa `Server/.env`: `DB_HOST=127.0.0.1`, `DB_PORT=3308`, `MONGO_URI=mongodb://<MONGO_USER>:<MONGO_PASSWORD>@127.0.0.1:27018/?authSource=admin`, và đặt `PORT` khác 8080 hoặc `docker compose stop api` trước.
 
-1. Bật MySQL và MongoDB.
-2. Kiểm tra mọi thứ (không bật gì): `.\scripts\start-demo.ps1 -CheckOnly -EspIp <IP ESP32>`
-   Script in IP LAN đúng của laptop (bỏ qua card mạng ảo VMware/Hyper-V) để điền vào `secrets.h` và `local.properties`.
-3. Bật tất cả: `$env:PBL4_DEVICE_KEY = "<device key>"` rồi `.\scripts\start-demo.ps1 -EspIp <IP ESP32>`
-   Mỗi dịch vụ mở 1 cửa sổ "PBL4 ...". Thêm `-WithPredict` nếu cần luồng chụp tay / upload từ app, `-Webcam` để thử bằng webcam laptop.
-4. Lần đầu với DB mới: nhập đủ 30 món với đúng mã label: `cd AI\ai-service; python seed_foods.py --email <ADMIN_EMAIL>`
-
-Chạy tay từng phần:
+## Chạy từng phần (khi code)
 
 | Phần | Lệnh | Kiểm tra |
 |---|---|---|
-| Server | `cd Server; go run ./cmd/api` | `http://localhost:8080/health` |
-| AI stream | `cd AI\ai-service; python demo_web.py --source http://<IP>:81/stream --open` | `http://127.0.0.1:8002` |
-| AI cho Go (chụp tay) | `cd AI\ai-service; python server.py --host 127.0.0.1` | `http://localhost:8001/health` |
-| Web admin | `cd Web; npm install; npm run dev` | `http://localhost:8000` |
-| Thử model 1 ảnh | `cd AI\ai-service; python main.py --image <ảnh>` | in top-5 |
+| Server | `cd Server && go run ./cmd/api` | `http://localhost:8080/health` |
+| AI | `cd AI/ai-service && python server.py --host 127.0.0.1` | `http://localhost:8001/health` |
+| Web quản trị | `cd Web && npm install && npm run dev` | `http://localhost:8000` |
+| App | Mở `Mobile/` bằng Android Studio, Run (máy ảo gọi máy host qua `http://10.0.2.2:8080`) | |
+| Firmware kiosk | Xem `Firmware/kiosk/README.txt` (`cong-cu/nap.sh` build + nạp) | Màn kiosk hiện "Quét món" |
+| Thử model 1 ảnh | `cd AI/ai-service && python main.py --image <ảnh>` | In top-5 |
+
+Trên Windows có `.\scripts\start-demo.ps1` bật Server, AI, web trong các cửa sổ riêng (`-CheckOnly` để chỉ kiểm tra).
 
 ## Test
 
 | Phần | Lệnh |
 |---|---|
-| Server | `cd Server; go test ./...` |
-| AI | `cd AI\ai-service; python test_server.py; python test_reporter.py` |
-| Web | `cd Web; npm run lint; npm run build` |
-| App | `cd Mobile; .\gradlew test` |
+| Server | `cd Server && go test ./...` |
+| AI | `cd AI/ai-service && for f in test_*.py; do python "$f"; done` |
+| Web | `cd Web && npm test && npm run lint && npm run build` |
+| App | `cd Mobile && ./gradlew :app-v2:testDebugUnitTest` |
 
-GitHub Actions (`.github/workflows/ci.yml`) chạy test Server, AI, Web cho mỗi Pull Request.
+GitHub Actions (`.github/workflows/ci.yml`) chạy cho mỗi Pull Request: test Server (cả test tích hợp MySQL + MongoDB), kiểm `openapi.yaml` khớp route, kiểm file dịch i18n, test AI, lint + build web, unit test app.
 
 ## Quy ước làm việc
 
 - Mỗi việc 1 branch từ `main` → commit → push → mở Pull Request → merge. Không `git push --force` lên `main`.
-- Không commit: `.env`, `secrets.h`, `local.properties`, model `*.onnx`/`*.pth`, file `*.zip`.
-- Mã món (label) là chữ thường không dấu nối `_`, ví dụ `bun_bo_hue`; phải khớp cột Label của món trên web admin. Danh sách 30 mã: `cd AI\ai-service; python labels_map.py`.
+- Không commit: `.env`, `secrets.h`, `local.properties`, model `*.onnx` / `*.pth`, file dump database, file `*.zip`.
+- Mã món (label) là chữ thường không dấu nối bằng `_`, ví dụ `bun_bo_hue`, phải khớp cột Label của món trên web quản trị. Danh sách 30 mã: `cd AI/ai-service && python labels_map.py`.
+- Chữ trên app và kiosk sửa trong `i18n/*.tsv` rồi chạy `python3 scripts/i18n_build.py`, không sửa tay file sinh ra.

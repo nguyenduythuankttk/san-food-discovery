@@ -53,10 +53,16 @@ type ConfirmRequest struct {
 	FoodID uint `json:"food_id" binding:"required"`
 }
 
+// ClaimRequest: POST /scans/claim. code = mã trong QR kiosk (gửi nguyên nội dung "san://scan/<mã>" cũng được)
+type ClaimRequest struct {
+	Code string `json:"code" binding:"required,max=64"`
+}
+
 // CreateInput là dữ liệu handler gom lại (từ app hoặc ESP32) để đưa cho service
 type CreateInput struct {
 	aiclient.ModelMetadata
-	UserID    uuid.UUID
+	// nil = lượt quét máy quét kiosk: không thuộc ai, service tạo mã nhận
+	UserID    *uuid.UUID
 	DeviceID  *uint
 	Source    SourceType
 	Image     []byte // gửi sang AI
@@ -80,8 +86,9 @@ type ResultItem struct {
 }
 
 type Response struct {
+	CatalogMismatch bool         `json:"catalog_mismatch"`
 	ScanID          uint         `json:"scan_id"`
-	UserID          uuid.UUID    `json:"user_id"`
+	UserID          *uuid.UUID   `json:"user_id"` // null = lượt máy quét kiosk chưa ai nhận (chỉ thấy ở API admin)
 	DeviceID        *uint        `json:"device_id"`
 	ImageURL        string       `json:"image_url"`
 	Source          SourceType   `json:"source"`

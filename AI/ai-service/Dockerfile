@@ -1,10 +1,8 @@
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-COPY requirements.txt .
-# opencv bản headless: container không có màn hình, bản thường đòi thêm libGL
-RUN sed 's/^opencv-python/opencv-python-headless/' requirements.txt > /tmp/req.txt \
- && pip install --no-cache-dir -r /tmp/req.txt
+COPY requirements-headless.txt .
+RUN pip install --no-cache-dir --require-hashes -r requirements-headless.txt
 # cần model/food30.onnx (không có trên GitHub, chưa có bản Release: xin người phụ trách AI) trong thư mục này trước khi build;
 # train thêm món cần thêm model/backbone.onnx + model/head.npz (AI/tools/tach_model.py, hoặc xin người phụ trách AI).
 # Thiếu 2 file này thì service vẫn chạy như cũ, chỉ không train / đổi version được.

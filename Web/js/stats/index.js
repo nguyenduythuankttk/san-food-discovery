@@ -3,7 +3,7 @@
 import { BarController, BarElement, CategoryScale, Chart, LinearScale, Tooltip } from 'chart.js'
 import { api, apiBlob, errorMessage } from '../shared/api.js'
 import { initAdmin } from '../shared/layout.js'
-import { emptyState, h, loadingBlock, render, setBusy, showError, toast } from '../shared/ui.js'
+import { alertBox, emptyState, h, loadingBlock, render, setBusy, showError, toast } from '../shared/ui.js'
 
 Chart.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
 Chart.defaults.font.family = "'Roboto Condensed', ui-sans-serif, system-ui, sans-serif"
@@ -28,13 +28,24 @@ form.elements.to.value = params.get('to') ?? iso(today)
 form.elements.from.value = params.get('from') ?? iso(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29))
 const range = () => ({ from: form.elements.from.value, to: form.elements.to.value })
 
+function validateRange() {
+  const { from, to } = range()
+  form.elements.to.setCustomValidity(from && to && from > to ? 'Ngày kết thúc phải từ ngày bắt đầu trở đi.' : '')
+}
+form.addEventListener('input', validateRange)
+validateRange()
+
 form.addEventListener('submit', (e) => {
   e.preventDefault()
+  validateRange()
+  if (!form.reportValidity()) return
   history.replaceState(null, '', `?${new URLSearchParams(range())}`)
   load()
 })
 
 form.querySelector('[data-export]').addEventListener('click', async (e) => {
+  validateRange()
+  if (!form.reportValidity()) return
   const button = e.currentTarget
   setBusy(button, true)
   try {
@@ -64,9 +75,9 @@ const section = (title, desc, key, more = 'Xem bảng số') => h`
     <details class="mt-3 text-sm"><summary class="cursor-pointer text-muted">${more}</summary><div data-table="${key}"></div></details>
   </section>`
 
-const table = (rows, head) => h`<table class="mt-2 w-full text-left tabular">
+const table = (rows, head) => h`<div class="overflow-x-auto"><table class="mt-2 w-full text-left tabular">
   <thead><tr>${head.map((c) => h`<th class="border-b border-line py-1.5 pr-4 font-semibold">${c}</th>`)}</tr></thead>
-  <tbody>${rows.map((r) => h`<tr>${r.map((c) => h`<td class="border-b border-line py-1.5 pr-4">${c}</td>`)}</tr>`)}</tbody></table>`
+  <tbody>${rows.map((r) => h`<tr>${r.map((c) => h`<td class="border-b border-line py-1.5 pr-4">${c}</td>`)}</tr>`)}</tbody></table></div>`
 
 // Lịch từng tháng trong khoảng (tuần bắt đầu thứ Hai): số ngày nhỏ góc trên trái, số lượt ở giữa ô; ngày ngoài khoảng để mờ
 function calendar(byDay, from, to) {
@@ -146,15 +157,19 @@ function bar(key, labels, data, { colors = MOSS, horizontal = false, unit = 'lư
   )
 }
 
+let loadId = 0
 async function load() {
+  const id = ++loadId
   charts.splice(0).forEach((c) => c.destroy())
   render(out, loadingBlock('Đang tính số liệu…'))
   let st
   try {
     st = await api('/admin/stats/scans', { query: range() })
   } catch (err) {
-    return showError(out, err, load)
+    if (id === loadId) showError(out, err, load)
+    return
   }
+  if (id !== loadId) return
   if (!st.total) return render(out, h`<section class="card">${emptyState({ art: 'bowl', title: 'Chưa có lượt quét nào', description: 'Chọn khoảng ngày khác.' })}</section>`)
 
   const sources = Object.entries(st.by_source).sort((a, b) => b[1] - a[1])
@@ -163,23 +178,27 @@ async function load() {
     h`<div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         ${tile('Tổng lượt quét', st.total, sources.map(([s, n]) => `${s} ${n}`).join(' · '))}
         ${tile('Nhận diện được', pct(st.recognized_rate), `${st.recognized} lượt · ${st.not_recognized} "Chưa rõ" (ngưỡng ${st.threshold})`)}
+        ${st.catalog_mismatches > 0 ? alertBox(`${st.catalog_mismatches} lượt có nhãn AI chưa khớp danh mục. Kiểm tra cột Label của món và model đang dùng; các lượt thiếu hạng 1 được tính là “Chưa rõ”.`, 'warning') : ''}
         ${tile('Báo sai món', st.correction_rate == null ? '—' : pct(st.correction_rate), `${st.corrections.reduce((n, c) => n + c.count, 0)} / ${st.confirmed} lượt đã xác nhận`)}
         ${tile('Bấm Quét → chốt món', st.duration ? `${st.duration.median_s} s` : '—', st.duration ? `trung vị · trung bình ${st.duration.mean_s} s · ${st.duration.count} lượt` : 'chưa có lượt nào ghi lúc bấm Quét')}
       </div>
-      <div class="grid gap-6 lg:grid-cols-2">
-        <div class="lg:col-span-2">${section('Lượt quét theo ngày', `${dmy(st.from)} → ${dmy(st.to)}`, 'day', 'Xem lịch theo ngày')}</div>
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div class="min-w-0 lg:col-span-2">${section('Lượt quét theo ngày', `${dmy(st.from)} → ${dmy(st.to)}`, 'day', 'Xem lịch theo ngày')}</div>
         ${section('Độ tin cậy của món hạng 1', `Cột nhạt: dưới ngưỡng ${st.threshold}, app hiện "Chưa rõ"`, 'conf')}
         ${section('Top 10 món', 'Món đã xác nhận; chưa xác nhận thì món hạng 1 khi nhận diện được', 'top')}
       </div>
       <section class="card mt-6 p-5 sm:p-6">
         <h2 class="text-[1.375rem] leading-tight text-fg">Theo từng món</h2>
-        <p class="mt-1 text-sm text-muted">Bấm tiêu đề cột để sắp xếp. AI đoán: số lần món đứng hạng 1, trong đó "Chưa rõ" là dưới ngưỡng ${st.threshold}.
-          Tỉ lệ báo sai = báo sai / đã xác nhận, trên các lượt AI đoán món này. AI đoán nhầm: người dùng xác nhận là món này nhưng AI đoán món khác.</p>
+        <details class="mt-1 text-sm text-muted">
+          <summary class="cursor-pointer">Cách đọc các chỉ số</summary>
+          <p class="mt-2">“AI đoán” tính các lượt món đứng đầu. Lượt dưới ngưỡng ${st.threshold} được tính là “Chưa rõ”.
+          Tỉ lệ báo sai là số lượt báo sai chia cho số lượt đã xác nhận khi AI đoán món này.
+          “AI đoán nhầm” đếm lượt người dùng chọn món này khi AI đoán món khác.</p>
+        </details>
         ${st.by_food.length ? h`<div data-foods></div>` : h`<p class="mt-3 text-sm text-muted">Chưa có món nào trong khoảng này.</p>`}
       </section>
       <section class="card mt-6 p-5 sm:p-6">
         <h2 class="text-[1.375rem] leading-tight text-fg">Cặp báo sai món</h2>
-        <p class="mt-1 text-sm text-muted">AI đoán món này, người dùng chọn món khác (POST /scans/:id/confirm). Dữ liệu để train lại model.</p>
         ${st.corrections.length
           ? table(st.corrections.map((c) => [c.predicted.name, c.actual.name, c.count]), ['AI đoán', 'Người dùng chọn', 'Số lần'])
           : h`<p class="mt-3 text-sm text-muted">Chưa có lần báo sai nào trong khoảng này.</p>`}

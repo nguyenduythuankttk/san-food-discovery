@@ -17,4 +17,14 @@ class PercentTest {
         assertEquals(0, percentOf(-0.1f))
         assertEquals(100, percentOf(1.2f))
     }
+
+    @Test
+    fun valueNextToThresholdStaysOnItsSide() {
+        assertEquals(59, percentVsThreshold(0.596f, 0.6f)) // trước: "60%, cần ít nhất 60%"
+        assertEquals(87, percentVsThreshold(0.87f, 0.6f))
+        for (t in listOf(0.5f, 0.6f, 0.655f, 0.7f)) for (i in 0..1000) {
+            val v = i / 1000f
+            assertEquals("$v vs $t", v < t, percentVsThreshold(v, t) < percentOf(t))
+        }
+    }
 }

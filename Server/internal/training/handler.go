@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/upload"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/aiclient"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
@@ -19,10 +20,13 @@ const maxSamplesBody = 8 << 20
 var sampleSHA1 = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type Handler struct {
-	svc *Service
+	svc    *Service
+	images *upload.Uploader // đọc ảnh scan khi admin nhận làm ảnh huấn luyện (candidates.go)
 }
 
-func NewHandler(svc *Service) *Handler { return &Handler{svc: svc} }
+func NewHandler(svc *Service, images *upload.Uploader) *Handler {
+	return &Handler{svc: svc, images: images}
+}
 
 func (h *Handler) Models(c *gin.Context) {
 	out, err := h.svc.Models(c.Request.Context())

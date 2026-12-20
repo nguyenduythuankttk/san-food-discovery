@@ -16,11 +16,12 @@ const (
 )
 
 type UserInfo struct {
-	ProviderUserID string
-	Email          string
-	EmailVerified  bool
-	UserName       string
-	AvatarURL      string
+	ProviderUserID  string
+	Email           string
+	EmailVerified   bool
+	NeedsEmailProof bool // Không dùng riêng email này để tạo/liên kết tài khoản.
+	UserName        string
+	AvatarURL       string
 }
 
 type Provider interface {

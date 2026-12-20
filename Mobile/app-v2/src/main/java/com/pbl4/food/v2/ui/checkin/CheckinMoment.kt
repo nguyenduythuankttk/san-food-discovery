@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.data.NearbyStoreHit
 import androidx.compose.foundation.layout.Row
@@ -64,6 +65,7 @@ import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.components.scaled
 import com.pbl4.food.v2.ui.theme.BumpFonts
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.theme.isCompactHeight
 import com.pbl4.food.v2.ui.theme.ScaledDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -193,22 +195,23 @@ private fun StoreAskOne(store: NearbyStoreHit, foodName: String?, foodLang: Stri
 private fun StoreAskMany(stores: List<NearbyStoreHit>, onPick: (NearbyStoreHit) -> Unit, onDismiss: () -> Unit) {
     val c = BumpTheme.colors
     val w = BumpScale.w().dp
+    val compact = isCompactHeight
     var picked by remember { mutableIntStateOf(0) } // gần nhất chọn sẵn (server sắp gần -> xa)
     BumpDialog(
         title = stringResource(R.string.checkin_ask_many),
         onDismiss = onDismiss,
         buttons = {
-            BumpTextLink(stringResource(R.string.checkin_none), onDismiss, weight = FontWeight.Normal)
+            BumpTextLink(stringResource(R.string.checkin_none), onDismiss, weight = FontWeight.Normal, textSize = if (compact) 18.sp else null)
             BumpButton(stringResource(R.string.checkin_confirm), { onPick(stores[picked]) }, Modifier.fillMaxWidth())
         },
     ) {
-        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(w * 0.035f)) {
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else w * 0.035f)) {
             stores.forEachIndexed { i, s ->
                 val shape = BumpTheme.shapes.button
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(min = BumpScale.buttonHeight())
+                        .heightIn(min = if (compact) 50.dp else BumpScale.buttonHeight())
                         .clip(shape)
                         .background(if (i == picked) c.turmeric else c.paper)
                         .selectable(selected = i == picked, role = Role.RadioButton) { picked = i }
@@ -218,13 +221,12 @@ private fun StoreAskMany(stores: List<NearbyStoreHit>, onPick: (NearbyStoreHit) 
                     horizontalArrangement = Arrangement.spacedBy(w * 0.02f),
                 ) {
                     ColorIcon(BumpIcons.Pin, w * 0.065f, fill = c.brick)
-                    Text(
-                        stringResource(R.string.checkin_store_row, s.name, s.distanceM),
-                        // đo 15/11: chữ hoa mockup 0,054W (cỡ 0,075W). 0,068W còn −10,8% -> lề dòng 0,02W + cỡ 0,07W (−7%),
-                        // "tên · khoảng cách" vẫn vừa 1 dòng
-                        style = scaled(BumpScale.sp(0.07f, 22f, 28f), FontWeight.Normal), color = c.ink,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+                    // đo 15/11: chữ hoa mockup 0,054W (cỡ 0,075W). 0,068W còn −10,8% -> lề dòng 0,02W + cỡ 0,07W (−7%)
+                    val rowStyle = scaled(if (compact) 18.sp else BumpScale.sp(0.07f, 22f, 28f), FontWeight.Normal)
+                    // MOB-SCAN-011: tên và "· N m" tách 2 Text: tên dài chỉ tên xuống dòng / bị cắt, khoảng cách luôn hiện.
+                    // "· N m" = checkin_store_row với tên rỗng (cả 3 bản dịch đều "%1$s · %2$d m")
+                    Text(s.name, Modifier.weight(1f, fill = false), style = rowStyle, color = c.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.checkin_store_row, "", s.distanceM).trim(), style = rowStyle, color = c.ink, maxLines = 1, softWrap = false)
                 }
             }
         }

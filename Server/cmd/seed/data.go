@@ -184,13 +184,12 @@ var devices = []struct {
 	Name     string
 	Lat, Lng float64
 	Admin    bool
-	Members  int
 	SeenAgo  time.Duration
 	Foods    []string
 }{
-	{"ESP32-CAM Căng tin Bách Khoa", 16.075016, 108.152724, true, 2, 5 * time.Minute, []string{"com_tam", "banh_mi", "pho", "bun_thit_nuong", "xoi_xeo", "mi_quang"}},
-	{"ESP32-CAM Quầy Mì Quảng O Lài", 16.065101, 108.217819, true, 1, 2 * time.Hour, []string{"mi_quang", "cao_lau", "banh_beo"}},
-	{"ESP32-CAM Sạp ăn Chợ Cồn", 16.068128, 108.214521, false, 1, 9 * 24 * time.Hour, []string{"banh_bot_loc", "banh_beo", "bun_mam", "banh_xeo", "nem_chua", "bun_rieu"}},
+	{"ESP32-CAM Căng tin Bách Khoa", 16.075016, 108.152724, true, 5 * time.Minute, []string{"com_tam", "banh_mi", "pho", "bun_thit_nuong", "xoi_xeo", "mi_quang"}},
+	{"ESP32-CAM Quầy Mì Quảng O Lài", 16.065101, 108.217819, true, 2 * time.Hour, []string{"mi_quang", "cao_lau", "banh_beo"}},
+	{"ESP32-CAM Sạp ăn Chợ Cồn", 16.068128, 108.214521, false, 9 * 24 * time.Hour, []string{"banh_bot_loc", "banh_beo", "bun_mam", "banh_xeo", "nem_chua", "bun_rieu"}},
 }
 
 // Bài đăng: Store + Food phải khớp quán có bán món đó (ảnh bài là ảnh món)

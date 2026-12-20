@@ -27,6 +27,9 @@ func (c *Clock) Scan(cl any) error {
 	return fmt.Errorf("clock: khong the scan kieu %T", cl)
 }
 func Parse(s string) (Clock, error) {
+	if s == "24:00" { // đóng cửa lúc nửa đêm; time.Parse chỉ nhận giờ 00–23
+		return 24 * 60, nil
+	}
 	v, err := time.Parse("15:04", s)
 	if err != nil {
 		return 0, fmt.Errorf("Gio khong hop le")

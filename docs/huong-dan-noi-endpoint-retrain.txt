@@ -163,15 +163,15 @@ GET /api/v1/admin/devices/:id/collect
   Danh sách kiosk lấy từ GET /admin/devices sẵn có.
 
 
-5. Duyệt ảnh từ scan người dùng đã xác nhận
+5. Duyệt ảnh từ scan người dùng đã xác nhận (Go ĐÃ NỐI 27/11, Server/internal/training/candidates.go)
 -------------------------------------------
-GET /api/v1/admin/training-candidates?page=1&size=12
-  Go: scan có confirmed_food_id, chưa duyệt (cần thêm cột scans.training_status: NULL | "approved" | "rejected"),
-      mới nhất trước.
+GET /api/v1/admin/training-candidates?page=1&size=12      (size tối đa 50)
+  Go: scan có confirmed_food_id + confirmed_at + image_url, cột scans.training_status còn NULL
+      (NULL | "approved" | "rejected"), xác nhận mới nhất trước.
   200:
   {
     "items": [
-      {"scan_id": 381, "image_url": "https://<r2>/scans/....jpg", "food_id": 1, "food_name": "Phở", "food_label": "pho",
+      {"scan_id": 381, "image_url": "https://<r2>/....jpg", "food_id": 1, "food_name": "Phở",
        "source": "ESP32", "confirmed_at": "2026-11-22T10:20:00+07:00"}
     ],
     "total": 57
@@ -179,9 +179,13 @@ GET /api/v1/admin/training-candidates?page=1&size=12
   image_url là link ảnh công khai (R2) như GET /scans đang trả, web gắn thẳng <img src>.
 
 POST /api/v1/admin/training-candidates/:scan_id    {"approve": true}   hoặc {"approve": false}
-  Go: approve -> AI POST /samples/<food_id>/from-url {"url": image_url, "group": "scan-<scan_id>"}; ghi training_status.
+  Go: approve -> đọc ảnh scan đã lưu (R2 / UPLOAD_DIR) rồi gửi AI POST /samples/<food_id>?group=scan-<scan_id>
+      (multipart, cùng đường với POST /admin/foods/:id/training-samples). Chỉ ghi "approved" khi AI nhận;
+      AI lỗi thì trả nguyên lỗi đó, scan vẫn chờ duyệt. approve=false -> ghi "rejected".
   200: {"scan_id": 381, "training_status": "approved"}
-  404: {"error": "scan not found"} (đã duyệt rồi hoặc scan bị xoá)
+  404: {"error": "scan not found"} (không phải ứng viên: chưa xác nhận món, không có ảnh, món đã xoá)
+  409: {"error": "scan already reviewed"} (đã nhận / bỏ rồi)
+  502: {"error": "cannot read scan image"} (không đọc được ảnh từ nơi lưu)
   Web: nút "Nhận" / "Bỏ"; xong thì bỏ thẻ đó khỏi lưới, giảm tổng.
 
 

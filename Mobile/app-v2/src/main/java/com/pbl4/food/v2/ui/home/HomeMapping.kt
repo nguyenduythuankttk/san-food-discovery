@@ -43,7 +43,7 @@ internal fun buildHome(
         nearestStoreId = nearest?.id,
         meLatLng = me,
         locationMissing = locationMissing,
-        nearbyOnly = nearbyOnly,
+        nearbyOnly = nearbyOnly && me != null,
     )
 }
 

@@ -2,6 +2,9 @@ package com.pbl4.food.v2.ui.qr
 
 import com.pbl4.food.v2.ui.components.BumpIcons
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.pbl4.food.v2.ui.components.FittedLabel
 import androidx.compose.foundation.background
 import androidx.compose.ui.unit.Dp
 import com.pbl4.food.v2.ui.components.scaled
@@ -23,7 +26,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -58,12 +61,13 @@ import com.pbl4.food.v2.ui.components.StampFrame
 import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.theme.BumpTheme
 
-/** Nội dung mã QR app hiểu được. Thẻ quán: "pbl4://stores/<id>" (app tự đặt); camera: "pbl4://devices/join?code=..." (server). */
+/** Nội dung mã QR app hiểu được. Thẻ quán: "pbl4://stores/<id>" (app tự đặt); máy quét kiosk: "san://scan/<mã>" (server). */
 sealed interface QrTarget {
     data class Store(val id: Long) : QrTarget
     /** Mã QR dán tại quán (HOP-DONG-API mục 4.1): check-in bằng [token] rồi mở Trang 9 */
     data class StoreCheckin(val id: Long, val token: String) : QrTarget
-    data class DeviceJoin(val code: String) : QrTarget
+    /** QR trên màn kiosk sau khi chốt món (19/11): POST /scans/claim -> lượt quét vào lịch sử tài khoản -> Trang 5 */
+    data class ScanClaim(val code: String) : QrTarget
 }
 
 /** Đọc nội dung mã; mã lạ trả null (hàm thuần, có test). */
@@ -73,7 +77,7 @@ fun parseQr(raw: String): QrTarget? {
     Regex("""^san://store/(\d+)\?t=([A-Za-z0-9_-]+)$""").matchEntire(text)?.let {
         return QrTarget.StoreCheckin(it.groupValues[1].toLong(), it.groupValues[2])
     }
-    Regex("""^pbl4://devices/join\?code=([A-Za-z0-9_-]+)$""").matchEntire(text)?.let { return QrTarget.DeviceJoin(it.groupValues[1]) }
+    Regex("""^san://scan/([A-Za-z0-9_-]{1,64})$""").matchEntire(text)?.let { return QrTarget.ScanClaim(it.groupValues[1]) }
     return null
 }
 
@@ -81,9 +85,10 @@ fun parseQr(raw: String): QrTarget? {
 @Immutable
 data class QrUiState(
     val busy: Boolean = false,
-    /** Tên quán / camera vừa quét được; bấm thẻ để mở */
+    /** Tên quán vừa quét được; bấm thẻ để mở */
     val resultName: String? = null,
-    val resultIsCamera: Boolean = false,
+    /** Mã kiosk đã nhận về tài khoản -> mở Trang 5 / Trang 7 */
+    val claimed: com.pbl4.food.v2.data.Scan? = null,
     val errorRes: Int? = null,
     /** Câu phụ dưới thẻ kết quả (đã check-in trước đó, ở xa quán…) */
     val noteRes: Int? = null,
@@ -112,79 +117,82 @@ fun QrScreen(
     onScan: () -> Unit,
     onOpenResult: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Màn "Máy quét" (lấy kết quả kiosk về điện thoại) dùng lại bố cục này: tiêu đề, chữ trên dải đỏ thẻ, câu hướng dẫn */
+    title: String = stringResource(R.string.qr_title),
+    cardLabel: String = stringResource(R.string.home_store_card),
+    hint: String? = null,
 ) {
     val c = BumpTheme.colors
     BoxWithConstraints(modifier.fillMaxSize()) {
         val w = maxWidth
-        val h = maxHeight
-        val frame = w * 0.84f // khung xanh rêu vuông 0,84W (SUA-LAN-2 Trang 17)
         Scaffold(
             containerColor = c.indigo,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
                 // đèn pin ở header mockup: để trống, máy quét Google có đèn riêng (khác có lý do)
                 BumpHeader(
-                    title = stringResource(R.string.qr_title),
+                    title = title,
                     start = HeaderAction(BumpIcons.Back, stringResource(R.string.cd_back), onBack),
                 )
             },
         ) { inner ->
-            Box(Modifier.padding(inner).fillMaxSize()) {
-                // khung đặt ở 0,29H–0,71H: tâm khung ở 0,5H của cả màn (đã trừ header)
-                val scanDescription = stringResource(R.string.qr_scan)
-                Box(
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = (h * 0.29f - inner.calculateTopPadding()).coerceAtLeast(8.dp))
-                        .size(frame)
-                        .background(c.moss)
-                        .clickable(role = Role.Button, onClick = onScan)
-                        .semantics { contentDescription = scanDescription },
-                    contentAlignment = Alignment.Center,
+            BoxWithConstraints(Modifier.padding(inner).fillMaxSize().navigationBarsPadding()) {
+                // Đo hai khối theo thứ tự để thông báo dài không đè lên thẻ QR.
+                val frame = minOf(w * 0.84f, maxHeight * 0.67f)
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()).fillMaxWidth()
+                        .heightIn(min = maxHeight).padding(vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
                 ) {
-                    // thẻ quán có QR: asset-frame.png hình 4 (đã nghiêng sẵn), thu về 0,8 khung, nằm trọn trong khung
-                    Box(Modifier.size(frame * 0.8f), contentAlignment = Alignment.Center) {
-                        androidx.compose.foundation.Image(
-                            painterResource(R.drawable.illus_qr_card), contentDescription = null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(),
-                        )
-                        // chữ "Thẻ quán" là chữ code đè lên dải đỏ của ảnh (SUA-LAN-2 mục 5B), nghiêng theo thẻ.
-                        // Ảnh K1 mới 800×876 (tỉ lệ 0,913) Fit trong ô 0,8 khung: rộng 0,730, lệch trái 0,035 (theo khung).
-                        // Dải đỏ đo lúc cắt: tâm (0,556 ; 0,253) ảnh, 545×212 px, nghiêng +9,9°.
-                        val box = frame * 0.8f
-                        val imgW = box * (800f / 876f)
-                        val bandW = imgW * (545f / 800f)
-                        val bandH = box * (212f / 876f)
-                        Box(
-                            Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = (box - imgW) / 2 + imgW * 0.556f - bandW / 2, y = box * 0.253f - bandH / 2)
-                                .size(bandW, bandH)
-                                .rotate(9.9f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                stringResource(R.string.home_store_card),
-                                style = scaled(BumpScale.sp(0.075f, 22f, 30f), FontWeight.Bold),
-                                color = c.paper,
+                    val scanDescription = stringResource(R.string.qr_scan)
+                    Box(
+                        Modifier
+                            .size(frame)
+                            .background(c.moss)
+                            .clickable(role = Role.Button, onClick = onScan)
+                            .semantics { contentDescription = scanDescription },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // thẻ quán có QR: asset-frame.png hình 4 (đã nghiêng sẵn), thu về 0,8 khung, nằm trọn trong khung
+                        Box(Modifier.size(frame * 0.8f), contentAlignment = Alignment.Center) {
+                            androidx.compose.foundation.Image(
+                                painterResource(R.drawable.illus_qr_card), contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.fillMaxSize(),
                             )
+                            // chữ "Thẻ quán" là chữ code đè lên dải đỏ của ảnh (SUA-LAN-2 mục 5B), nghiêng theo thẻ.
+                            // Ảnh K1 mới 800×876 (tỉ lệ 0,913) Fit trong ô 0,8 khung: rộng 0,730, lệch trái 0,035 (theo khung).
+                            // Dải đỏ đo lúc cắt: tâm (0,556 ; 0,253) ảnh, 545×212 px, nghiêng +9,9°.
+                            val box = frame * 0.8f
+                            val imgW = box * (800f / 876f)
+                            val bandW = imgW * (545f / 800f)
+                            val bandH = box * (212f / 876f)
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = (box - imgW) / 2 + imgW * 0.556f - bandW / 2, y = box * 0.253f - bandH / 2)
+                                    .size(bandW, bandH)
+                                    .rotate(9.9f),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                FittedLabel(cardLabel, scaled(BumpScale.sp(0.075f, 22f, 30f), FontWeight.Bold).copy(color = c.paper))
+                            }
                         }
+                        Corners(Modifier.fillMaxSize(), w)
+                        if (state.busy) CircularProgressIndicator(color = c.turmeric)
                     }
-                    Corners(Modifier.fillMaxSize(), w)
-                    if (state.busy) CircularProgressIndicator(color = c.turmeric)
-                }
-                Box(Modifier.align(Alignment.TopCenter).padding(top = (h * 0.78f - inner.calculateTopPadding()).coerceAtLeast(0.dp))) {
                     when {
                         state.resultName != null -> androidx.compose.foundation.layout.Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            ResultChip(state.resultName, state.resultIsCamera, onOpenResult, w)
+                            ResultChip(state.resultName, onOpenResult, w)
                             state.noteRes?.let {
                                 Text(stringResource(it), style = BumpTheme.typography.body, color = c.paper, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                             }
                         }
                         state.errorRes != null -> Text(stringResource(state.errorRes), style = BumpTheme.typography.body, color = c.paper, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
+                        hint != null && !state.busy -> Text(hint, style = BumpTheme.typography.body, color = c.paper, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     }
                 }
             }
@@ -214,12 +222,12 @@ private fun Corners(modifier: Modifier, w: Dp) {
 
 /** Thẻ kết quả rộng 0,72W, cao 0,17W, chữ 0,08W, ghim đỏ gạch đặc 0,1W. */
 @Composable
-private fun ResultChip(name: String, isCamera: Boolean, onClick: () -> Unit, w: Dp) {
+private fun ResultChip(name: String, onClick: () -> Unit, w: Dp) {
     val c = BumpTheme.colors
     val shape = BumpTheme.shapes.button
     Row(
         Modifier
-            .width(w * 0.72f)
+            .widthIn(min = w * 0.72f, max = w * 0.90f)
             .heightIn(min = w * 0.17f)
             .clip(shape)
             .background(c.paper)
@@ -229,9 +237,8 @@ private fun ResultChip(name: String, isCamera: Boolean, onClick: () -> Unit, w: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        if (isCamera) ColorIcon(BumpIcons.Camera, w * 0.1f, fill = c.turmeric)
-        else ColorIcon(BumpIcons.Pin, w * 0.1f, fill = c.brick)
-        Text(name, style = scaled(BumpScale.sp(0.08f, 24f, 32f), FontWeight.Bold), color = c.ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        ColorIcon(BumpIcons.Pin, w * 0.1f, fill = c.brick)
+        Text(name, style = scaled(BumpScale.sp(0.08f, 24f, 32f), FontWeight.Bold), color = c.ink, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 
@@ -248,3 +255,14 @@ private fun QrPreviewSmall() = BumpTheme { QrScreen(QrUiState(), {}, {}, {}) }
 @Preview(name = "17 · Mã lạ · cỡ chữ 1,3", widthDp = 393, heightDp = 852, fontScale = 1.3f)
 @Composable
 private fun QrPreviewBad() = BumpTheme { QrScreen(QrUiState(errorRes = R.string.qr_unknown), {}, {}, {}) }
+
+@Preview(name = "Máy quét · 360×800", widthDp = 360, heightDp = 800)
+@Composable
+private fun KioskQrPreview() = BumpTheme {
+    QrScreen(
+        QrUiState(), {}, {}, {},
+        title = stringResource(R.string.kiosk_claim_title),
+        cardLabel = stringResource(R.string.kiosk_claim_card),
+        hint = stringResource(R.string.kiosk_claim_hint),
+    )
+}

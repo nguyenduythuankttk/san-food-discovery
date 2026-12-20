@@ -28,6 +28,7 @@ Cổng 8000 đã dành cho web admin (Vite) nên mặc định dùng 8001.
 import argparse
 import json
 import threading
+import time
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler
 
@@ -49,6 +50,14 @@ train_api = None  # route train thêm món (train_api.py), tạo trong main()
 # ponytail: trạng thái chốt từng camera nằm trong RAM; khởi động lại server.py thì camera đếm lại từ đầu
 deciders: dict[str, tuple[int, DecisionMaker]] = {}  # device -> (version model của các khung đang đếm, bộ chốt)
 deciders_lock = threading.Lock()
+decider_seen: dict[str, float] = {}
+DECIDER_TTL = 300
+MAX_DECIDERS = 1024
+
+
+class RequestError(Exception):
+    def __init__(self, status, message):
+        self.status, self.message = status, message
 
 
 def read_image(content_type, body):
@@ -56,6 +65,8 @@ def read_image(content_type, body):
     if not content_type.startswith("multipart/form-data"):
         return body
     msg = BytesParser().parsebytes(b"Content-Type: " + content_type.encode() + b"\r\n\r\n" + body)
+    if not msg.is_multipart():
+        return None
     for part in msg.get_payload():
         if part.get_param("name", header="content-disposition") == "file":
             return part.get_payload(decode=True)
@@ -74,6 +85,16 @@ def model_meta(st):
 def decide(device, top, meta):
     """Đưa top-k của 1 khung (đoán bằng model meta["model_version"]) vào logic chốt của camera `device`."""
     with deciders_lock:
+        now = time.monotonic()
+        for key in list(decider_seen):
+            if key not in deciders or now - decider_seen[key] >= DECIDER_TTL:
+                deciders.pop(key, None)
+                decider_seen.pop(key, None)
+        if device not in deciders and len(deciders) >= MAX_DECIDERS:
+            oldest = min(deciders, key=lambda key: decider_seen.get(key, 0))
+            deciders.pop(oldest, None)
+            decider_seen.pop(oldest, None)
+        decider_seen[device] = now
         v, d = deciders.get(device, (None, None))
         if d is None or v != meta["model_version"]:
             # camera mới, hoặc khung đầu tiên của version khác (admin đổi version giữa lúc đang đếm): đếm lại từ đầu
@@ -99,9 +120,26 @@ def activate(version, reason):
     clf.store.set_current(version, reason)
     with deciders_lock:
         deciders.clear()
+        decider_seen.clear()
 
 
 class Handler(BaseHTTPRequestHandler):
+    def handle_one_request(self):
+        try:
+            super().handle_one_request()
+        except RequestError as exc:
+            self.close_connection = True
+            self._json(exc.status, {"error": exc.message})
+
+    def _content_length(self):
+        values = self.headers.get_all("Content-Length", [])
+        if self.headers.get("Transfer-Encoding") or len(values) > 1:
+            raise RequestError(400, "unsupported body framing")
+        raw = values[0] if values else "0"
+        if len(raw) > 20 or not raw.isascii() or not raw.isdigit():
+            raise RequestError(400, "invalid Content-Length")
+        return int(raw)
+
     def _json(self, code, obj):
         data = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
@@ -111,10 +149,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _read_body(self, limit):
-        size = int(self.headers.get("Content-Length") or 0)
+        size = self._content_length()
         if size > limit:
-            return None
-        return self.rfile.read(size) if size else b""
+            raise RequestError(413, "request body too large")
+        try:
+            body = self.rfile.read(size) if size else b""
+        except TimeoutError:
+            raise RequestError(408, "request body timed out") from None
+        if len(body) != size:
+            raise RequestError(400, "incomplete request body")
+        return body
 
     def _train(self, method):
         """Route train thêm món; trả True khi đã trả lời."""
@@ -163,11 +207,11 @@ class Handler(BaseHTTPRequestHandler):
         if device.endswith(RESET):  # Go gọi lúc máy quét bấm "Quét": lượt mới đếm khung từ 0
             with deciders_lock:
                 deciders.pop(device[:-len(RESET)], None)
+                decider_seen.pop(device[:-len(RESET)], None)
             return self._json(200, {"status": "reset"})
-        size = int(self.headers.get("Content-Length") or 0)
-        if not 0 < size <= MAX_BODY:
-            return self._json(400 if size == 0 else 413, {"error": "image required (max 5MB)"})
-        body = self.rfile.read(size)
+        body = self._read_body(MAX_BODY)
+        if not body:
+            return self._json(400, {"error": "image required (max 5MB)"})
         image = body if device else read_image(self.headers.get("Content-Type", ""), body)
         frame = cv2.imdecode(np.frombuffer(image or b"", np.uint8), cv2.IMREAD_COLOR) if image else None
         if frame is None:

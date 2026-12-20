@@ -8,6 +8,9 @@ import (
 )
 
 type Store struct {
+	// Chỉ đọc khi lọc theo món, không tạo cột trong bảng stores.
+	FoodAvailable *bool `gorm:"->;-:migration" json:"-"`
+
 	StoreID     uint        `gorm:"primaryKey"`
 	PlaceID     *string     `gorm:"type:varchar(255);uniqueIndex"`
 	Name        string      `gorm:"type:varchar(255);not null" validate:"required,max=255"`

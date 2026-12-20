@@ -4,8 +4,12 @@ import com.pbl4.food.v2.ui.settings.RotateKeyDialog
 import com.pbl4.food.v2.ui.settings.LogoutDialog
 import com.pbl4.food.v2.ui.settings.ChangePasswordDialog
 import com.pbl4.food.v2.ui.community.CreatePostScreen
+import android.content.ClipData
 import android.content.Context
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -44,6 +48,8 @@ import com.pbl4.food.v2.data.AppLanguage
 import com.pbl4.food.v2.ui.i18n.languageSelection
 import com.pbl4.food.v2.ui.i18n.localizedToast
 import com.pbl4.food.v2.data.FoodRegions
+import com.pbl4.food.v2.data.Scan
+import com.pbl4.food.v2.ui.auth.GoogleSignIn
 import com.pbl4.food.v2.ui.auth.OtpScreen
 import com.pbl4.food.v2.ui.auth.RegisterScreen
 import com.pbl4.food.v2.ui.auth.RoleChoiceScreen
@@ -84,6 +90,7 @@ import com.pbl4.food.v2.ui.settings.NewKeyDialog
 import com.pbl4.food.v2.ui.settings.SettingsCamera
 import com.pbl4.food.v2.ui.settings.SettingsScreen
 import com.pbl4.food.v2.ui.settings.SettingsUiState
+import com.pbl4.food.v2.ui.stores.roundMeters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,15 +98,6 @@ import java.io.ByteArrayOutputStream
 
 /** Báo ngắn bằng Toast (chưa có mockup thanh thông báo): tính năng chưa có, lỗi phụ. */
 internal fun toast(context: Context, res: Int) = localizedToast(context, res)
-
-/**
- * Mở trang đăng nhập Google trong trình duyệt; xong server đưa về pbl4food://oauth (MainActivity.handleOAuth).
- * [role]: đã chọn ở màn Đăng ký thì tài khoản Google mới nhận luôn vai trò đó; null (từ Đăng nhập) = hỏi sau.
- */
-private fun openGoogleLogin(context: Context, role: String? = null) {
-    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(AppGraph.auth.oauthUrl("google", role)))) }
-        .onFailure { toast(context, R.string.common_not_supported) }
-}
 
 // ======================= chưa đăng nhập: Trang 13 -> 14 <-> 18 -> 19 =======================
 
@@ -110,6 +108,7 @@ private fun openGoogleLogin(context: Context, role: String? = null) {
 @Composable
 fun SignedOutRoot() {
     val context = LocalContext.current
+    var googleRequested by remember { mutableStateOf(false) }
     var showWelcome by rememberSaveable { mutableStateOf(!AppGraph.settings.welcomeDone) }
     var screen by rememberSaveable { mutableStateOf("login") }
     var loginEmail by rememberSaveable { mutableStateOf("") } // đặt lại mật khẩu xong: điền sẵn email ở Đăng nhập
@@ -123,6 +122,9 @@ fun SignedOutRoot() {
         return
     }
     LocalNetworkPermission() // Android 17+: xin sau màn chào (đăng nhập cũng cần mạng nội bộ khi server ở IP LAN)
+    if (googleRequested) {
+        GoogleSignIn(role = role.takeIf { screen == "register" }, onDismiss = { googleRequested = false })
+    }
     when (screen) {
         "register" -> {
             val vm: RegisterViewModel = viewModel()
@@ -147,7 +149,7 @@ fun SignedOutRoot() {
                         state.busy, state.errorRes,
                         onBack = { role = null },
                         onRegister = { name, email, password -> vm.start(name, email, password, chosen) },
-                        onGoogle = { openGoogleLogin(context, chosen) },
+                        onGoogle = { if (!state.busy) googleRequested = true },
                         onLogin = toLogin,
                     )
                 }
@@ -186,7 +188,7 @@ fun SignedOutRoot() {
                 state, AppGraph.apiUrl, vm::login,
                 onBack = { showWelcome = true },
                 onRegister = { screen = "register" },
-                onGoogle = { openGoogleLogin(context) },
+                onGoogle = { if (!state.busy) googleRequested = true },
                 onForgot = { screen = "forgot" },
                 initialEmail = loginEmail,
             )
@@ -245,7 +247,7 @@ fun ProfileRoute(
                     posts = s.posts.map { ProfilePost(it.id, it.images.firstOrNull(), it.reactionCount) },
                     book = buildBook(s.foods, s.tried),
                     postcards = buildPostcards(s.checkins, s.scans, s.foods),
-                    scans = s.scans.take(50).map { it.toItem() },
+                    scans = s.scans.take(50).map { it.toItem(s.foods) },
                     saved = s.favoriteFoods.map { SavedItem(it.id, it.name, false, lang = it.lang) } + s.favoriteStores.map { SavedItem(it.id, it.name, true) },
                     footprints = buildFootprints(s.checkins),
                 )
@@ -263,8 +265,7 @@ fun ProfileRoute(
 
 @Composable
 fun CommunityRoute(onMenu: () -> Unit, onTab: (BumpTab) -> Unit, onOpen: (String) -> Unit) {
-    val vm: CommunityViewModel = viewModel()
-    LaunchedEffect(Unit) { vm.load() }
+    val vm: CommunityViewModel = viewModel() // đọc bảng tin khi vào từ tab / menu: resetTo trong BumpAppRoot
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -291,6 +292,7 @@ fun CommunityRoute(onMenu: () -> Unit, onTab: (BumpTab) -> Unit, onOpen: (String
         onOpen = { onOpen(it.id) },
         onReact = { post, r -> vm.react(post.id, r) { toast(context, it) } },
         onSelectTab = onTab,
+        hasMore = s.hasMore, loadingMore = s.loadingMore, onLoadMore = vm::loadMore, onRetry = vm::load,
         onEditPost = { post, text -> vm.editCaption(post.id, text) { toast(context, it) } },
         onDeletePost = { post -> vm.deletePost(post.id) { err -> toast(context, err ?: R.string.post_deleted) } },
     )
@@ -329,8 +331,8 @@ fun ProfileEditRoute(onBack: () -> Unit, onMyStore: () -> Unit = {}) {
     LaunchedEffect(s.errorRes) { s.errorRes?.let { toast(context, it) } }
     val title = stringResource(R.string.profile_edit_title)
     val focus = LocalFocusManager.current
-    if (s.loading) {
-        StatusScreen(title, null, loading = true, onBack = onBack)
+    if (s.loading || s.loadFailed) {
+        StatusScreen(title, s.errorRes?.let { stringResource(it) }, loading = s.loading, onBack = onBack, onRetry = vm::load)
         return
     }
     BackHandler(enabled = asking) { asking = false }
@@ -394,7 +396,7 @@ internal suspend fun readJpeg(context: Context, uri: Uri, maxSide: Int = 1600): 
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: return@runCatching null
         val scale = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
-        val sized = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp
+        val sized = if (scale < 1f) bmp.scale((bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), filter = true) else bmp
         ByteArrayOutputStream().also { sized.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
     }.getOrNull()
 }
@@ -423,6 +425,8 @@ fun PostDetailRoute(postId: String, onBack: () -> Unit) {
         onBack = onBack,
         onReact = { r -> vm.react(r) { feed.replace(it) } },
         onSend = vm::send,
+        hasMoreComments = s.hasMoreComments, loadingMore = s.loadingMore, onLoadMoreComments = vm::loadMoreComments,
+        onRetry = { vm.load(postId, s.post) },
         onEditCaption = if (post.userId == s.myId) { text -> vm.editCaption(text) { feed.replace(it) } } else null,
         onDeletePost = if (post.userId == s.myId) vm::deletePost else null,
         onEditComment = vm::editComment,
@@ -516,9 +520,22 @@ fun SettingsRoute(onBack: () -> Unit, onTab: (BumpTab) -> Unit) {
             onDismiss = passwordVm::backToForm,
         )
     }
-    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
     s.newKey?.let { key ->
-        NewKeyDialog(key, onCopy = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(key)); toast(context, R.string.settings_key_copied) }, onDismiss = vm::clearKey)
+        NewKeyDialog(
+            key,
+            onCopy = {
+                scope.launch {
+                    val clip = ClipData.newPlainText(null, key)
+                    clip.description.extras = android.os.PersistableBundle().apply {
+                        putBoolean("android.content.extra.IS_SENSITIVE", true)
+                    }
+                    clipboard.setClipEntry(ClipEntry(clip))
+                    toast(context, R.string.settings_key_copied)
+                }
+            },
+            onDismiss = vm::clearKey,
+        )
     }
 }
 
@@ -539,7 +556,7 @@ fun SearchRoute(onBack: () -> Unit, onTab: (BumpTab) -> Unit, onFood: (Long) -> 
             showStores = s.showStores,
             foods = s.foods.map { SearchFood(it.id, it.name, it.lang) },
             stores = s.stores.map { (st, d) ->
-                SearchStore(st.id, st.name, d?.let { if (it < 1000) String.format(mFormat, roundTo10(it)) else String.format(kmFormat, it / 1000f) }, st.address)
+                SearchStore(st.id, st.name, d?.let { m -> roundMeters(m)?.let { String.format(mFormat, it) } ?: String.format(kmFormat, m / 1000f) }, st.address)
             },
             loading = s.loading,
             errorRes = s.errorRes,
@@ -560,17 +577,18 @@ fun SearchRoute(onBack: () -> Unit, onTab: (BumpTab) -> Unit, onFood: (Long) -> 
     )
 }
 
-private fun roundTo10(m: Int) = ((m + 5) / 10) * 10
-
 // ======================= Trang 17 Quét mã =======================
 
 /**
  * Trang 17 + các nhánh check-in QR (spec 1.18, mockup bump-man-moi-2): lần đầu -> khoảnh khắc rồi Trang 9; đã check-in
  * -> Trang 9 có dấu "ĐÃ ĐẾN" + thông báo ([onStore] cờ thứ 2 = true); ở xa -> màn "Bạn đang ở xa quán".
  * Bản API thật chưa có quyền vị trí: màn "Cho SAN biết bạn đang ở đâu?" trước khi xin (bản giả không cần vị trí).
+ * QR trên màn kiosk ("san://scan/<mã>"): nhận lượt quét về tài khoản rồi [onScanResult] (Trang 5 / Trang 7).
+ * [kiosk] = màn "Máy quét" (19/11, chưa có mockup): cùng bố cục, đổi tiêu đề, chữ trên thẻ, thêm câu hướng dẫn;
+ * thay Trang 4 cũ (theo dõi camera đã tham gia), vào từ thẻ camera của màn Quét món.
  */
 @Composable
-fun QrRoute(onBack: () -> Unit, onStore: (Long, Boolean) -> Unit, onCamera: () -> Unit) {
+fun QrRoute(onBack: () -> Unit, onStore: (Long, Boolean) -> Unit, onScanResult: (Scan) -> Unit, kiosk: Boolean = false) {
     val vm: QrViewModel = viewModel()
     remember { vm.reset(); true } // trước collectAsState: không hiện kết quả lần trước
     val s by vm.state.collectAsStateWithLifecycle()
@@ -579,9 +597,10 @@ fun QrRoute(onBack: () -> Unit, onStore: (Long, Boolean) -> Unit, onCamera: () -
     var locationAsked by rememberSaveable { mutableStateOf(false) }
     var pendingRaw by rememberSaveable { mutableStateOf<String?>(null) }
     val submit: (String) -> Unit = { raw ->
-        // check-in cần vị trí (server kiểm ≤ 100 m); bản giả không cần
+        // chỉ check-in cần vị trí (server kiểm ≤ 100 m); bản giả và mã khác (kiosk san://scan/…) gửi ngay, không chờ GPS tới 8 s
         scope.launch {
-            val loc = if (AppGraph.fakeApi) null else com.pbl4.food.v2.data.LocationReader.current(context)
+            val needLoc = !AppGraph.fakeApi && parseQr(raw) is QrTarget.StoreCheckin
+            val loc = if (needLoc) com.pbl4.food.v2.data.LocationReader.current(context) else null
             vm.onScanned(raw, loc?.latitude, loc?.longitude)
         }
     }
@@ -616,6 +635,7 @@ fun QrRoute(onBack: () -> Unit, onStore: (Long, Boolean) -> Unit, onCamera: () -
     var opened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (!opened) { opened = true; startScan() } }
     LaunchedEffect(s.alreadyStore) { s.alreadyStore?.let { vm.consumeAlready(); onStore(it, true) } }
+    LaunchedEffect(s.claimed) { s.claimed?.let { vm.consumeClaimed(); onScanResult(it) } }
 
     val far = s.tooFar
     when {
@@ -642,10 +662,12 @@ fun QrRoute(onBack: () -> Unit, onStore: (Long, Boolean) -> Unit, onCamera: () -
                 when (val t = vm.target) {
                     is QrTarget.Store -> onStore(t.id, false)
                     is QrTarget.StoreCheckin -> onStore(t.id, false)
-                    is QrTarget.DeviceJoin -> onCamera()
-                    null -> Unit
+                    is QrTarget.ScanClaim, null -> Unit // lượt quét kiosk mở thẳng kết quả, không có thẻ
                 }
             },
+            title = stringResource(if (kiosk) R.string.kiosk_claim_title else R.string.qr_title),
+            cardLabel = stringResource(if (kiosk) R.string.kiosk_claim_card else R.string.home_store_card),
+            hint = if (kiosk) stringResource(R.string.kiosk_claim_hint) else null,
         )
     }
     // check-in lần đầu: khoảnh khắc đóng dấu, xong mở luôn Trang 9 (spec 1.18)

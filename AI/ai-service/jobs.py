@@ -66,6 +66,9 @@ class JobRunner:
         if mode not in self.modes:
             raise ValueError(f"mode không hỗ trợ: {mode}")
         with self._lock:
+            existing = self.get(job_id)
+            if existing is not None:
+                return existing  # job_id is the idempotency key, including completed jobs
             if self._running is not None:
                 raise Busy()
             job = {"job_id": int(job_id), "status": "Running", "created_at": now_iso(), "finished_at": None,

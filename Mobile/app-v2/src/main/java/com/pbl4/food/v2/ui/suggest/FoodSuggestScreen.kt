@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,10 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.tooling.preview.Preview
@@ -64,6 +67,7 @@ import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.components.scaled
 import com.pbl4.food.v2.ui.i18n.stringResource
+import com.pbl4.food.v2.ui.i18n.pluralStringResource
 import com.pbl4.food.v2.ui.theme.BumpTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -178,7 +182,7 @@ fun FoodSuggestScreen(
             },
         ) { inner ->
             LazyColumn(
-                Modifier.padding(inner).fillMaxSize().paperGrain(c.ink, seed = 401).imePadding(),
+                Modifier.padding(inner).fillMaxSize().paperGrain(c.ink, seed = 401).navigationBarsPadding().imePadding(),
                 contentPadding = PaddingValues(start = side, end = side, top = w * 0.05f, bottom = w * 0.08f),
                 verticalArrangement = Arrangement.spacedBy(w * 0.035f),
             ) {
@@ -265,38 +269,58 @@ private fun SuggestionTable(items: List<FoodSuggestion>, sending: String?, onMeT
     val action = w * 0.32f
     val line = c.ink.copy(alpha = 0.3f)
     val head = scaled(BumpScale.small(), FontWeight.Bold)
+    // Với chữ lớn, đặt số người và nút bên dưới tên món để không cắt nhãn.
+    val stacked = LocalDensity.current.fontScale >= 1.3f
     Column(Modifier.fillMaxWidth().clip(shape).background(c.paper).handBorder(c.ink, shape, seed = 404)) {
-        Row(Modifier.fillMaxWidth().background(c.turmeric).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-            Cell(Modifier.weight(1f), w) { Text(stringResource(R.string.suggest_col_food), style = head, color = c.ink) }
-            Box(Modifier.width(1.5.dp).fillMaxHeight().background(c.ink))
-            Cell(Modifier.width(people), w, Alignment.Center) { Text(stringResource(R.string.suggest_col_people), style = head, color = c.ink, maxLines = 1) }
-            Box(Modifier.width(1.5.dp).fillMaxHeight().background(c.ink))
-            Box(Modifier.width(action))
+        if (!stacked) {
+            Row(Modifier.fillMaxWidth().background(c.turmeric).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+                Cell(Modifier.weight(1f), w) { Text(stringResource(R.string.suggest_col_food), style = head, color = c.ink) }
+                Box(Modifier.width(1.5.dp).fillMaxHeight().background(c.ink))
+                Cell(Modifier.width(people), w, Alignment.Center, horizontalPadding = 4.dp) {
+                    Text(stringResource(R.string.suggest_col_people), style = head, color = c.ink, textAlign = TextAlign.Center)
+                }
+                Box(Modifier.width(1.5.dp).fillMaxHeight().background(c.ink))
+                Box(Modifier.width(action))
+            }
+            Box(Modifier.fillMaxWidth().height(2.dp).background(c.ink))
         }
-        Box(Modifier.fillMaxWidth().height(2.dp).background(c.ink))
         items.forEachIndexed { i, g ->
             if (i > 0) Box(Modifier.fillMaxWidth().height(1.5.dp).background(line))
             val mine = stringResource(R.string.suggest_mine)
-            val row = stringResource(R.string.suggest_count, g.count)
+            val row = pluralStringResource(R.plurals.suggest_count, g.count, g.count)
+            val actionContent: @Composable () -> Unit = {
+                when {
+                    g.mine -> Text(mine, style = head, color = c.moss, textAlign = TextAlign.Center)
+                    sending == g.key -> CircularProgressIndicator(color = c.turmeric, modifier = Modifier.size(w * 0.07f))
+                    else -> BumpOutlineButton(
+                        stringResource(R.string.suggest_me_too), { onMeToo(g) },
+                        seed = 405 + i % 5, textSize = BumpScale.small(), horizontalPadding = 8.dp,
+                    )
+                }
+            }
+            val itemModifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                if (g.mine) stateDescription = mine
+            }
+            if (stacked) {
+                Column(itemModifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(g.name, style = scaled(BumpScale.row(), FontWeight.Bold), color = c.ink)
+                    Text(row, style = scaled(BumpScale.small(), FontWeight.Normal), color = c.ink)
+                    actionContent()
+                }
+                return@forEachIndexed
+            }
             Row(
-                Modifier.fillMaxWidth().height(IntrinsicSize.Min).semantics(mergeDescendants = true) { if (g.mine) stateDescription = mine },
+                itemModifier.height(IntrinsicSize.Min),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Cell(Modifier.weight(1f), w) { Text(g.name, style = scaled(BumpScale.row(), FontWeight.Bold), color = c.ink, maxLines = 2) }
+                Cell(Modifier.weight(1f), w) { Text(g.name, style = scaled(BumpScale.row(), FontWeight.Bold), color = c.ink) }
                 Box(Modifier.width(1.5.dp).fillMaxHeight().background(line))
                 Cell(Modifier.width(people).semantics { contentDescription = row }, w, Alignment.Center) {
                     Text("${g.count}", style = scaled(BumpScale.row(), FontWeight.Bold), color = c.ink)
                 }
                 Box(Modifier.width(1.5.dp).fillMaxHeight().background(line))
                 Cell(Modifier.width(action), w, Alignment.Center) {
-                    when {
-                        g.mine -> Text(mine, style = scaled(BumpScale.small(), FontWeight.Bold), color = c.moss, maxLines = 1)
-                        sending == g.key -> CircularProgressIndicator(color = c.turmeric, modifier = Modifier.size(w * 0.07f))
-                        else -> BumpOutlineButton(
-                            stringResource(R.string.suggest_me_too), { onMeToo(g) },
-                            seed = 405 + i % 5, textSize = BumpScale.small(), horizontalPadding = 8.dp,
-                        )
-                    }
+                    actionContent()
                 }
             }
         }
@@ -304,8 +328,15 @@ private fun SuggestionTable(items: List<FoodSuggestion>, sending: String?, onMeT
 }
 
 @Composable
-private fun Cell(modifier: Modifier, w: Dp, align: Alignment = Alignment.CenterStart, content: @Composable () -> Unit) =
-    Box(modifier.fillMaxHeight().padding(horizontal = w * 0.03f, vertical = w * 0.025f), contentAlignment = align) { content() }
+private fun Cell(
+    modifier: Modifier,
+    w: Dp,
+    align: Alignment = Alignment.CenterStart,
+    horizontalPadding: Dp = w * 0.03f,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier.fillMaxHeight().padding(horizontal = horizontalPadding, vertical = w * 0.025f), contentAlignment = align) { content() }
+}
 
 // ---------- dữ liệu giả cho @Preview và màn debug ----------
 

@@ -8,6 +8,9 @@ fun normalizedLanguageTag(tag: String): String = Locale.forLanguageTag(tag.repla
 fun resolveLanguage(selection: String, systemTag: String): String =
     normalizedLanguageTag(if (selection == "system") systemTag else selection)
 
+/** Tên hiển thị: "vi-VN" / "en-US" về "vi" / "en" (3 thứ tiếng có tên sẵn, không kèm vùng); thẻ khác giữ nguyên. */
+fun displayLanguageKey(tag: String): String = Locale.forLanguageTag(tag).language.takeIf { it in AppLanguage.supported } ?: tag
+
 data class TranslationKey(val source: String, val target: String, val text: String)
 
 /**

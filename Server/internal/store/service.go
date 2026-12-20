@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/clock"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/geo"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -54,6 +54,8 @@ func toResponse(st *Store) *Response {
 		urls = append(urls, img.URL)
 	}
 	return &Response{
+		FoodAvailable: st.FoodAvailable,
+
 		StoreID:     st.StoreID,
 		PlaceID:     st.PlaceID,
 		Name:        st.Name,
@@ -71,6 +73,7 @@ func toResponse(st *Store) *Response {
 		Hidden:      st.HiddenAt != nil,
 	}
 }
+
 // newStore: uploader = người tải ảnh lên (chủ quán), nil khi admin tạo
 func newStore(req *CreateRequest, uploader *uuid.UUID) *Store {
 	images := make([]StoreImage, 0, len(req.ImageURLs))
@@ -115,25 +118,25 @@ func (svc *Service) findStore(storeID uint) (*Store, error) {
 	}
 	return st, err
 }
-func (svc *Service) ensureStore(storeID uint) error{
+func (svc *Service) ensureStore(storeID uint) error {
 	b, err := svc.repo.StoreExist(storeID)
-	if (err != nil) {
+	if err != nil {
 		return err
 	}
-	if b == false{
+	if b == false {
 		return ErrStoreNotFound
 	}
 	return nil
 }
-func (svc *Service) GetStore(storeID uint) (*Response,error){
+func (svc *Service) GetStore(storeID uint) (*Response, error) {
 	st, err := svc.findStore(storeID)
-	if (err != nil) {
-		return nil,err
+	if err != nil {
+		return nil, err
 	}
 	return toResponse(st), nil
 }
 func (svc *Service) ListStore(q ListQuery) (*ListResponse, error) {
-	stores, total, err := svc.repo.List(strings.TrimSpace(q.Q), nil, (q.Page-1)*q.Size, q.Size)
+	stores, total, err := svc.repo.List(strings.TrimSpace(q.Q), nil, (q.Page-1)*q.Size, q.Size, q.FoodID)
 	if err != nil {
 		return nil, err
 	}
@@ -266,6 +269,7 @@ func (svc *Service) DeleteImage(storeID, imageID uint) error {
 	}
 	return err
 }
+
 // QRResponse: mã QR dán tại quán (HOP-DONG-API.md mục 4.1). Web admin in qr_content ra QR.
 type QRResponse struct {
 	StoreID   uint   `json:"store_id"`

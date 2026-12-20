@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.theme.isCompactHeight
 
 /** Một nút icon trong khối header: icon + mô tả cho trình đọc màn hình (bắt buộc, icon không có chữ). */
 data class HeaderAction(
@@ -54,6 +55,8 @@ data class HeaderAction(
     val onClick: () -> Unit,
     /** Chấm đỏ báo có thông báo mới */
     val badge: Boolean = false,
+    /** Tô đặc lòng icon cùng màu nét: nút đang bật (đã yêu thích quán / đã lưu món) */
+    val filled: Boolean = false,
 )
 
 /**
@@ -69,7 +72,7 @@ fun BumpHeader(
     modifier: Modifier = Modifier,
     start: HeaderAction? = null,
     end: List<HeaderAction> = emptyList(),
-    contentHeight: Dp = 64.dp,
+    contentHeight: Dp = if (isCompactHeight && LocalDensity.current.fontScale < 1.5f) 54.dp else 64.dp,
     bottomHeight: Dp = 0.dp,
     bottom: (@Composable () -> Unit)? = null,
 ) {
@@ -100,7 +103,7 @@ fun BumpHeader(
     }
 }
 
-/** Tiêu đề kem viền đen mực: cỡ 0,085W (SUA-LAN-2 mục 2), tự co tới 18sp cho vừa 1 dòng; vẫn không vừa thì cắt "…". */
+/** Tiêu đề kem viền đen mực: ưu tiên một dòng, cho phép hai dòng khi tên dài hoặc người dùng phóng chữ. */
 @Composable
 private fun HeaderTitle(title: String, modifier: Modifier = Modifier) {
     val c = BumpTheme.colors
@@ -108,12 +111,20 @@ private fun HeaderTitle(title: String, modifier: Modifier = Modifier) {
     val measurer = rememberTextMeasurer()
     val outlinePx = with(LocalDensity.current) { 4.dp.toPx() } // nét 4dp vẽ giữa viền chữ -> lộ ra ngoài 2dp (SUA-LAN-2)
     val top = BumpScale.headerTitle().value.toInt()
+    val minimum = if (LocalDensity.current.fontScale >= 1.5f) 12 else 14
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val maxPx = constraints.maxWidth
-        val size = remember(title, maxPx, base) {
-            (top downTo 18).firstOrNull { sp ->
-                !measurer.measure(title, base.copy(fontSize = sp.sp), maxLines = 1, constraints = Constraints(maxWidth = maxPx)).hasVisualOverflow
-            } ?: 18
+        val maxH = constraints.maxHeight
+        val (size, lines) = remember(title, maxPx, maxH, top, minimum, base, measurer) {
+            // Ưu tiên một dòng, cho tên quán dài xuống hai dòng nếu cả hai vừa chiều cao.
+            val bounds = Constraints(maxWidth = maxPx, maxHeight = maxH)
+            fun fits(sp: Int, count: Int) = !measurer.measure(
+                title, base.copy(fontSize = sp.sp, lineHeight = (sp * 1.25f).sp),
+                maxLines = count, constraints = bounds,
+            ).hasVisualOverflow
+            val oneLine = (top downTo 18).firstOrNull { fits(it, 1) }
+            if (oneLine != null) oneLine to 1
+            else ((22 downTo minimum).firstOrNull { fits(it, 2) } ?: minimum) to 2
         }
         val style = base.copy(fontSize = size.sp, lineHeight = (size * 1.25f).sp)
         // lớp dưới: viền đen mực (trình đọc màn hình bỏ qua lớp này)
@@ -121,7 +132,7 @@ private fun HeaderTitle(title: String, modifier: Modifier = Modifier) {
             title,
             style = style.copy(drawStyle = Stroke(width = outlinePx, join = StrokeJoin.Round)),
             color = c.ink,
-            maxLines = 1,
+            maxLines = lines,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.clearAndSetSemantics { },
@@ -131,7 +142,7 @@ private fun HeaderTitle(title: String, modifier: Modifier = Modifier) {
             title,
             style = style,
             color = c.paper,
-            maxLines = 1,
+            maxLines = lines,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
@@ -173,7 +184,7 @@ private fun ActionIcon(action: HeaderAction, tint: Color, touch: Dp) {
         Box {
             // mũi tên "←" dẹt (ảnh 192×121): mockup dài 0,1W -> khung 0,107W (phần nét chiếm 0,93 khung); icon khác 0,09W
             val iconSize = if (action.icon == BumpIcons.Back) BumpScale.headerIcon() * (0.107f / 0.09f) else BumpScale.headerIcon()
-            Icon(painterResource(action.icon), contentDescription = action.contentDescription, tint = tint, modifier = Modifier.size(iconSize))
+            ColorIcon(action.icon, iconSize, fill = if (action.filled) tint else null, stroke = tint, contentDescription = action.contentDescription)
             if (action.badge) {
                 Box(
                     Modifier

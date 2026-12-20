@@ -4,7 +4,8 @@
 #include "may_chu.h"
 
 // {"status":"confirmed","started_at":"...","scan":{"scan_id":..,"results":[{"rank":1,"food_id":12,"food_name":"..",
-//  "confidence":0.93},...],"recognized":true,"threshold":0.6,...}}   (session.go deviceLatest, scan/dto.go Response)
+//  "confidence":0.93},...],"recognized":true,"threshold":0.6,...},"qr_content":"san://scan/<ma>"}
+//  (session.go deviceLatest, scan/dto.go Response; qr_content chi co khi luot quet chua ai nhan)
 bool mc_doc_latest(const char *js, const char *het, KetQuaLatest &kq) {
   memset(&kq, 0, sizeof(kq));
   const char *goc = jsn::bo_trang(js, het);
@@ -15,6 +16,7 @@ bool mc_doc_latest(const char *js, const char *het, KetQuaLatest &kq) {
   else if (!strcmp(tt, "confirmed")) kq.trangThai = TQ_CONFIRMED;
   else if (!strcmp(tt, "not_recognized")) kq.trangThai = TQ_NOT_RECOGNIZED;
   else kq.trangThai = TQ_KHONG_RO;
+  jsn::chuoi(jsn::tim(goc, het, "qr_content"), het, kq.qr, sizeof(kq.qr));  // khong co -> giu rong (memset)
 
   const char *scan = jsn::tim(goc, het, "scan");
   if (jsn::la_null(scan)) return true;

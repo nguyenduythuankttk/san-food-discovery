@@ -63,7 +63,7 @@ func Migrate(ctx context.Context, db *gorm.DB, mdb *mongo.Database, cfg *config.
 		&favorite.FavoriteStore{}, &favorite.FavoriteFood{},
 		&history.SearchHistory{},
 		&store.Suggestion{}, &store.Claim{}, &food.Suggestion{},
-		&device.Device{}, &device.DeviceMember{},
+		&device.Device{},
 		&scan.Scan{}, &scan.ScanResult{},
 		&checkin.Checkin{},
 		&training.TrainingJob{},

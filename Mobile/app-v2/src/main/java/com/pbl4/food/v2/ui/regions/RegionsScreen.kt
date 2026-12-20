@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -39,7 +41,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.pluralStringResource
+import com.pbl4.food.v2.ui.i18n.pluralStringResource
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -128,13 +130,17 @@ fun RegionsScreen(
                     .padding(horizontal = side),
             ) {
                 RegionChips(state.region, onRegion, chipH, Modifier.padding(top = w * 0.04f))
-                SPath(
-                    dishes = state.dishes,
-                    highlightLabel = state.highlightLabel,
-                    stickerMax = (w * 0.24f).coerceIn(48.dp, 100.dp),
-                    onDish = onDish,
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
-                )
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp)) {
+                    val pathHeight = max(maxHeight, 220.dp)
+                    Box(Modifier.verticalScroll(rememberScrollState())) {
+                        SPath(
+                            dishes = state.dishes,
+                            highlightLabel = state.highlightLabel,
+                            onDish = onDish,
+                            modifier = Modifier.fillMaxWidth().height(pathHeight),
+                        )
+                    }
+                }
                 TriedProgress(state.triedCount, state.total, Modifier.padding(bottom = w * 0.04f))
             }
         }
@@ -185,24 +191,21 @@ private fun RowScope.RegionChip(label: Int, isSelected: Boolean, height: Dp, see
 private fun SPath(
     dishes: List<RegionDish>,
     highlightLabel: String?,
-    stickerMax: Dp,
     onDish: (RegionDish) -> Unit,
     modifier: Modifier,
 ) {
     val c = BumpTheme.colors
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        // SUA-LAN-2 Trang 10: sticker CỐ ĐỊNH cỡ M 0,20W, dải S rộng 0,29W (1,45 × sticker).
-        // Thiếu chiều cao thì chữ S tự dẹt lại (biên độ uốn = chiều cao / 4), KHÔNG thu nhỏ sticker.
-        val w = BumpScale.w().dp
         val boxH = maxHeight
         val boxW = maxWidth
-        val sticker = w * 0.20f
-        val band = w * 0.29f
+        val layout = remember(boxW, boxH, dishes.size) {
+            regionLayout(dishes.size, boxW.value, boxH.value)
+        }
+        val sticker = layout.sticker.dp
+        val band = layout.band.dp
         val inset = band / 2
         Box(Modifier.size(boxW, boxH)) {
-            val points = remember(boxW, boxH, dishes.size) {
-                samplePositions(dishes.size, boxW.value - inset.value * 2, boxH.value - inset.value * 2)
-            }
+            val points = layout.points
             Canvas(Modifier.fillMaxSize()) {
                 val path = sPath(size.width - inset.toPx() * 2, size.height - inset.toPx() * 2, inset.toPx())
                 // viền mực 1,5dp nhạt 40% + nền dải #E2D6BD (màu người dùng chỉ định trong SUA-LAN-2)
@@ -279,6 +282,25 @@ private fun TriedProgress(tried: Int, total: Int, modifier: Modifier) {
 }
 
 // ---------- hình học chữ S (đơn vị bất kỳ: dp khi rải sticker, px khi vẽ) ----------
+
+internal data class RegionLayout(val sticker: Float, val band: Float, val points: List<Pair<Float, Float>>)
+
+/** Hạ cỡ cả dải và hình món đến khi các tâm đủ xa, kể cả ở hai chỗ uốn của chữ S. */
+internal fun regionLayout(count: Int, width: Float, height: Float): RegionLayout {
+    for (size in 72 downTo 48 step 2) {
+        val band = minOf(size * 1.38f, height * 0.235f).coerceAtLeast(size.toFloat())
+        val positions = samplePositions(count, width - band, height - band)
+        val fits = positions.indices.all { i ->
+            val (x, y) = positions[i]
+            (0 until i).all { j ->
+                val (x2, y2) = positions[j]
+                hypot(x - x2, y - y2) >= size * 1.06f
+            }
+        }
+        if (fits || size == 48) return RegionLayout(size.toFloat(), band, positions)
+    }
+    error("No sticker size")
+}
 
 /** Tâm 2 nửa chữ S: elip trên và elip dưới, nối nhau ở giữa khung. */
 private fun sPoint(t: Float, w: Float, h: Float): Offset {

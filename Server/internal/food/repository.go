@@ -1,10 +1,13 @@
 package food
 
 import (
+	"errors"
 	"strings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/like"
 )
 
 type Reponsitory struct {
@@ -107,9 +110,10 @@ func (r *Reponsitory) List(q, missing string, offset, limit int) ([]Food, int64,
 	query := func() *gorm.DB {
 		tx := r.withRelations().Model(&Food{})
 		if q != "" {
-			like := "%" + q + "%"
-			tx = tx.Where("name LIKE ? OR label LIKE ? OR food_id IN (SELECT food_id FROM food_translations WHERE name LIKE ?)",
-				like, like, like)
+			// search_key là cột JSON: CAST sang chuỗi để LIKE theo collation kết nối (không phân biệt hoa thường, dấu) như cột name (SV-FOOD-009)
+			p := like.Contains(q)
+			tx = tx.Where("name LIKE ? ESCAPE '!' OR label LIKE ? ESCAPE '!' OR CAST(search_key AS CHAR) LIKE ? ESCAPE '!' OR "+
+				"food_id IN (SELECT food_id FROM food_translations WHERE name LIKE ? ESCAPE '!')", p, p, p, p)
 		}
 		switch missing {
 		case "en", "ja":
@@ -141,6 +145,9 @@ func (r *Reponsitory) Delete(foodID uint) error {
 func (r *Reponsitory) DeleteImage(foodID uint, imageID uint) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("food_id").First(&Food{}, foodID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrFoodNotFound // service đổi ErrRecordNotFound còn lại thành "image not found" (SV-FOOD-070)
+			}
 			return err
 		}
 		var img FoodImage

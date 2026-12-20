@@ -43,11 +43,11 @@ const KNOWN_ERRORS = {
   'otp requested too recently': 'Vừa gửi mã rồi, đợi 1 phút rồi gửi lại.',
   'user not found': 'Không tìm thấy tài khoản.',
   'food not found': 'Không tìm thấy món ăn.',
-  'training already running': 'Đang có một lượt train chạy, chờ xong rồi bấm lại.',
+  'training already running': 'AI đang huấn luyện. Hãy chờ hoàn tất.',
   'ai service unavailable': 'Dịch vụ AI không phản hồi.',
-  'model version not found': 'Không tìm thấy version model.',
+  'model version not found': 'Không tìm thấy phiên bản mô hình.',
   'model not split: run ai/tools/tach_model.py': 'Dịch vụ AI chưa có model hai khúc để huấn luyện.',
-  'training job not found': 'Không tìm thấy lượt train.',
+  'training job not found': 'Không tìm thấy lượt huấn luyện.',
   'sample not found': 'Không tìm thấy ảnh huấn luyện.',
   'image required': 'Vui lòng chọn ít nhất một ảnh.',
   'too many images (max 20)': 'Mỗi lần chỉ gửi được tối đa 20 ảnh.',
@@ -57,9 +57,10 @@ const KNOWN_ERRORS = {
   'multiple foods have this name': 'Có nhiều món cùng tên. Hãy đổi tên để phân biệt trong danh mục Món ăn rồi thử lại.',
   'food is not sold in this size': 'Món ăn không có kích cỡ này. Hãy chọn kích cỡ khác.',
   'image not found': 'Không tìm thấy ảnh.',
-  'label already exists': 'Label đã tồn tại, hãy chọn label khác.',
-  'label must contain latin letters or digits': 'Label phải có chữ cái hoặc chữ số không dấu (a–z, 0–9).',
+  'label already exists': 'Nhãn đã được dùng. Hãy chọn nhãn khác.',
+  'label must contain latin letters or digits': 'Nhãn phải có chữ cái hoặc chữ số không dấu (a–z, 0–9).',
   'store not found': 'Không tìm thấy quán.',
+  'device disabled': 'Thiết bị đang bị tạm khóa. Liên hệ quản trị viên để mở lại.',
   'device not found': 'Không tìm thấy thiết bị ESP.',
   'only the device owner can do this': 'Chỉ tài khoản đã đăng ký thiết bị mới làm được thao tác này.',
   'device name must contain 1 to 100 characters': 'Tên thiết bị phải có từ 1 đến 100 ký tự.',
@@ -80,6 +81,10 @@ const KNOWN_ERRORS = {
   'suggestion not found': 'Đề nghị này đã được duyệt hoặc từ chối.',
   // chủ quán nhận quán có sẵn (Server/internal/store/claim.go)
   'claim not found': 'Yêu cầu này đã được duyệt hoặc từ chối.',
+  // duyệt ảnh scan làm ảnh huấn luyện (Server/internal/training/candidates.go)
+  'scan not found': 'Ảnh scan này không còn chờ duyệt.',
+  'scan already reviewed': 'Ảnh này đã được duyệt hoặc bỏ.',
+  'cannot read scan image': 'Không đọc được ảnh scan.',
   'store already has an owner': 'Quán này đã có chủ. Từ chối yêu cầu này.',
   'you already have a store': 'Người gửi đã có quán khác. Từ chối yêu cầu này.',
   'food already exists': 'Món này đã có trong danh mục.',
@@ -223,7 +228,7 @@ export function adminClaims() {
 function endSession(reason) {
   clearSession()
   sessionStorage.setItem(END_REASON_KEY, reason)
-  location.replace(`/login.html?next=${encodeURIComponent(location.pathname + location.search)}`)
+  location.replace(`/login.html?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`)
 }
 
 const sessionExpiredError = () => new ApiError(401, 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.', 'session_expired')
@@ -240,7 +245,8 @@ function buildUrl(path, query, root) {
 
 async function send(url, method, body, token) {
   // trang quản trị luôn đọc / sửa bản tiếng Việt của món: không để trình duyệt tự gửi tiếng của máy (N2 chọn tiếng theo header)
-  const headers = { Accept: 'application/json', 'Accept-Language': 'vi' }
+  // ngrok-skip-browser-warning: backend sau ngrok gói free, thiếu header này ngrok trả trang cảnh báo HTML thay cho JSON
+  const headers = { Accept: 'application/json', 'Accept-Language': 'vi', 'ngrok-skip-browser-warning': '1' }
   // FormData: để trình duyệt tự đặt Content-Type kèm boundary
   const form = body instanceof FormData
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
@@ -364,7 +370,7 @@ export async function login(email, password) {
   if (!isAdminToken(res.access_token)) {
     // không giữ phiên của tài khoản thường: thu hồi luôn refresh token vừa cấp
     await revokeRefreshToken(res.refresh_token)
-    throw new ApiError(403, 'Tài khoản này không có quyền quản trị. Vui lòng đăng nhập bằng tài khoản admin.', 'not_admin')
+    throw new ApiError(403, 'Tài khoản này không có quyền quản trị.', 'not_admin')
   }
   writeSession({ accessToken: res.access_token, refreshToken: res.refresh_token })
 }
@@ -408,7 +414,7 @@ export async function getLiveResult() {
   try {
     res = await fetch(`${AI_ORIGIN}/api/result`, { cache: 'no-store' })
   } catch {
-    throw new ApiError(0, `Không kết nối được AI service tại ${AI_ORIGIN}. Chạy python demo_web.py (VITE_AI_URL).`, 'network_error')
+    throw new ApiError(0, `Kiểm tra dịch vụ camera tại ${AI_ORIGIN}.`, 'network_error')
   }
   if (!res.ok) throw new ApiError(res.status, `AI service trả lỗi ${res.status}`)
   return res.json()

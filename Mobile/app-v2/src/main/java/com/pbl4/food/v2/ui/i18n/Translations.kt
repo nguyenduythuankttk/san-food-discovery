@@ -6,6 +6,7 @@ import android.content.res.Resources
 import android.text.TextUtils
 import android.view.View
 import android.widget.Toast
+import androidx.annotation.PluralsRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.pbl4.food.v2.R
 import com.pbl4.food.v2.data.AppGraph
 import com.pbl4.food.v2.data.AppLanguage
 import com.pbl4.food.v2.data.LanguageState
@@ -110,13 +112,37 @@ fun stringResource(id: Int, vararg formatArgs: Any): String {
     val name = resources.getResourceEntryName(id)
     val target = currentAppLanguage()
     val prepared = rememberResources(target).getString(id)
-    val template = when {
-        isFixedLabel(name) -> source
-        !isVietnameseCopy(prepared, source, target) -> prepared
-        else -> translatedText(source)
+    val template = if (isFixedLabel(name)) source else translatedLabel(source, prepared, target)
+    return formatLabel(source, template, target, formatArgs)
+}
+
+/** /sizes trả tên tiếng Việt. Chỉ thay nhãn hiển thị, giữ mã gửi lên API và tên cỡ riêng của quán. */
+@Composable
+internal fun menuSizeNames(serverNames: Map<String, String>): Map<String, String> = serverNames + mapOf(
+    "S" to stringResource(R.string.menu_size_small),
+    "M" to stringResource(R.string.menu_size_medium),
+    "L" to stringResource(R.string.menu_size_large),
+)
+
+/** Cùng ngôn ngữ với stringResource, kể cả khi máy trước Android 13 dùng lựa chọn riêng của SAN. */
+@Composable
+fun pluralStringResource(@PluralsRes id: Int, quantity: Int, vararg formatArgs: Any): String {
+    if (!LocalTranslationEnabled.current) {
+        return androidx.compose.ui.res.pluralStringResource(id, quantity, *formatArgs)
     }
+    val target = currentAppLanguage()
+    val source = rememberResources("vi").getQuantityString(id, quantity)
+    val prepared = rememberResources(target).getQuantityString(id, quantity)
+    return formatLabel(source, translatedLabel(source, prepared, target), target, formatArgs)
+}
+
+@Composable
+private fun translatedLabel(source: String, prepared: String, target: String): String =
+    if (isVietnameseCopy(prepared, source, target)) translatedText(source) else prepared
+
+private fun formatLabel(source: String, template: String, target: String, formatArgs: Array<out Any>): String {
     return if (formatArgs.isEmpty()) template else {
-        val locale = Locale.forLanguageTag(currentAppLanguage())
+        val locale = Locale.forLanguageTag(target)
         runCatching { String.format(locale, template, *formatArgs) }
             .getOrElse { String.format(locale, source, *formatArgs) }
     }

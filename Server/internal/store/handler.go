@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"gorm.io/gorm"
 	"github.com/gin-gonic/gin"
 
@@ -34,10 +35,16 @@ func respondError(c *gin.Context, err error) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 	}
 }
+// bindCreate đọc CreateRequest (admin tạo quán, chủ quán tự tạo, đề nghị quán), bỏ khoảng trắng 2 đầu tên/địa chỉ
+// trước khi kiểm luật để "   " bị required chặn như chuỗi rỗng (SV-STORE-052). Lỗi thì đã ghi 400.
+func bindCreate(c *gin.Context, req *CreateRequest) bool {
+	return httpx.BindJSONAfter(c, req, func() {
+		req.Name, req.Address = strings.TrimSpace(req.Name), strings.TrimSpace(req.Address)
+	})
+}
 func(h *Handler) CreateStore(c *gin.Context) {
 	var req CreateRequest
-	if err:= c.ShouldBindJSON(&req); err!=nil {
-		httpx.BindError(c, err)
+	if !bindCreate(c, &req) {
 		return
 	}
 	res, err := h.svc.CreateStore(&req)
@@ -77,12 +84,17 @@ func (h *Handler) Nearby(c *gin.Context) {
 	c.JSON(http.StatusOK, items)
 }
 
+// GetStore: GET /stores/:id (công khai) và GET /admin/stores/:id. Quán bị ẩn vì điểm thấp công khai coi như
+// không có (QR pbl4://stores/<id> cũ, link cũ); admin xem ở route admin, chủ quán xem quán mình ở GET /users/me/store.
 func (h *Handler) GetStore(c *gin.Context) {
 	id, ok := httpx.ParseID(c, "id")
 	if !ok {
 		return
 	}
 	res, err := h.svc.GetStore(id)
+	if err == nil && res.Hidden && !middleware.IsAdminRole(c.GetString(middleware.ContextRole)) {
+		err = ErrStoreNotFound
+	}
 	if err != nil {
 		respondError(c, err)
 		return
@@ -99,6 +111,9 @@ func (h *Handler) UpdateStore(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpx.BindError(c, err)
 		return
+	}
+	if !middleware.IsAdminRole(c.GetString(middleware.ContextRole)) {
+		req.PlaceID = nil // chủ quán (PATCH /users/me/store): place_id là mã quán bên ngoài do admin nhập (SV-STORE-064)
 	}
 	res, err := h.svc.UpdateStore(id, &req)
 	if err != nil {

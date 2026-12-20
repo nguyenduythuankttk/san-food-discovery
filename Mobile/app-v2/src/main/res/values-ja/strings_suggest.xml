@@ -1,23 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
 <resources>
-    <string name="menu_suggest">Gợi ý món</string>
-    <string name="suggest_title">Gợi ý món</string>
-    <string name="suggest_intro">Chưa có món bạn muốn? Gợi ý để SAN thêm vào.</string>
-    <string name="suggest_name">Tên món</string>
-    <string name="suggest_description">Mô tả (không bắt buộc)</string>
-    <string name="suggest_send">Gửi</string>
-    <string name="suggest_sent">Đã gửi gợi ý “%1$s”.</string>
-    <string name="suggest_already">Bạn đã gợi ý “%1$s” rồi.</string>
-    <string name="suggest_name_required">Nhập tên món.</string>
-    <string name="suggest_list_title">Mọi người đang gợi ý</string>
-    <string name="suggest_count">%1$d người gợi ý</string>
-    <string name="suggest_col_food">Món</string>
-    <string name="suggest_col_people">Số người</string>
-    <string name="suggest_me_too">Cũng muốn</string>
-    <string name="suggest_mine">Đã gợi ý</string>
-    <string name="suggest_empty">Chưa có gợi ý nào. Bạn gợi ý món đầu tiên nhé!</string>
-    <string name="search_suggest">Gợi ý thêm món này</string>
-    <string name="error_food_exists">Món này đã có trong SAN, thử tìm lại nhé.</string>
-    <string name="error_suggest_name">Tên món phải có chữ hoặc số.</string>
+    <string name="menu_suggest">料理を提案</string>
+    <string name="suggest_title">料理を提案</string>
+    <string name="suggest_intro">お探しの料理がありませんか？SANへの追加を提案してください。</string>
+    <string name="suggest_name">料理名</string>
+    <string name="suggest_description">説明（任意）</string>
+    <string name="suggest_send">送信</string>
+    <string name="suggest_sent">「%1$s」を提案しました。</string>
+    <string name="suggest_already">「%1$s」はすでに提案済みです。</string>
+    <string name="suggest_name_required">料理名を入力してください。</string>
+    <string name="suggest_list_title">みんなの提案</string>
+    <plurals name="suggest_count">
+        <item quantity="other">%1$d人が提案</item>
+    </plurals>
+    <string name="suggest_col_food">料理</string>
+    <string name="suggest_col_people">人数</string>
+    <string name="suggest_me_too">私も希望</string>
+    <string name="suggest_mine">提案済み</string>
+    <string name="suggest_empty">まだ提案がありません。最初の料理を提案しましょう！</string>
+    <string name="search_suggest">この料理の追加を提案</string>
+    <string name="error_food_exists">この料理はすでにSANにあります。もう一度検索してください。</string>
+    <string name="error_suggest_name">料理名には文字または数字が必要です。</string>
 </resources>

@@ -6,7 +6,6 @@
     <string name="community_caption">ひとこと書く</string>
     <string name="community_post">投稿</string>
     <string name="community_comment_hint">コメントを入力</string>
-    <string name="community_posting">投稿中…</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="reaction_love">大好き</string>
     <string name="reaction_chili">最高</string>

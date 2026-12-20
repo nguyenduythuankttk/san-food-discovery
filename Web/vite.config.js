@@ -9,6 +9,19 @@ import { defineConfig } from 'vite'
  * CSS và JS của trang nằm cùng đường dẫn trong css/, js/: html/foods/detail.html dùng /css/foods/detail.css và /js/foods/detail.js.
  */
 const web = import.meta.dirname
+// The public image must never silently use the local demo API.
+if (process.env.PBL4_ENV === 'production') {
+  for (const key of ['VITE_API_URL', 'VITE_APP_DOWNLOAD_URL', 'VITE_AI_URL']) {
+    const raw = process.env[key]
+    if (!raw && key !== 'VITE_API_URL') continue
+    const url = URL.canParse(raw) && new URL(raw)
+    if (!url || url.protocol !== 'https:' || url.username || url.password ||
+        ['localhost', '127.0.0.1', '[::1]', '0.0.0.0'].includes(url.hostname) ||
+        (key === 'VITE_API_URL' && (url.pathname !== '/' || url.search || url.hash))) {
+      throw new Error(`Invalid HTTPS address for ${key}`)
+    }
+  }
+}
 const root = resolve(web, 'html')
 const pages = Object.fromEntries(
   readdirSync(root, { recursive: true })

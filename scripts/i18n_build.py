@@ -41,6 +41,10 @@ KIOSK_IDS = (
     ("S_THU_LAI", "kiosk_rescan", "nut man Chua ro"),
     ("S_MAT_KET_NOI", "kiosk_offline", "tieu de man Mat ket noi"),
     ("S_DANG_THU_LAI", "kiosk_retrying", "dong phu man Mat ket noi"),
+    ("S_MA_QR", "kiosk_qr_button", "nut Ma QR man Ket qua"),
+    ("S_LUU_DIEN_THOAI", "kiosk_qr_title", "tieu de man Ma QR"),
+    ("S_HUONG_DAN_QR", "kiosk_qr_body", "dong phu man Ma QR"),
+    ("S_XONG", "kiosk_qr_done", "nut Xong man Ma QR"),
 )
 FOODS_JSON = "i18n/build/foods_import.json"
 PLACEHOLDER = re.compile(r"%(?:\d+\$)?[sd]|%%|\{[a-z_]+\}")

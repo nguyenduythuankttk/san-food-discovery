@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,8 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.pbl4.food.v2.ui.components.BumpIconButton
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -96,7 +99,11 @@ data class SearchUiState(
     val searched: Boolean = false,
     /** Chip "Gần đây" khi ô tìm trống (≤ 5, mới nhất trước; khách = rỗng) */
     val recent: List<String> = emptyList(),
-)
+) {
+    /** Đã tìm nhưng nhóm đang hiện không có gì (kể cả lọc "quán" khi chỉ khớp món) -> màn Không tìm thấy, không để trắng. */
+    val nothingShown: Boolean
+        get() = searched && (!showFoods || foods.isEmpty()) && (!showStores || stores.isEmpty())
+}
 
 /**
  * Trang 16 — Tìm kiếm (mockup bump-dot-E.png, khung trái): header ← "Tìm kiếm" + nút QR (tự suy: lối vào Trang 17);
@@ -120,61 +127,84 @@ fun SearchScreen(
     onSuggest: (String) -> Unit = {},
 ) {
     val c = BumpTheme.colors
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
         val w = maxWidth
         val side = max(w * 0.05f, 16.dp)
         val sticker = w * 0.20f // cỡ M (SUA-LAN-2 mục 4)
         val stamp = w * 0.28f // tem ngang 0,28W × ~0,21W
+        val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val compactIme = keyboardOpen && maxHeight < 380.dp
         Scaffold(
             containerColor = c.paper,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                BumpHeader(
+                if (compactIme) {
+                    Box(Modifier.fillMaxWidth().background(c.indigo).statusBarsPadding())
+                } else BumpHeader(
                     title = stringResource(R.string.search_title),
                     start = HeaderAction(BumpIcons.Back, stringResource(R.string.cd_back), onBack),
                 )
             },
-            bottomBar = { BumpBottomNav(selected = BumpTab.Explore, onSelect = onSelectTab) },
+            bottomBar = { if (!keyboardOpen) BumpBottomNav(selected = BumpTab.Explore, onSelect = onSelectTab) },
         ) { inner ->
             Column(Modifier.padding(inner).fillMaxSize().paperGrain(c.ink, seed = 161)) {
-                BumpTextField(
-                    state.query, onQuery,
-                    Modifier.fillMaxWidth().padding(start = side, end = side, top = w * 0.04f),
-                    icon = BumpIcons.Search,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    seed = 162,
-                    height = w * 0.14f,
-                    textStyle = scaled(BumpScale.row(), FontWeight.Bold),
-                    iconSize = w * 0.08f,
-                    trailingIcon = BumpIcons.Viewfinder,
-                    trailingDescription = stringResource(R.string.cd_scan_qr),
-                    onTrailing = onScanQr,
-                )
-                // lọc loại trừ: chỉ nút đang lọc mới vàng; mặc định không nút nào sáng = hiện cả hai nhóm
-                Row(Modifier.fillMaxWidth().padding(vertical = w * 0.035f), horizontalArrangement = Arrangement.spacedBy(w * 0.04f, Alignment.CenterHorizontally)) {
-                    ToggleChip(BumpIcons.Bowl, c.ink, R.string.search_filter_foods, state.showFoods && !state.showStores, onToggleFoods, 163, w)
-                    ToggleChip(BumpIcons.Storefront, c.brick, R.string.search_filter_stores, state.showStores && !state.showFoods, onToggleStores, 164, w)
-                }
-                when {
-                    state.loading -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = c.turmeric)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = side).padding(top = if (compactIme) 6.dp else w * 0.04f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (compactIme) {
+                        BumpIconButton(BumpIcons.Back, stringResource(R.string.cd_back), onBack, Modifier.size(48.dp))
                     }
-                    state.errorRes != null -> Message(stringResource(state.errorRes))
-                    state.searched && state.foods.isEmpty() && state.stores.isEmpty() -> NotFound(
-                        w, onQuery, { onSuggest(state.query.trim()) },
-                        // máy thấp (360x640dp) khối này cao hơn phần còn lại của màn -> cho cuộn
-                        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                    BumpTextField(
+                        state.query, onQuery,
+                        Modifier.weight(1f),
+                        icon = BumpIcons.Search,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        seed = 162,
+                        height = w * 0.14f,
+                        textStyle = scaled(BumpScale.row(), FontWeight.Bold),
+                        iconSize = w * 0.08f,
+                        trailingIcon = BumpIcons.Viewfinder,
+                        trailingDescription = stringResource(R.string.cd_scan_qr),
+                        onTrailing = onScanQr,
                     )
-                    state.query.isBlank() && state.recent.isNotEmpty() -> Recent(state.recent, w, onQuery, onClearRecent)
-                    else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = side, vertical = 4.dp)) {
-                        // tiêu đề nhóm "MÓN", "QUÁN" như mockup (SUA-TRANG-10-17 bỏ quy tắc cũ cho màn này)
-                        if (state.showFoods && state.foods.isNotEmpty()) item { GroupTitle(R.string.search_group_foods) }
-                        if (state.showFoods) items(state.foods, key = { "f${it.id}" }) { food -> FoodRow(food, sticker, w) { onFood(food) } }
-                        if (state.showFoods && state.showStores && state.foods.isNotEmpty() && state.stores.isNotEmpty()) {
-                            item { Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(2.dp).background(c.ink)) }
+                }
+                val filters: @Composable () -> Unit = {
+                    // lọc loại trừ: chỉ nút đang lọc mới vàng; mặc định không nút nào sáng = hiện cả hai nhóm
+                    Row(Modifier.fillMaxWidth().padding(vertical = if (compactIme) 6.dp else w * 0.035f), horizontalArrangement = Arrangement.spacedBy(w * 0.04f, Alignment.CenterHorizontally)) {
+                        ToggleChip(BumpIcons.Bowl, c.ink, R.string.search_filter_foods, state.showFoods && !state.showStores, onToggleFoods, 163, w)
+                        ToggleChip(BumpIcons.Storefront, c.brick, R.string.search_filter_stores, state.showStores && !state.showFoods, onToggleStores, 164, w)
+                    }
+                }
+                // Khi bàn phím chiếm gần hết màn hình, cuộn bộ lọc cùng danh sách.
+                if (!compactIme) filters()
+                val recent = state.query.isBlank() && state.recent.isNotEmpty()
+                val showResults = !state.loading && state.errorRes == null && !state.nothingShown && !recent
+                LazyColumn(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = if (showResults) PaddingValues(horizontal = side, vertical = 4.dp) else PaddingValues(0.dp),
+                ) {
+                    if (compactIme) item(key = "filters") { filters() }
+                    when {
+                        state.loading -> item {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = c.turmeric)
+                            }
                         }
-                        if (state.showStores && state.stores.isNotEmpty()) item { GroupTitle(R.string.search_group_stores) }
-                        if (state.showStores) itemsIndexed(state.stores, key = { _, st -> "s${st.id}" }) { i, store -> StoreRow(store, stamp, i, w) { onStore(store) } }
+                        state.errorRes != null -> item { Message(stringResource(state.errorRes)) }
+                        state.nothingShown -> item { NotFound(w, onQuery, { onSuggest(state.query.trim()) }, Modifier.fillMaxWidth()) }
+                        recent -> item { Recent(state.recent, w, onQuery, onClearRecent) }
+                        else -> {
+                            // tiêu đề nhóm "MÓN", "QUÁN" như mockup (SUA-TRANG-10-17 bỏ quy tắc cũ cho màn này)
+                            if (state.showFoods && state.foods.isNotEmpty()) item { GroupTitle(R.string.search_group_foods) }
+                            if (state.showFoods) items(state.foods, key = { "f${it.id}" }) { food -> FoodRow(food, sticker, w) { onFood(food) } }
+                            if (state.showFoods && state.showStores && state.foods.isNotEmpty() && state.stores.isNotEmpty()) {
+                                item { Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(2.dp).background(c.ink)) }
+                            }
+                            if (state.showStores && state.stores.isNotEmpty()) item { GroupTitle(R.string.search_group_stores) }
+                            if (state.showStores) itemsIndexed(state.stores, key = { _, st -> "s${st.id}" }) { i, store -> StoreRow(store, stamp, i, w) { onStore(store) } }
+                        }
                     }
                 }
             }
@@ -200,6 +230,7 @@ private fun Message(text: String) {
  * "Không tìm thấy món hay quán", dòng "Thử:" + 3 thẻ gợi ý viền mực (bấm = tìm từ đó).
  * Kính lúp = `illus_search_none` (lượt E, đã cắt phần phích dính + xóa ✦).
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun NotFound(w: androidx.compose.ui.unit.Dp, onQuery: (String) -> Unit, onSuggest: () -> Unit, modifier: Modifier = Modifier) {
     val c = BumpTheme.colors
@@ -216,7 +247,11 @@ private fun NotFound(w: androidx.compose.ui.unit.Dp, onQuery: (String) -> Unit, 
         )
         Column(Modifier.fillMaxWidth().padding(start = w * 0.06f, end = w * 0.06f, top = w * 0.1f)) {
             Text(stringResource(R.string.search_try), style = scaled(BumpScale.field(), FontWeight.SemiBold), color = c.ink)
-            Row(Modifier.fillMaxWidth().padding(top = w * 0.02f), horizontalArrangement = Arrangement.spacedBy(w * 0.025f)) {
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth().padding(top = w * 0.02f),
+                horizontalArrangement = Arrangement.spacedBy(w * 0.025f),
+                verticalArrangement = Arrangement.spacedBy(w * 0.025f),
+            ) {
                 listOf(R.string.search_try_1, R.string.search_try_2, R.string.search_try_3).forEachIndexed { i, res ->
                     val q = stringResource(res)
                     // The catalog searches Vietnamese names; the translated label must not change its query.

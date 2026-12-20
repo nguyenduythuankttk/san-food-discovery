@@ -115,8 +115,7 @@ func (h *Handler) SuggestStore(c *gin.Context) {
 		return
 	}
 	var req CreateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
+	if !bindCreate(c, &req) {
 		return
 	}
 	if !h.images.RequireOwned(c, req.ImageURLs) {

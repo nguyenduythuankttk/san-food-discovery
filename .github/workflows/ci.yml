@@ -1,10 +1,13 @@
 # Chạy test tự động mỗi khi push lên main hoặc mở/cập nhật Pull Request.
 # PR có dấu X đỏ = có test hỏng: bấm "Details" để xem lỗi, sửa trước khi merge.
 #
-# Job Android chỉ chạy unit test của app-v2 (JVM, không cần emulator); runner Ubuntu có sẵn Android SDK,
+# Job Android kiểm thử JVM và dựng bản release bằng URL giả. Runner Ubuntu có Android SDK,
 # AGP tự tải platform 37 nếu thiếu.
 # Job server bỏ qua test MongoDB (TestMongo*, cần PBL4_TEST_MONGO_URI); job server-integration có MySQL + MongoDB thật và chạy chúng.
 name: CI
+
+permissions:
+  contents: read
 
 on:
   push:
@@ -19,8 +22,10 @@ jobs:
       run:
         working-directory: Server
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: Server/go.mod
           cache-dependency-path: Server/go.sum
@@ -36,14 +41,14 @@ jobs:
     # xoá tài khoản (Mongo), giới hạn đăng nhập, máy quét mức 2, gợi ý quán (luồng ngôn ngữ thêm khi N2 vào). AI giả, SMTP tắt.
     services:
       mysql:
-        image: mysql:8.0
+        image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
         env:
           MYSQL_ROOT_PASSWORD: test
           MYSQL_DATABASE: pbl4_it
         ports: ["3306:3306"]
         options: --health-cmd="mysqladmin ping -ptest" --health-interval=5s --health-timeout=5s --health-retries=20
       mongo:
-        image: mongo:7
+        image: mongo:7@sha256:32979a1189dfdc44da3f5ed40d910495f5ad8f6f7f77556646f890a30b2d3f56
         ports: ["27017:27017"]
         options: --health-cmd="mongosh --quiet --eval 'db.runCommand({ping:1})'" --health-interval=5s --health-timeout=5s --health-retries=20
     defaults:
@@ -54,8 +59,10 @@ jobs:
       PBL4_IT_MONGO_URI: mongodb://127.0.0.1:27017
       PBL4_TEST_MONGO_URI: mongodb://127.0.0.1:27017 # job server bỏ qua test MongoDB (không có Mongo), job này chạy
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: Server/go.mod
           cache-dependency-path: Server/go.sum
@@ -65,12 +72,34 @@ jobs:
       # /health đủ MySQL + MongoDB), test mới cần MongoDB cũng tự chạy, không phải sửa danh sách
       - run: go test -count=1 ./...
 
+  release-checks:
+    name: Cấu hình phát hành và diễn tập khôi phục bằng dữ liệu giả
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python scripts/test_backup_restore.py
+      - run: python scripts/test_release.py
+      - name: Diễn tập với container không có mạng
+        run: |
+          docker pull mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+          docker pull mongo:7@sha256:32979a1189dfdc44da3f5ed40d910495f5ad8f6f7f77556646f890a30b2d3f56
+          docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+          python scripts/recovery_drill.py
+
   i18n:
     name: Bản dịch i18n (kiểm TSV + file sinh)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       # đỏ khi: thiếu vi, vượt max_len, ký hiệu giữ chỗ (%1$s, %d…) khác nhau giữa các tiếng, file sinh ra cũ hơn i18n/*.tsv,
@@ -84,13 +113,15 @@ jobs:
     name: Tài liệu API (openapi.yaml khớp route server)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       # đỏ khi: route trong Server/routes/ chưa có trong docs/openapi.yaml (hoặc ngược lại), YAML hỏng, $ref sai.
       # Thêm route thì thêm vào docs/openapi.yaml; xem danh sách route code đọc được: python scripts/kiem_openapi.py --list
-      - run: pip install pyyaml
+      - run: python -m pip install --require-hashes -r scripts/requirements-ci.txt
       - run: python scripts/kiem_openapi.py
 
   ai:
@@ -100,19 +131,24 @@ jobs:
       run:
         working-directory: AI/ai-service
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       # bản headless: không cần thư viện đồ hoạ trên máy chủ CI; model food30.onnx không có trên GitHub
       # nên chỉ chạy các test dùng classifier giả
-      - run: pip install numpy opencv-python-headless pillow requests
+      - run: python -m pip install --require-hashes -r requirements-headless.txt
       - run: python test_server.py
       - run: python test_reporter.py
       - run: python test_model_store.py
       - run: python test_sample_store.py
       - run: python test_danh_gia.py
       - run: python test_jobs.py
+      - run: python test_decision.py
+      - run: python test_train_flow.py
+      - run: python test_train_head.py
 
   web:
     name: Web admin (lint + build)
@@ -121,15 +157,37 @@ jobs:
       run:
         working-directory: Web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: Web/package-lock.json
       - run: npm ci
+      - run: npm test
       - run: npm run lint
       - run: npm run build
+        env:
+          PBL4_ENV: production
+          VITE_API_URL: https://api.example.org
+      - run: npx playwright install --with-deps chromium
+      - name: Browser smoke (HTTP fixtures)
+        run: |
+          npm run dev -- --host 127.0.0.1 > /tmp/pbl4-vite.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/login.html > /dev/null; then break; fi
+            sleep 1
+          done
+          npm run test:browser
+      - name: Browser smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-smoke
+          path: Web/outputs/browser-smoke/
+          if-no-files-found: ignore
 
   android:
     name: App Android (unit test app-v2)
@@ -138,19 +196,22 @@ jobs:
       run:
         working-directory: Mobile
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Gradle 9 + AGP 9 cần JDK 17 trở lên (app biên dịch ra bytecode Java 11)
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "17"
       # cache thư viện + bản Gradle tải về, lần chạy sau nhanh hơn
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       # không có local.properties trên CI: API_URL lấy mặc định http://10.0.2.2:8080, không cần key nào
-      - run: ./gradlew :app-v2:testDebugUnitTest --no-daemon
+      - run: ./gradlew :app-v2:testDebugUnitTest :app-v2:assembleRelease -PapiUrl=https://api.example.org --no-daemon
+      - run: python3 ../scripts/test_release.py --android
       - name: Lưu báo cáo test khi hỏng
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-test-report
           path: Mobile/app-v2/build/reports/tests/

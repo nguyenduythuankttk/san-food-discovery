@@ -36,7 +36,7 @@ func TestSuperadminAddsAdmins(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	api := r.Group("/api/v1")
-	admin := api.Group("/admin", middleware.RequireAuth(cfg), middleware.RequireAdmin(), requireActiveUser(db)) // như routes.go
+	admin := api.Group("/admin", middleware.RequireAuth(cfg), requireActiveUser(db), middleware.RequireAdmin()) // như routes.go
 	admin.GET("/ping", func(c *gin.Context) { c.Status(204) })                                                  // thay cho mọi API admin có sẵn
 	registerAuth(api, admin, db, cfg)
 

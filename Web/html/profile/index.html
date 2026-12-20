@@ -14,10 +14,9 @@
       <main id="main" class="mx-auto w-full max-w-6xl px-4 pt-6 pb-16 sm:px-6 sm:pt-8 lg:px-10 lg:pt-12">
         <header class="mb-7 sm:mb-9">
           <h1 class="text-[1.75rem] leading-tight font-extrabold tracking-[-0.01em] text-balance text-fg sm:text-[2rem]">Hồ sơ của tôi</h1>
-          <p class="mt-2 max-w-2xl text-[15px] leading-relaxed text-pretty text-muted">Thông tin tài khoản quản trị đang đăng nhập.</p>
         </header>
 
-        <div id="content" class="grid gap-6 lg:grid-cols-[20rem_minmax(0,1fr)] lg:items-start">
+        <div id="content" class="grid gap-6 xl:grid-cols-[20rem_minmax(0,1fr)] xl:items-start">
           <div class="skeleton h-64 rounded-card"></div>
           <div class="skeleton h-96 rounded-card"></div>
         </div>
@@ -39,7 +38,6 @@
           <section class="card">
             <div class="px-5 pt-5 sm:px-6 sm:pt-6">
               <h2 class="text-[1.375rem] leading-tight text-fg">Chỉnh sửa thông tin</h2>
-              <p class="mt-1 text-sm leading-relaxed text-muted">Email dùng để đăng nhập trang quản trị.</p>
             </div>
             <form id="profile-form" novalidate class="space-y-5 p-5 sm:p-6">
               <div id="form-error" class="empty:hidden"></div>
@@ -56,7 +54,7 @@
                     <button type="button" id="email-unlock" class="btn btn-secondary shrink-0">Đổi email</button>
                   </div>
                   <p class="field-error" data-error="email" role="alert"></p>
-                  <p id="email-hint" class="hint">Bấm "Đổi email" và nhập mã gửi tới email hiện tại thì mới sửa được (SĐT cũng vậy).</p>
+                  <p id="email-hint" class="hint">Đổi email hoặc số điện thoại cần mã gửi đến email hiện tại.</p>
                 </div>
                 <div class="flex min-w-0 flex-col gap-1.5">
                   <label for="profile-phone" class="label">Số điện thoại</label>
@@ -65,10 +63,10 @@
                     <button type="button" id="phone-unlock" class="btn btn-secondary shrink-0">Đổi SĐT</button>
                   </div>
                   <p class="field-error" data-error="phone" role="alert"></p>
-                  <p class="hint">Định dạng quốc tế E.164, ví dụ +84901234567.</p>
+                  <p class="hint">Dùng mã quốc gia, ví dụ +84901234567.</p>
                 </div>
               </div>
-              <p class="text-xs text-muted">Backend hiện không hỗ trợ xoá số điện thoại đã lưu: để trống ô sẽ giữ nguyên giá trị cũ.</p>
+              <p class="text-xs text-muted">Để trống để giữ số điện thoại đã lưu.</p>
               <div class="flex flex-col-reverse gap-2 border-t border-line pt-5 sm:flex-row sm:justify-end">
                 <button type="button" id="reset" class="btn btn-secondary">Hoàn tác</button>
                 <button type="submit" id="save" class="btn btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></svg>Lưu thay đổi</button>
@@ -79,9 +77,10 @@
           <section class="card">
             <div class="px-5 pt-5 sm:px-6 sm:pt-6">
               <h2 class="text-[1.375rem] leading-tight text-fg">Đổi mật khẩu</h2>
-              <p class="mt-1 text-sm leading-relaxed text-muted">Cần nhập mã 6 số gửi tới email đang dùng. Phiên đăng nhập hiện tại vẫn giữ nguyên.</p>
+              <p class="mt-1 text-sm leading-relaxed text-muted">Xác nhận bằng mã 6 số qua email. Sau khi đổi, bạn cần đăng nhập lại.</p>
             </div>
             <form id="password-form" novalidate class="space-y-5 p-5 sm:p-6">
+              <input type="text" name="username" autocomplete="username" hidden />
               <div id="password-error" class="empty:hidden"></div>
               <div class="grid gap-5 md:grid-cols-2">
                 <div class="flex min-w-0 flex-col gap-1.5">

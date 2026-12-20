@@ -7,7 +7,6 @@
     <string name="unknown_tip_whole_plate">Whole plate</string>
     <string name="unknown_rescan">Scan again</string>
     <!-- Mô tả cho trình đọc màn hình -->
-    <string name="cd_fix_dish">Pick the right dish</string>
     <string name="cd_unknown_illustration">Dish not recognized</string>
     <string name="cd_confidence_bar">Confidence %1$d%%, needs at least %2$d%%</string>
 </resources>

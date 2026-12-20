@@ -7,7 +7,7 @@ name: pbl4
 
 services:
   mysql:
-    image: mysql:8.4
+    image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
     restart: unless-stopped
     command: --default-time-zone=+07:00
     environment:
@@ -27,7 +27,7 @@ services:
       retries: 60
 
   mongo:
-    image: mongo:7
+    image: mongo:7@sha256:32979a1189dfdc44da3f5ed40d910495f5ad8f6f7f77556646f890a30b2d3f56
     restart: unless-stopped
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?}
@@ -64,11 +64,14 @@ services:
       DB_HOST: mysql
       DB_PORT: "3306"
       MONGO_URI: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+      UPLOAD_DIR: /data/uploads
       AI_URL: http://ai:8001
       TZ: Asia/Ho_Chi_Minh
       GIN_MODE: release
     ports:
       - "${API_PORT:-8080}:8080"
+    volumes:
+      - uploads:/data/uploads
     depends_on:
       mysql:
         condition: service_healthy
@@ -86,7 +89,22 @@ services:
     ports:
       - "${WEB_PORT:-8000}:80"
 
+  # Đường hầm ngrok cho app ngoài LAN (4G...): https://${NGROK_DOMAIN} → api. Chỉ chạy khi bật profile ngrok
+  # (COMPOSE_PROFILES=ngrok trong .env, hoặc docker compose --profile ngrok up -d). Xem request: http://localhost:4040
+  ngrok:
+    image: ngrok/ngrok:3@sha256:12a5c331cf3698cafcabe7ea799ddf12b03bbaca167799f69f4c3ad5d3b600d3
+    profiles: [ngrok]
+    restart: unless-stopped
+    command: http api:8080 --url=${NGROK_DOMAIN:-}
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    ports:
+      - "127.0.0.1:4040:4040"
+    depends_on:
+      - api
+
 volumes:
   mysql:
   mongo:
   ai_data:
+  uploads:

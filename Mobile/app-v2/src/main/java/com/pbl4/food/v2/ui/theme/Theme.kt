@@ -10,11 +10,18 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.Density
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlin.math.min
 
 private val LocalBumpColors = staticCompositionLocalOf { DefaultBumpColors }
 private val LocalBumpTypography = staticCompositionLocalOf { DefaultBumpTypography }
@@ -32,7 +39,6 @@ fun BumpTheme(content: @Composable () -> Unit) {
     val typography = DefaultBumpTypography
     val shapes = BumpShapes()
     CompositionLocalProvider(
-        LocalDensity provides designDensity(),
         LocalBumpColors provides colors,
         LocalBumpTypography provides typography,
         LocalBumpDimens provides BumpDimens(),
@@ -47,23 +53,20 @@ fun BumpTheme(content: @Composable () -> Unit) {
     }
 }
 
-/**
- * Mockup đo trên realme rộng 360dp: đổi mật độ cho 1dp = bề ngang cửa sổ / 360, nên mọi số dp/sp co giãn theo bề ngang,
- * điện thoại nào cũng giống realme, chỉ to/nhỏ hơn (màn thấp hơn thì cuộn như spec). Màn rộng mà thấp (máy tính bảng,
- * chia đôi màn) thì giới hạn để khung 360×640 (màn nhỏ nhất spec hỗ trợ) vẫn vừa chiều cao. Giữ cỡ chữ người dùng chọn.
- */
-@Composable
-private fun designDensity(): Density {
-    val window = LocalWindowInfo.current.containerSize
-    return Density(min(window.width / 360f, window.height / 640f), LocalDensity.current.fontScale)
-}
-
 /** Dialog là cửa sổ riêng nên Compose trả lại mật độ thật của máy: giữ mật độ của màn cha để hộp thoại co giãn như màn. */
 @Composable
-fun ScaledDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+fun ScaledDialog(onDismissRequest: () -> Unit, scrollInsideCard: Boolean = false, content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false)) {
-        CompositionLocalProvider(LocalDensity provides density, content = content)
+    Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        CompositionLocalProvider(LocalDensity provides density) {
+            // Cửa sổ riêng nên phải đo lại vùng an toàn, kể cả bàn phím. Nếu thẻ có viền,
+            // cuộn bên trong viền. Hộp có sticker nhô lên trên cuộn cả khối.
+            Box(
+                Modifier.windowInsetsPadding(WindowInsets.safeDrawing)
+                    .widthIn(max = DesignWidth.dp).padding(vertical = 8.dp)
+                    .then(if (scrollInsideCard) Modifier else Modifier.verticalScroll(rememberScrollState())),
+            ) { content() }
+        }
     }
 }
 

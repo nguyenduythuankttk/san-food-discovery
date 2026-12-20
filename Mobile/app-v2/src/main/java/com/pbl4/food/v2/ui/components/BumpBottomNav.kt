@@ -25,6 +25,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.theme.isCompactHeight
 
 /** 5 tab chính, đúng thứ tự spec 1.5: nhà, la bàn, chat, chuông, người. */
 enum class BumpTab(val icon: Int, val label: Int) {
@@ -52,7 +53,7 @@ fun BumpBottomNav(selected: BumpTab, onSelect: (BumpTab) -> Unit, modifier: Modi
             Modifier
                 .navigationBarsPadding()
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(if (isCompactHeight) 56.dp else 64.dp)
                 .selectableGroup(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,

@@ -75,17 +75,22 @@ func (s *Service) StartJob(ctx context.Context, startedBy uuid.UUID) (*TrainingJ
 		err = applyStatus(job, state)
 	}
 	if err != nil {
-		// AI không nhận lượt (tắt, quá giờ, đang bận, lỗi): xoá dòng vừa tạo, lịch sử không thêm lượt "Không đạt" nào.
-		// Xoá lỗi thì dòng còn Pending: GET /training-jobs hỏi AI, AI không có lượt đó -> Failed với restartError.
-		if delErr := s.repo.deleteJob(ctx, job.JobID); delErr != nil {
-			log.Printf("training: xoa luot %d AI khong nhan loi: %v", job.JobID, delErr)
-		}
 		var upstream *aiclient.TrainingHTTPError
-		if errors.As(err, &upstream) && upstream.Status == http.StatusConflict {
-			return nil, errBusy
+		if errors.As(err, &upstream) && upstream.Status >= 400 && upstream.Status < 500 {
+			// AI từ chối rõ ràng: vẫn giữ lịch sử với trạng thái kết thúc.
+			markFailed(job, upstream.Error())
+			if saveErr := s.repo.updateJob(ctx, job); saveErr != nil {
+				return nil, saveErr
+			}
+			if upstream.Status == http.StatusConflict {
+				return nil, errBusy
+			}
+			return nil, aiclient.ErrTrainingUnavailable
 		}
-		log.Printf("training: AI khong nhan luot %d: %v", job.JobID, err)
-		return nil, aiclient.ErrTrainingUnavailable
+		// Timeout/5xx không chứng minh AI chưa nhận. Giữ job_id để GET đối soát.
+		message := "Chưa xác định AI đã nhận lượt; đang đối soát trạng thái"
+		job.Status, job.Error = Pending, &message
+		log.Printf("training: cho doi soat job %d: %v", job.JobID, err)
 	}
 	if err := s.repo.updateJob(ctx, job); err != nil {
 		return nil, err
@@ -114,9 +119,13 @@ func (s *Service) Jobs(ctx context.Context) ([]TrainingJob, error) {
 				return nil, err
 			}
 		case errors.As(err, &upstream) && upstream.Status == http.StatusNotFound:
+			if job.Status == Pending && job.Error != nil && time.Since(job.CreatedAt) < time.Minute {
+				continue
+			}
 			markFailed(job, restartError)
 		default:
-			return nil, err
+			// Mất kết nối tạm thời không làm mất lịch sử hoặc chấm dứt job.
+			continue
 		}
 		if err := s.repo.updateJob(ctx, job); err != nil {
 			return nil, err

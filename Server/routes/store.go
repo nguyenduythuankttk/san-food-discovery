@@ -30,6 +30,7 @@ func registerStore(api, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config,
 	stores := admin.Group("/stores")
 	{
 		stores.GET("", h.AdminListStores) // có cả quán bị ẩn và người chủ
+		stores.GET("/:id", h.GetStore)    // cả quán bị ẩn (GET /stores/:id công khai trả 404)
 		stores.POST("", h.CreateStore)
 		stores.POST("/hide-low-rated", h.HideLowRatedNow)
 		stores.POST("/:id/unhide", h.Unhide)
@@ -47,6 +48,7 @@ func registerStore(api, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config,
 	{
 		me.GET("", h.MyStore)
 		me.POST("", h.CreateMyStore)
+		me.DELETE("/claim", h.DeleteMyClaim) // huỷ yêu cầu nhận quán đang chờ / bỏ thông báo bị từ chối
 		own := me.Group("", ownStore(db))
 		own.PATCH("", h.UpdateStore)
 		own.DELETE("", deleteReviews(reviews), h.LeaveStore) // 204 = xoá quán thì xoá cả đánh giá
@@ -60,7 +62,7 @@ func registerStore(api, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config,
 	{
 		claims.GET("", h.ListClaims)
 		claims.POST("/:id/approve", h.ApproveClaim)
-		claims.DELETE("/:id", h.RejectClaim)
+		claims.POST("/:id/reject", h.RejectClaim) // giữ yêu cầu (rejected_at, reject_reason) cho chủ quán đọc
 	}
 
 	// đề nghị quán: user gửi, admin duyệt thành quán thật hoặc từ chối

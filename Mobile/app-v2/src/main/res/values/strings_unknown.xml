@@ -8,7 +8,6 @@
     <string name="unknown_tip_whole_plate">Cả đĩa</string>
     <string name="unknown_rescan">Quét lại</string>
     <!-- Mô tả cho trình đọc màn hình -->
-    <string name="cd_fix_dish">Chọn đúng món</string>
     <string name="cd_unknown_illustration">Chưa nhận ra món</string>
     <string name="cd_confidence_bar">Độ tin cậy %1$d%%, cần ít nhất %2$d%%</string>
 </resources>

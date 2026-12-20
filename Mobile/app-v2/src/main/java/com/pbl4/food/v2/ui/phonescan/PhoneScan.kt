@@ -6,8 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import android.graphics.Matrix
 import android.net.Uri
+import android.hardware.display.DisplayManager
+import androidx.compose.ui.platform.LocalView
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,7 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
+import com.pbl4.food.v2.ui.i18n.pluralStringResource
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -86,6 +89,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -95,7 +99,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -133,6 +140,19 @@ data class PhoneScanUiState(
     val messageRes: Int? = null,
 )
 
+/** Dừng quét có thể trùng lúc HTTP trả kết quả hoặc ném IOException. Phiên cũ không được cập nhật màn hình. */
+internal suspend fun <T> scanRequest(request: suspend () -> T): Result<T> {
+    val result = try {
+        Result.success(request())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+    currentCoroutineContext().ensureActive()
+    return result
+}
+
 /**
  * Luồng phụ (HOP-DONG-API mục 2, spec 1.18): mở phiên -> chụp 1 khung mỗi 1/fps giây, gửi lên -> server chốt
  * (`confirmed`) hoặc hết giờ (`not_recognized`). Dừng gửi ngay khi có kết quả. Chốt xong: tìm quán gần có bán món
@@ -167,9 +187,7 @@ class PhoneScanViewModel : ViewModel() {
         job?.cancel()
         _state.value = PhoneScanUiState(status = SessionStatus.Scanning)
         job = viewModelScope.launch {
-            val session = try {
-                AppGraph.scanSessions.open()
-            } catch (e: Exception) {
+            val session = scanRequest { AppGraph.scanSessions.open() }.getOrElse { e ->
                 _state.value = PhoneScanUiState(errorRes = ErrorMessages.of(e)); return@launch
             }
             _state.update { it.copy(confirmFrames = session.confirmFrames, threshold = session.threshold, secondsLeft = session.timeoutS, timeoutS = session.timeoutS) }
@@ -178,6 +196,7 @@ class PhoneScanViewModel : ViewModel() {
             while (isActive) {
                 val t0 = System.currentTimeMillis()
                 val jpeg = capture()
+                ensureActive()
                 // bản thật: khung lỗi thì bỏ qua; bản giả: gửi ảnh rỗng vẫn được.
                 // camera không cho khung nào quá timeout_s + 3 giây: dừng (trước đây quay vòng mãi, không gửi gì)
                 if (jpeg == null && !AppGraph.fakeApi) {
@@ -186,9 +205,9 @@ class PhoneScanViewModel : ViewModel() {
                     }
                     delay(period); continue
                 }
-                val r = try {
+                val r = scanRequest {
                     AppGraph.scanSessions.sendFrame(session.sessionId, jpeg ?: ByteArray(0))
-                } catch (e: Exception) {
+                }.getOrElse { e ->
                     _state.update { it.copy(status = SessionStatus.Idle, errorRes = ErrorMessages.of(e)) }; return@launch
                 }
                 val left = (session.timeoutS - ((System.currentTimeMillis() - started) / 1000).toInt()).coerceAtLeast(0)
@@ -214,8 +233,8 @@ class PhoneScanViewModel : ViewModel() {
     private suspend fun onConfirmed(scan: Scan) {
         _state.update { it.copy(scan = scan) }
         if (location == null) location = locating?.await()
-        val food = scan.results.firstOrNull()?.foodId
-        val hits = if (food == null) emptyList() else runCatching {
+        val food = scan.results.firstOrNull()?.foodId?.takeIf { scan.recognized } // chốt nhãn chưa có món (Trang 7): không hỏi quán
+        val hits = if (food == null) emptyList() else scanRequest {
             AppGraph.checkins.nearby(location?.first, location?.second, food)
         }.getOrDefault(emptyList())
         // không có quán gần: chỉ đóng dấu sticker (lượt quét đã lưu ở server) -> Trang 5
@@ -235,6 +254,8 @@ class PhoneScanViewModel : ViewModel() {
                     if (r.firstTime) it.copy(momentStore = store.name)
                     else it.copy(finished = true, messageRes = R.string.checkin_already)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(finished = true, messageRes = ErrorMessages.of(e)) }
             }
@@ -247,7 +268,7 @@ class PhoneScanViewModel : ViewModel() {
 
     fun stop() {
         job?.cancel()
-        _state.update { it.copy(status = SessionStatus.Idle) }
+        _state.update { it.copy(status = SessionStatus.Idle, errorRes = null) }
     }
 }
 
@@ -353,22 +374,31 @@ fun PhoneScanScreen(
                 end = listOf(HeaderAction(BumpIcons.Bell, stringResource(R.string.cd_nav_notifications), onNotifications)),
             )
         },
+        bottomBar = {
+            Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                val toggle = { capture?.let(onToggle); Unit }
+                if (scanning) BumpOutlineButton(stringResource(R.string.phone_scan_stop), toggle, Modifier.fillMaxWidth(0.85f))
+                else BumpButton(stringResource(R.string.phone_scan_again), toggle, Modifier.fillMaxWidth(0.85f))
+            }
+        },
     ) { inner ->
         BoxWithConstraints(Modifier.padding(inner).fillMaxSize().paperGrain(c.paper, alpha = 0.06f, seed = 131)) {
             val w = maxWidth
+            val controls = w * 0.87f
+            // Chừa thêm một dòng hướng dẫn nếu người dùng phóng lớn chữ.
+            val controlsHeight = if (LocalDensity.current.fontScale >= 1.45f) 236.dp else 188.dp
+            val frame = minOf(controls, (maxHeight - controlsHeight).coerceAtLeast(128.dp))
             Column(
                 Modifier
                     .verticalScroll(rememberScrollState())
                     .fillMaxWidth()
                     .heightIn(min = maxHeight)
-                    .navigationBarsPadding()
-                    .padding(vertical = w * 0.06f),
+                    .padding(vertical = 8.dp),
                 verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                val frame = w * 0.87f
                 // Spec 1.19 (15/11 10:52): lối vào Trang 4 (ESP32) = thẻ camera kiểu "Camera 4 ●" của Trang 4, ngay dưới header
-                Row(Modifier.width(frame)) {
+                Row(Modifier.width(controls).padding(bottom = 4.dp)) {
                     CameraChip(stringResource(R.string.phone_scan_camera), online = true, onClick = onUseKiosk)
                 }
                 val cameraDescription = stringResource(R.string.cd_camera_view)
@@ -382,7 +412,7 @@ fun PhoneScanScreen(
                         }
                     }
                 }
-                Row(Modifier.width(frame), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.width(controls), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     // đo 15/11: chấm mockup 0,065–0,072W (phần vàng), bước 0,12W
                     RoundDots(state.streak.coerceIn(0, state.confirmFrames), state.confirmFrames, w * 0.078f, w * 0.042f)
                     // đo 15/11: mặt đồng hồ mockup 0,155W = 0,869 bề ngang ảnh -> ảnh 0,18W
@@ -395,8 +425,6 @@ fun PhoneScanScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = w * 0.08f),
                 )
-                if (scanning) BumpOutlineButton(stringResource(R.string.phone_scan_stop), { capture?.let(onToggle) }, Modifier.width(w * 0.85f))
-                else BumpButton(stringResource(R.string.phone_scan_again), { capture?.let(onToggle) }, Modifier.width(w * 0.85f))
             }
         }
     }
@@ -449,11 +477,28 @@ private fun PhoneCamera(modifier: Modifier, onReady: (suspend () -> ByteArray?) 
     val owner = LocalLifecycleOwner.current
     var request by remember { mutableStateOf<SurfaceRequest?>(null) }
     val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
-    LaunchedEffect(owner) {
+    val view = LocalView.current
+    LaunchedEffect(owner, view) {
         val provider = ProcessCameraProvider.awaitInstance(context)
         val preview = Preview.Builder().build().apply { setSurfaceProvider { request = it } }
+        // Activity không khởi tạo lại khi xoay. Cập nhật cả ảnh JPEG và khung xem trước.
+        val displays = context.getSystemService(DisplayManager::class.java)
+        fun updateRotation() {
+            val rotation = view.display?.rotation ?: return
+            preview.targetRotation = rotation
+            imageCapture.targetRotation = rotation
+        }
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayChanged(id: Int) {
+                if (view.display?.displayId == id) updateRotation()
+            }
+            override fun onDisplayAdded(id: Int) = Unit
+            override fun onDisplayRemoved(id: Int) = Unit
+        }
         try {
             provider.unbindAll()
+            displays?.registerDisplayListener(listener, null)
+            updateRotation()
             provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
             onReady { captureJpeg(context, imageCapture) }
             awaitCancellation()
@@ -461,6 +506,7 @@ private fun PhoneCamera(modifier: Modifier, onReady: (suspend () -> ByteArray?) 
             // máy không có camera sau: vẫn chạy được bản giả (khung rỗng)
             onReady { null }
         } finally {
+            displays?.unregisterDisplayListener(listener)
             provider.unbindAll()
         }
     }
@@ -478,7 +524,7 @@ private suspend fun captureJpeg(context: Context, ic: ImageCapture): ByteArray? 
                     val rot = image.imageInfo.rotationDegrees
                     if (rot != 0) bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot.toFloat()) }, true)
                     val scale = 640f / maxOf(bmp.width, bmp.height)
-                    if (scale < 1f) bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+                    if (scale < 1f) bmp = bmp.scale((bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), filter = true)
                     ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
                 }.getOrNull()
                 image.close()
@@ -527,7 +573,7 @@ fun CameraDenied(onBack: () -> Unit, onTab: (BumpTab) -> Unit, onRetry: () -> Un
 private fun hasCamera(context: Context) =
     ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
-private fun openAppSettings(context: Context) {
+internal fun openAppSettings(context: Context) {
     runCatching {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
     }

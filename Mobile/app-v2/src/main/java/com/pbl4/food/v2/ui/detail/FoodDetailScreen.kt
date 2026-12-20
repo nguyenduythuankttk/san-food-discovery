@@ -2,6 +2,7 @@ package com.pbl4.food.v2.ui.detail
 
 import com.pbl4.food.v2.ui.components.BumpIcons
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,8 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,14 +37,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import com.pbl4.food.v2.ui.i18n.stringResource
+import com.pbl4.food.v2.ui.i18n.pluralStringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
@@ -61,6 +66,9 @@ import com.pbl4.food.v2.ui.components.HeaderAction
 import com.pbl4.food.v2.ui.components.LanguageChips
 import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
+import com.pbl4.food.v2.ui.stores.CardTone
+import com.pbl4.food.v2.ui.stores.NearbyStore
+import com.pbl4.food.v2.ui.stores.StoreRow
 import com.pbl4.food.v2.ui.theme.BumpTheme
 
 /**
@@ -84,6 +92,11 @@ data class FoodDetailUiState(
     /** Ngôn ngữ app; null nếu ngôn ngữ máy không thuộc ba lối tắt VI/EN/JA. */
     val requestedLang: ContentLang? = lang,
     val stickerKey: String = name,
+    /** Điểm trung bình đánh giá món; [ratingCount] null = chưa đọc được (hàng đánh giá chỉ ghi "Đánh giá"). */
+    val rating: Float = 0f,
+    val ratingCount: Int? = null,
+    /** A11: tối đa 3 quán gợi ý theo thứ tự server (quán đang mở trước). Rỗng (chưa tải / lỗi / không quán bán) = ẩn khối. */
+    val stores: List<NearbyStore> = emptyList(),
 )
 
 /** Chiều cao hàng chọn ngôn ngữ (vùng chạm tối thiểu 48dp, spec 1.4). */
@@ -107,6 +120,10 @@ fun FoodDetailScreen(
     modifier: Modifier = Modifier,
     onNotifications: () -> Unit = {},
     hasNewNotification: Boolean = false,
+    /** Nút "★ 4,3" cạnh "Tìm quán": mở màn Đánh giá món */
+    onReviews: () -> Unit = {},
+    /** Bấm 1 quán gợi ý: mở Thẻ quán (Trang 9) */
+    onStore: (Long) -> Unit = {},
 ) {
     val c = BumpTheme.colors
     val d = BumpTheme.dimens
@@ -124,9 +141,10 @@ fun FoodDetailScreen(
                     // Theo mockup (spec 1.15, 13/11): khối phải có 2 icon, tim lưu món + chuông thông báo
                     end = listOf(
                         HeaderAction(
-                            if (state.isSaved) BumpIcons.Heart else BumpIcons.Heart,
+                            BumpIcons.Heart,
                             stringResource(if (state.isSaved) R.string.cd_unsave_food else R.string.cd_save_food),
                             onToggleSave,
+                            filled = state.isSaved,
                         ),
                         HeaderAction(
                             BumpIcons.Bell,
@@ -180,16 +198,65 @@ fun FoodDetailScreen(
                         state.vegetarian?.let { Text(it, style = BumpTheme.typography.heading, color = c.moss, modifier = gap) }
                         // Không ẩn dải khi chưa có thông tin dị ứng (spec 1.15): dải hiện "Chưa có thông tin dị ứng"
                         AllergyBanner(state.allergens, gap)
-                        BumpButton(
-                            text = stringResource(R.string.detail_find_stores),
-                            onClick = onFindStores,
-                            icon = BumpIcons.Pin,
-                            modifier = gap.fillMaxWidth(),
-                        )
+                        // nút đánh giá cạnh nút chính (như "Chỉ đường" + ★ ở Thẻ quán): không thêm hàng, "Tìm quán" vẫn trong màn
+                        Row(gap.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(d.blockGap)) {
+                            BumpButton(
+                                text = stringResource(R.string.detail_find_stores),
+                                onClick = onFindStores,
+                                icon = BumpIcons.Pin,
+                                modifier = Modifier.weight(1f),
+                            )
+                            ReviewsButton(state.rating, state.ratingCount, onReviews)
+                        }
+                        // A11: quán gợi ý dưới nút "Tìm quán", thẻ quán và số đo như Trang 8; bấm mở Thẻ quán
+                        if (state.stores.isNotEmpty()) Column(gap, verticalArrangement = Arrangement.spacedBy(max(w * 0.03f, 8.dp))) {
+                            Text(
+                                stringResource(R.string.stores_for_food, translatedText(state.name, state.lang.code)),
+                                style = BumpTheme.typography.heading,
+                                color = c.ink,
+                            )
+                            val cardH = (w * 0.23f).coerceIn(84.dp, 112.dp)
+                            state.stores.forEachIndexed { i, store ->
+                                StoreRow(store, CardTone.entries[i % CardTone.entries.size], cardH, w * 0.27f, seed = 300 + i) { onStore(store.id) }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * Nút đánh giá món (mở màn Đánh giá): cao bằng nút chính, nền kem viền mực như nút phụ; sao vàng nghệ + điểm trung bình,
+ * chưa có / chưa đọc được đánh giá thì chỉ ngôi sao. Trình đọc màn hình đọc "4,3 · 12 đánh giá".
+ */
+@Composable
+private fun ReviewsButton(rating: Float, count: Int?, onClick: () -> Unit) {
+    val c = BumpTheme.colors
+    val shape = BumpTheme.shapes.button
+    val rated = count != null && count > 0
+    val description = when {
+        count == null -> stringResource(R.string.reviews_title)
+        count == 0 -> stringResource(R.string.store_no_rating)
+        else -> pluralStringResource(R.plurals.reviews_summary, count, rating, count)
+    }
+    val height = com.pbl4.food.v2.ui.components.buttonHeight()
+    Row(
+        Modifier
+            .height(height)
+            .widthIn(min = height)
+            .clip(shape)
+            .background(c.paper)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .handBorder(c.ink, shape, seed = 141)
+            .clearAndSetSemantics { contentDescription = description }
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+    ) {
+        com.pbl4.food.v2.ui.components.ColorIcon(BumpIcons.Star, com.pbl4.food.v2.ui.components.BumpScale.dp(0.075f, 24f, 32f), fill = c.turmeric)
+        if (rated) Text(stringResource(R.string.rating_value, rating), style = com.pbl4.food.v2.ui.components.buttonText(), color = c.ink, maxLines = 1)
     }
 }
 
@@ -220,16 +287,14 @@ private fun Hero(foodName: String, stickerKey: String, height: androidx.compose.
 }
 
 /**
- * Hàng thành phần: icon tròn 52dp + tên dưới. Tối đa 5 thì trải đều hết bề ngang như mockup;
- * nhiều hơn thì vuốt ngang. Tranh ing_* (25 nguyên liệu); nguyên liệu ngoài danh sách mới dùng vòng tròn màu.
+ * Trải đều khi đủ chỗ. Danh sách dài hoặc chữ lớn cho phép vuốt ngang để xem đủ từng hình và tên.
  */
 @Composable
 private fun Ingredients(items: List<String>, sourceLanguage: String, modifier: Modifier = Modifier) {
-    val c = BumpTheme.colors
-    val fills = listOf(c.sun, c.brick, c.moss, c.turmeric, c.paper)
     val translated = items.map { translatedText(it, sourceLanguage) }
     val label = stringResource(R.string.cd_ingredients, translated.joinToString(stringResource(R.string.list_separator)))
-    val fits = items.size <= 5
+    val width = 64.dp * LocalDensity.current.fontScale.coerceIn(1f, 2f)
+    val fits = width * items.size <= 320.dp
     Row(
         modifier
             .fillMaxWidth()
@@ -238,59 +303,22 @@ private fun Ingredients(items: List<String>, sourceLanguage: String, modifier: M
         horizontalArrangement = if (fits) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
     ) {
         items.forEachIndexed { i, name ->
-            Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                val res = ingredientRes(name)
-                if (res != null) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), contentDescription = null, modifier = Modifier.size(56.dp))
-                else Box(
-                    Modifier
-                        .size(52.dp)
-                        .background(fills[i % fills.size], CircleShape)
-                        .handBorder(c.ink, CircleShape, seed = 110 + i),
+            Column(Modifier.width(width), horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(remember(name) { ingredientRes(name) }),
+                    contentDescription = null,
+                    modifier = Modifier.size(56.dp),
                 )
                 Text(
                     translated[i],
-                    style = BumpTheme.typography.caption, // 12sp: "mắm ruốc" vừa 1 dòng như mockup
-                    color = c.ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    style = BumpTheme.typography.caption,
+                    color = BumpTheme.colors.ink,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
     }
-}
-
-/**
- * Tranh nguyên liệu (asset-ingredient-1/2.png, asset-ingredient-sa.png -> ing_*.webp) theo tên tiếng Việt bỏ dấu
- * ("thịt bò" -> thit_bo). Tên tiếng Anh / Nhật chưa khớp: chờ API trả mã nguyên liệu (Cần backend).
- */
-private fun ingredientRes(name: String): Int? = when (com.pbl4.food.v2.ui.components.foodLabelOf(name)) {
-    "bun" -> R.drawable.ing_bun
-    "banh_pho" -> R.drawable.ing_banh_pho
-    "mi" -> R.drawable.ing_mi
-    "thit_bo" -> R.drawable.ing_thit_bo
-    "cha_lua" -> R.drawable.ing_cha_lua
-    "tom" -> R.drawable.ing_tom
-    "cua" -> R.drawable.ing_cua
-    "ca" -> R.drawable.ing_ca
-    "trung" -> R.drawable.ing_trung
-    "dau_phu" -> R.drawable.ing_dau_phu
-    "sa" -> R.drawable.ing_sa
-    "ot" -> R.drawable.ing_ot
-    "hanh_la" -> R.drawable.ing_hanh_la
-    "rau_thom" -> R.drawable.ing_rau_thom
-    "gia" -> R.drawable.ing_gia
-    "chanh" -> R.drawable.ing_chanh
-    "toi" -> R.drawable.ing_toi
-    "mam_ruoc" -> R.drawable.ing_mam_ruoc
-    "nuoc_mam" -> R.drawable.ing_nuoc_mam
-    "dau_phong" -> R.drawable.ing_dau_phong
-    "xoi" -> R.drawable.ing_xoi
-    "dau_xanh" -> R.drawable.ing_dau_xanh
-    "la_chuoi" -> R.drawable.ing_la_chuoi
-    "banh_trang" -> R.drawable.ing_banh_trang
-    else -> null
 }
 
 // ---------- dữ liệu giả cho @Preview (nội dung món là dữ liệu từ DB, không nằm trong strings.xml) ----------
@@ -304,6 +332,8 @@ internal val PreviewDetailVi = FoodDetailUiState(
     allergens = listOf("mắm ruốc", "hải sản"),
     isSaved = false,
     vegetarian = "Không chay",
+    rating = 4.3f,
+    ratingCount = 12,
 )
 
 // Nội dung EN / JA dưới đây chỉ dùng để kiểm tra bố cục trong Preview.

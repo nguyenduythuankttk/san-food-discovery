@@ -28,7 +28,7 @@ import (
 // nếu Go vẫn gọi AI thì request thành 502).
 func TestDeviceRecognitionStoresConfirmedResultWithoutCallingAI(t *testing.T) {
 	db := testdb.Open(t)
-	if err := db.AutoMigrate(&user.User{}, &device.Device{}, &device.DeviceMember{},
+	if err := db.AutoMigrate(&user.User{}, &device.Device{},
 		&food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}, &scan.Scan{}, &scan.ScanResult{}); err != nil {
 		t.Fatal(err)
 	}

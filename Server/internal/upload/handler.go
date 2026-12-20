@@ -72,6 +72,16 @@ func (u *Uploader) RequireOwned(c *gin.Context, urls []string) bool {
 	return true
 }
 
+// RequireImage: data phải là jpeg, png hoặc webp (đoán theo nội dung như ảnh tải lên). Sai thì đã ghi 415,
+// caller chỉ cần return. Dùng cho ảnh không lưu ngay mà gửi thẳng sang AI (khung phiên quét, SV-SCAN-073).
+func RequireImage(c *gin.Context, data []byte) bool {
+	if _, ok := exts[http.DetectContentType(data)]; !ok {
+		fail(c, errType)
+		return false
+	}
+	return true
+}
+
 // IsMultipart: request gửi file thay vì JSON chứa URL.
 func IsMultipart(c *gin.Context) bool {
 	return strings.HasPrefix(c.ContentType(), "multipart/form-data")
@@ -84,7 +94,9 @@ func (u *Uploader) Images(c *gin.Context, max int) ([]string, bool) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "image upload is not configured"})
 		return nil, false
 	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, int64(max)*maxSize)
+	// +64KB mỗi file cho boundary và header multipart: chặn cả body ở đúng max×5MB thì ảnh đúng 5MB bị 400 (SV-ACC-018).
+	// Giới hạn 5MB của từng file vẫn do putFile kiểm (fh.Size > maxSize).
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, int64(max)*(maxSize+64<<10))
 	form, err := c.MultipartForm()
 	var files []*multipart.FileHeader
 	if err == nil {

@@ -92,6 +92,10 @@ func (h *Handler) Create(c *gin.Context) {
 		internal(c, err)
 		return
 	}
+	if st.HiddenAt != nil {
+		fail(c, http.StatusNotFound, "store not found")
+		return
+	}
 	switch req.Method {
 	case "qr":
 		if st.QRToken == nil || subtle.ConstantTimeCompare([]byte(*st.QRToken), []byte(*req.QRToken)) != 1 {

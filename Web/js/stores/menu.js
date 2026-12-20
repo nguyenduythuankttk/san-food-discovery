@@ -63,7 +63,7 @@ async function load() {
     return showDetailError(body, error)
   }
   drawHeader()
-  api(`/stores/${storeId}`, { auth: false }).then((s) => ((store = s), drawHeader()), () => {})
+  api(`/admin/stores/${storeId}`).then((s) => ((store = s), drawHeader()), () => {})
   try {
     items = await api(`/stores/${storeId}/menu`, { auth: false })
   } catch (err) {

@@ -7,9 +7,8 @@ import (
 )
 
 const (
-	RoleOwner  = "owner"
-	RoleMember = "member"
-	RoleAdmin  = "admin"
+	RoleOwner = "owner"
+	RoleAdmin = "admin"
 )
 
 type CreateRequest struct {
@@ -26,6 +25,7 @@ type AdminCreateRequest struct {
 }
 
 type UpdateRequest struct {
+	Enabled   *bool    `json:"enabled"`
 	Name      *string  `json:"name" binding:"omitempty,min=1,max=100"`
 	Latitude  *float64 `json:"latitude" binding:"omitempty,latitude"`
 	Longitude *float64 `json:"longitude" binding:"omitempty,longitude"`
@@ -44,20 +44,16 @@ type ListResponse struct {
 	Size  int        `json:"size"`
 }
 
-// JoinRequest: app quét QR rồi gửi code lên (gửi nguyên nội dung QR cũng được)
-type JoinRequest struct {
-	Code string `json:"code" binding:"required"`
-}
-
 type Response struct {
+	Enabled    bool       `json:"enabled"`
 	DeviceID   uint       `json:"device_id"`
 	Name       string     `json:"name"`
 	Latitude   *float64   `json:"latitude"`
 	Longitude  *float64   `json:"longitude"`
 	OwnerID    uuid.UUID  `json:"owner_id"`
-	Role       string     `json:"role"` // owner | member; admin trong API quản trị
+	Role       string     `json:"role"` // owner; admin trong API quản trị (thiết bị của người khác)
 	LastSeenAt *time.Time `json:"last_seen_at"`
-	LanIP      *string    `json:"lan_ip"` // chỉ chủ và thành viên thấy (người ngoài nhận 404)
+	LanIP      *string    `json:"lan_ip"` // chỉ chủ (và admin) thấy, người ngoài nhận 404
 	CreatedAt  time.Time  `json:"created_at"`
 }
 
@@ -70,18 +66,4 @@ type HeartbeatRequest struct {
 type CreatedResponse struct {
 	Response
 	DeviceKey string `json:"device_key"`
-}
-
-// ShareResponse: app của chủ thiết bị vẽ QRContent thành QR code cho người khác quét.
-type ShareResponse struct {
-	Code      string    `json:"code"`
-	QRContent string    `json:"qr_content"`
-	ExpiresAt time.Time `json:"expires_at"`
-}
-
-type MemberResponse struct {
-	UserID   uuid.UUID `json:"user_id"`
-	UserName string    `json:"user_name"`
-	Avatar   *string   `json:"avatar"`
-	JoinedAt time.Time `json:"joined_at"`
 }

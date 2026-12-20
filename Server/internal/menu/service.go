@@ -17,7 +17,21 @@ var (
 	ErrInvalidSize       = errors.New("food is not sold in this size")
 	ErrInvalidFood       = errors.New("provide either food_name or food_id")
 	ErrAmbiguousFoodName = errors.New("multiple foods have this name")
+	ErrPriceTooHigh      = errors.New("price must be at most 99999999.99")
 )
+
+// maxPrice: lớn nhất của cột menus.price decimal(10,2); quá thì MySQL báo lỗi 1264 thành 500 (SV-MENU-011)
+var maxPrice = decimal.RequireFromString("99999999.99")
+
+func checkPrice(p decimal.Decimal) error {
+	if !p.GreaterThan(decimal.Zero) {
+		return ErrInvalidPrice
+	}
+	if p.GreaterThan(maxPrice) {
+		return ErrPriceTooHigh
+	}
+	return nil
+}
 
 type Service struct {
 	repo   *Repository
@@ -41,8 +55,8 @@ func (s *Service) ensureStore(storeID uint) error {
 }
 
 func (s *Service) Create(storeID uint, req *CreateRequest) (*Item, error) {
-	if !req.Price.GreaterThan(decimal.Zero) {
-		return nil, ErrInvalidPrice
+	if err := checkPrice(req.Price); err != nil {
+		return nil, err
 	}
 	if err := s.ensureStore(storeID); err != nil {
 		return nil, err
@@ -136,8 +150,8 @@ func (s *Service) Update(storeID, foodID uint, size string, req *UpdateRequest) 
 		return nil, err
 	}
 	if req.Price != nil {
-		if !req.Price.GreaterThan(decimal.Zero) {
-			return nil, ErrInvalidPrice
+		if err := checkPrice(*req.Price); err != nil {
+			return nil, err
 		}
 		m.Price = *req.Price
 	}

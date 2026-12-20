@@ -24,8 +24,9 @@ type CommentRequest struct {
 }
 
 type ListQuery struct {
-	Page int `form:"page,default=1" binding:"min=1,max=1000000"`
-	Size int `form:"size,default=20" binding:"min=1,max=30"`
+	UserID string `form:"user_id" binding:"omitempty,uuid"`
+	Page   int    `form:"page,default=1" binding:"min=1,max=1000000"`
+	Size   int    `form:"size,default=20" binding:"min=1,max=30"`
 }
 
 type Page[T any] struct {

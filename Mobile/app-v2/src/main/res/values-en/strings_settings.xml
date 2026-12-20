@@ -3,8 +3,8 @@
 <resources>
     <string name="settings_title">Settings</string>
     <string name="settings_language_title">Language</string>
-    <string name="lang_system">Ngôn ngữ hệ thống</string>
-    <string name="lang_system_current">Ngôn ngữ hệ thống (%1$s)</string>
+    <string name="lang_system">System language</string>
+    <string name="lang_system_current">System language (%1$s)</string>
     <string name="settings_no_camera">No camera yet</string>
     <string name="settings_change_email">Change email</string>
     <string name="settings_change_password">Change password</string>
@@ -13,19 +13,17 @@
     <string name="settings_new_email">New email</string>
     <string name="settings_send_code">Send code</string>
     <string name="settings_email_changed">Email changed.</string>
-    <string name="settings_password_changed">Đã đổi mật khẩu.</string>
+    <string name="settings_password_changed">Password changed. Please sign in again.</string>
     <string name="settings_rotate_title">Create a new key?</string>
     <string name="settings_rotate_body">The old key will stop working right away.</string>
     <string name="settings_rotate_confirm">Create new</string>
     <string name="settings_new_key_title">New key</string>
     <string name="settings_new_key_body">This key is shown only once. Copy it into DEVICE_KEY in Firmware/esp32-cam/secrets.h, then reflash the camera.</string>
-    <string name="settings_language_system">This phone can\'t set a separate language for the app, so the phone\'s language settings were opened.</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="cd_settings_language">Change language</string>
     <string name="cd_rotate_key">Create a new camera key</string>
     <string name="settings_email_hint">A verification code will be sent to the new email</string>
     <string name="settings_save">Save</string>
-    <string name="settings_password_current">Current password</string>
     <string name="settings_password_new">New password</string>
     <string name="settings_password_repeat">Repeat new password</string>
     <string name="settings_password_mismatch">New passwords don\'t match.</string>

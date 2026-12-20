@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -125,6 +126,14 @@ func TestMongoReviewsAndPosts(t *testing.T) {
 	list := call(200, "", "GET", "/stores/1/reviews", nil)
 	items := list["items"].([]any)
 	check(list["total"] == 2.0 && name(items[0]) == "alice" && name(items[1]) == "bob", "tổng đánh giá + người viết", list)
+	// thống kê trên mọi đánh giá (không theo trang), mine = đánh giá của người xem
+	check(list["rating"] == 3.0 && list["rating_count"] == 2.0 && fmt.Sprint(list["score_counts"]) == "[0 1 0 1 0]" && list["mine"] == nil,
+		"thống kê đánh giá (khách)", list)
+	list = call(200, a, "GET", "/stores/1/reviews?size=1&page=2", nil)
+	check(len(list["items"].([]any)) == 1 && list["rating_count"] == 2.0 && list["mine"].(map[string]any)["score"] == 4.0 && name(list["mine"]) == "alice",
+		"mine của người viết", list)
+	check(call(200, a, "GET", "/foods/1/reviews", nil)["mine"] == nil && fmt.Sprint(call(200, "", "GET", "/foods/1/reviews", nil)["score_counts"]) == "[0 0 0 0 0]",
+		"món chưa có đánh giá", nil)
 	check(name(call(200, "", "GET", "/stores/1/reviews/"+rid, nil)) == "alice", "xem 1 đánh giá", nil)
 	call(404, b, "PATCH", "/stores/1/reviews/"+rid, map[string]any{"score": 1})
 	got := call(200, a, "PATCH", "/stores/1/reviews/"+rid, map[string]any{"score": 2, "comment": " "})
@@ -156,6 +165,13 @@ func TestMongoReviewsAndPosts(t *testing.T) {
 	call(400, a, "POST", "/posts", map[string]any{"image_urls": []string{}})
 	call(400, a, "POST", "/posts", map[string]any{"image_urls": []string{"https://evil.com/x.jpg"}})
 	p := call(201, a, "POST", "/posts", map[string]any{"caption": " Bún chả ", "image_urls": []string{"http://img/1.jpg", "http://img/2.jpg"}})
+	bobPost := call(201, b, "POST", "/posts", map[string]any{"caption": "Bài Bob", "image_urls": []string{"http://img/1.jpg"}})
+	filtered := call(200, a, "GET", "/posts?user_id="+alice.UserID.String()+"&size=1&page=1", nil)
+	check(filtered["total"] == float64(1) && len(filtered["items"].([]any)) == 1 && filtered["items"].([]any)[0].(map[string]any)["user_id"] == alice.UserID.String(), "lọc tác giả", filtered)
+	empty := call(200, a, "GET", "/posts?user_id="+alice.UserID.String()+"&size=1&page=2", nil)
+	check(empty["total"] == float64(1) && len(empty["items"].([]any)) == 0, "trang tiếp tác giả", empty)
+	call(400, a, "GET", "/posts?user_id=invalid", nil)
+	call(204, b, "DELETE", "/posts/"+bobPost["post_id"].(string), nil)
 	pid := p["post_id"].(string)
 	check(p["caption"] == "Bún chả" && p["author"].(map[string]any)["username"] == "alice" && p["my_reaction"] == nil, "tạo bài", p)
 	call(200, b, "PUT", "/posts/"+pid+"/reaction", map[string]any{"type": "love"})

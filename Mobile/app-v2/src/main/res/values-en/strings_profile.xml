@@ -47,7 +47,7 @@
     <!-- 4b Sửa hồ sơ (spec 1.19 Q6, mockup bump-man-g-1 / g-2) -->
     <string name="profile_edit_title">Edit profile</string>
     <string name="profile_phone_hint">0901 234 567</string>
-    <string name="profile_phone_change">Chạm để đổi số (cần mã gửi tới email)</string>
+    <string name="profile_phone_change">Tap to change your number (email verification required)</string>
     <string name="profile_delete">Delete account</string>
     <string name="profile_delete_title">Delete account?</string>
     <string name="profile_delete_body">You\'ll be logged out and can\'t use this account again.</string>

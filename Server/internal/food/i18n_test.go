@@ -47,6 +47,7 @@ func newI18nRouter(db *gorm.DB) *gin.Engine {
 	r.POST("/admin/foods/import", h.Import)
 	r.PUT("/admin/foods/:id/translations/:lang", h.SaveTranslation)
 	r.PUT("/admin/foods/:id/allergens", h.SetAllergens)
+	r.DELETE("/admin/foods/:id/images/:image_id", h.DeleteImage)
 	return r
 }
 
@@ -438,5 +439,46 @@ func TestImportCanonicalLabel(t *testing.T) {
 		if w.Code != 200 || out["created"] != tc.created || out["skipped"] != tc.skipped || strings.Join(labels, ",") != "Mi-Quang,tau_hu" {
 			t.Fatalf("import %v: %d %v, labels %v", tc.file, w.Code, out, labels)
 		}
+	}
+}
+
+// SV-FOOD-009: q tìm cả search_key. SV-FOOD-012: % và _ trong q là chữ thường, không phải ký tự đại diện của LIKE.
+func TestListSearchKeyAndLiteralWildcards(t *testing.T) {
+	db := newI18nDB(t)
+	for _, f := range []Food{
+		{Name: "Hủ tiếu", Label: "hu_tieu", SearchKey: []string{"hủ tiếu nam vang"}},
+		{Name: "Chay 100%", Label: "chay_100"},
+		{Name: "Phở", Label: "pho"},
+	} {
+		if err := db.Create(&f).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo := NewRepository(db)
+	for q, want := range map[string][]string{"nam vang": {"hu_tieu"}, "%": {"chay_100"}, "_": {"hu_tieu", "chay_100"}, "!": nil} {
+		foods, total, err := repo.List(q, "", 0, 30)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, f := range foods {
+			got = append(got, f.Label)
+		}
+		if int(total) != len(want) || fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("q=%q: %v (total %d), muon %v", q, got, total, want)
+		}
+	}
+}
+
+// SV-FOOD-054: lỗi kiểm file trả label như trong file. SV-FOOD-070: xoá ảnh của món không tồn tại -> "food not found".
+func TestImportErrorLabelAndDeleteImageMissingFood(t *testing.T) {
+	r := newI18nRouter(newI18nDB(t))
+	w, out := do(t, r, call{method: "POST", path: "/admin/foods/import", body: `[{"label":"Bánh hỏi","translations":{"en":{"name":"Woven rice vermicelli"}}}]`})
+	if w.Code != 400 || out["label"] != "Bánh hỏi" || out["error"] != "translation name required" {
+		t.Errorf("import: %d %v", w.Code, out)
+	}
+	w, out = do(t, r, call{method: "DELETE", path: "/admin/foods/999999/images/1"})
+	if w.Code != 404 || out["error"] != "food not found" {
+		t.Errorf("delete image: %d %v", w.Code, out)
 	}
 }

@@ -14,6 +14,7 @@
     <string name="cd_sheet_collapse">Thu bảng xe đẩy và thẻ quán</string>
     <string name="cd_my_location">Vị trí của tôi</string>
     <string name="cd_map_placeholder">Bản đồ quán quanh đây</string>
+    <string name="home_map_error">Chưa tải được bản đồ.</string>
     <string name="home_filter_all">Tất cả quán</string>
     <string name="home_filter_near">Trong 5 km</string>
 </resources>

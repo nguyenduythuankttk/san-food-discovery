@@ -1,7 +1,7 @@
-import { CameraOff, CircleCheck, LoaderCircle, RotateCw } from 'lucide'
+import { Camera, CameraOff, CircleCheck, LoaderCircle, RotateCw } from 'lucide'
 import { AI_ORIGIN, LIVE_VIDEO_URL, api, getLiveResult } from '../shared/api.js'
 import { initAdmin } from '../shared/layout.js'
-import { alertBox, badge, btn, emptyState, formatDateTime, h, icon, loadingBlock, render, showError, thumb } from '../shared/ui.js'
+import { alertBox, badge, btn, emptyState, formatDateTime, h, icon, loadingBlock, render, setBusy, showError, thumb } from '../shared/ui.js'
 
 initAdmin('live')
 
@@ -14,6 +14,8 @@ const STATUS = {
 }
 
 const percent = (v) => `${(v * 100).toFixed(1)}%`
+// số đặt cạnh ngưỡng: dưới ngưỡng thì không bao giờ hiện bằng ngưỡng (59.96% không thành "60.0% (ngưỡng 60.0%)")
+const percentVs = (v, t) => (v >= t ? percent(v) : `${Math.min(Math.floor(v * 1000), Math.round(t * 1000) - 1) / 10}%`.replace(/^(-?\d+)%$/, '$1.0%'))
 
 /** Thanh độ tin cậy, vạch dọc là ngưỡng (dưới ngưỡng = không nhận diện được) */
 const confidenceBar = (value, threshold) => h`
@@ -44,7 +46,7 @@ function drawVideo(state, liveStatus) {
       render(
         video,
         h`<div class="grid size-full place-items-center px-6 text-center text-sm text-paper/85"><div class="flex flex-col items-center gap-3">
-          ${icon(CameraOff, 'size-8')}<p>Không mở được video từ AI service (${AI_ORIGIN}).</p>
+          ${icon(CameraOff, 'size-8')}<p>Không mở được video.</p>
           ${state === 'failed' && h`<button type="button" class="${btn('secondary', 'sm')}" data-retry>${icon(RotateCw)}Thử lại</button>`}
         </div></div>`,
       )
@@ -58,8 +60,27 @@ function drawVideo(state, liveStatus) {
 // ================= trạng thái nhận diện =================
 
 const statusEl = document.getElementById('status')
-render(statusEl, loadingBlock('Đang kết nối AI service…'))
-let live = null
+const promptEl = document.getElementById('camera-prompt')
+const camera = document.getElementById('camera')
+const isLocal = (host) => ['localhost', '127.0.0.1', '[::1]'].includes(host)
+// Trên trang công khai, localhost là máy của người xem. Chỉ gọi camera cục bộ khi họ chọn kết nối.
+const localDemo = isLocal(new URL(AI_ORIGIN, location.origin).hostname) && !isLocal(location.hostname)
+
+function offerLocalCamera(failed = false) {
+  camera.hidden = true
+  promptEl.classList.remove('hidden')
+  render(promptEl, h`<div class="flex flex-wrap items-center justify-between gap-4">
+    <div class="min-w-0">
+      <h2 class="text-[1.375rem] text-fg">${failed ? 'Chưa kết nối được camera' : 'Camera trên máy này'}</h2>
+      <p class="mt-1 text-sm wrap-anywhere text-muted">Để xem trực tiếp, chạy <code>demo_web.py</code> trên máy này (${AI_ORIGIN}).</p>
+    </div>
+    <button type="button" class="${btn('secondary')}" data-connect>${icon(Camera)}${failed ? 'Thử lại' : 'Kết nối camera'}</button>
+  </div>`)
+  promptEl.querySelector('[data-connect]').addEventListener('click', (event) => {
+    setBusy(event.currentTarget, true)
+    pollLive()
+  })
+}
 
 function drawStatus(d) {
   const { label, tone } = STATUS[d.status]
@@ -72,7 +93,7 @@ function drawStatus(d) {
       <div>
         <p class="font-display text-[2rem] leading-tight font-extrabold text-fg">${shown ? shown.name : 'Không phải món ăn / chưa rõ'}</p>
         ${d.current && h`<div class="mt-3 space-y-1.5">
-          <div class="flex justify-between text-xs text-muted"><span>Độ tin cậy khung hiện tại</span><span class="tabular">${percent(d.current.confidence)} (ngưỡng ${percent(d.threshold)})</span></div>
+          <div class="flex justify-between text-xs text-muted"><span>Độ tin cậy khung hiện tại</span><span class="tabular">${percentVs(d.current.confidence, d.threshold)} (ngưỡng ${percent(d.threshold)})</span></div>
           ${confidenceBar(d.current.confidence, d.threshold)}
         </div>`}
         <div class="mt-3 flex items-center gap-1.5" aria-label="Xác nhận ${streak}/${d.confirm_frames} lần">
@@ -93,21 +114,36 @@ function drawStatus(d) {
 
 async function pollLive() {
   try {
-    live = await getLiveResult()
+    const live = await getLiveResult()
+    promptEl.classList.add('hidden')
+    camera.hidden = false
     drawVideo(videoState === 'failed' ? 'failed' : 'up', live.status)
     drawStatus(live)
-    render('#report-warning', live.report_to_go === false ? alertBox('AI service chưa có device key (biến môi trường PBL4_DEVICE_KEY) nên món đã chốt chưa được gửi sang hệ thống.', 'warning') : '')
+    render('#report-warning', live.report_to_go === false ? alertBox('Thiếu khoá thiết bị. Kết quả mới chưa được lưu.', 'warning') : '')
     setTimeout(pollLive, 500)
   } catch (err) {
-    live = null
+    render('#report-warning', '')
+    if (localDemo) {
+      videoState = null
+      render(video, '')
+      return offerLocalCamera(true)
+    }
     drawVideo('down')
-    showError(statusEl, Object.assign(new Error(`${err.message} Lệnh: python demo_web.py --source <nguồn camera>`), { status: err.status }), () => (render(statusEl, loadingBlock('Đang kết nối AI service…')), clearTimeout(liveTimer), pollLive()), 'Chưa kết nối được AI service')
+    showError(statusEl, err, () => {
+      clearTimeout(liveTimer)
+      connect()
+    }, 'Chưa kết nối được camera')
     // AI service tắt thì hỏi thưa lại, đỡ spam lỗi
     liveTimer = setTimeout(pollLive, 3000)
   }
 }
 let liveTimer
-pollLive()
+function connect() {
+  render(statusEl, loadingBlock('Đang kết nối camera…'))
+  pollLive()
+}
+if (localDemo) offerLocalCamera()
+else connect()
 
 // ================= kết quả đã lưu =================
 
@@ -124,7 +160,7 @@ const scanRow = (scan) => {
         : h`<p class="text-sm font-medium text-warning">Không khớp món nào trong danh mục (kiểm tra label món)</p>`}
       ${rest.length > 0 && h`<p class="mt-1 text-xs text-muted">Khả năng khác: ${rest.slice(0, 2).map((r) => `${r.food_name} ${percent(r.confidence)}`).join(' · ')}</p>`}
       <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
-        ${badge(scan.source === 'ESP32' ? 'Camera' : 'Tải lên', scan.source === 'ESP32' ? 'info' : 'neutral')}
+        ${badge(({ ESP32: 'Camera', Phone: 'Điện thoại', Upload: 'Tải lên' })[scan.source] ?? scan.source, scan.source === 'ESP32' ? 'info' : 'neutral')}
         ${scan.device_id != null && h`<span>Thiết bị #${scan.device_id}</span>`}
         <span>${formatDateTime(scan.created_at)}</span>
       </div>
@@ -146,7 +182,7 @@ async function pollScans() {
         scansEl,
         data.items.length
           ? h`<ul class="mt-2 divide-y divide-line">${data.items.map(scanRow)}</ul>`
-          : emptyState({ art: 'bowl', title: 'Chưa có món nào được lưu', description: 'Đặt món trước camera. Khi AI chốt món (đủ ngưỡng nhiều lần liên tiếp), kết quả sẽ hiện ở đây.' }),
+          : emptyState({ art: 'bowl', title: 'Chưa có lượt quét' }),
       )
     }
   } catch (err) {

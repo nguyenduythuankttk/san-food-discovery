@@ -34,11 +34,26 @@ import kotlin.math.sin
 fun percentOf(confidence: Float): Int = (confidence * 100).roundToInt().coerceIn(0, 100)
 
 /**
+ * % độ tin cậy hiện cạnh % ngưỡng (= [percentOf] của [threshold]): làm tròn riêng từng số thì 0,596 với ngưỡng 0,6 thành
+ * "60%, cần ít nhất 60%" dù chưa đạt. Dưới ngưỡng thì luôn hiện nhỏ hơn số ngưỡng; đạt ngưỡng thì làm tròn vốn không nhỏ hơn.
+ */
+fun percentVsThreshold(value: Float, threshold: Float): Int =
+    percentOf(value).let { if (value < threshold) minOf(it, percentOf(threshold) - 1).coerceAtLeast(0) else it }
+
+/**
  * Con dấu phần trăm (spec 1.5): tròn vàng nghệ, chữ đen mực, nghiêng nhẹ như đóng dấu tay.
  * [text] đã định dạng sẵn từ strings.xml (vd "87%"), [contentDescription] đọc cho trình đọc màn hình.
+ * Con dấu to (điểm trung bình ở màn Đánh giá) truyền [textStyle] lớn hơn.
  */
 @Composable
-fun PercentStamp(text: String, contentDescription: String, modifier: Modifier = Modifier, size: Dp = 64.dp, seed: Int = 41) {
+fun PercentStamp(
+    text: String,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+    seed: Int = 41,
+    textStyle: androidx.compose.ui.text.TextStyle = BumpTheme.typography.heading,
+) {
     val c = BumpTheme.colors
     Box(
         modifier
@@ -50,7 +65,7 @@ fun PercentStamp(text: String, contentDescription: String, modifier: Modifier = 
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = BumpTheme.typography.heading, color = c.contentOn(c.turmeric))
+        Text(text, style = textStyle, color = c.contentOn(c.turmeric))
     }
 }
 

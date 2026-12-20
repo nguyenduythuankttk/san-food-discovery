@@ -11,6 +11,6 @@
     <string name="cd_collect_store">Collect store card</string>
     <string name="cd_uncollect_store">Remove store card</string>
     <string name="cd_store_photo">Photo of %1$s</string>
-    <string name="cd_store_qr">Mã QR của quán</string>
+    <string name="cd_store_qr">Place QR code</string>
     <string name="store_sold_out">Sold out</string>
 </resources>

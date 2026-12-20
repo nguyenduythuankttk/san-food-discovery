@@ -20,6 +20,8 @@ type CreateRequest struct {
 }
 
 type Response struct {
+	FoodAvailable *bool `json:"food_available,omitempty"`
+
 	StoreID     uint        `json:"store_id"`
 	PlaceID     *string     `json:"place_id"`
 	Name        string      `json:"name"`
@@ -31,10 +33,10 @@ type Response struct {
 	OpenTime    clock.Clock `json:"open_time"`
 	CloseTime   clock.Clock `json:"close_time"`
 	IsOpen      bool        `json:"is_open"`
-	Rating      float64 `json:"rating"`
-	RatingCount int     `json:"rating_count"`
-	HasOwner    bool    `json:"has_owner"` // false: chủ quán nhận được (POST /stores/:id/claim)
-	Hidden      bool    `json:"hidden"`    // bị ẩn vì điểm thấp; danh sách công khai không có quán ẩn
+	Rating      float64     `json:"rating"`
+	RatingCount int         `json:"rating_count"`
+	HasOwner    bool        `json:"has_owner"` // false: chủ quán nhận được (POST /stores/:id/claim)
+	Hidden      bool        `json:"hidden"`    // bị ẩn vì điểm thấp; danh sách công khai không có quán ẩn
 }
 type UpdateRequest struct {
 	PlaceID   *string      `json:"place_id" binding:"omitempty,max=255"`
@@ -47,10 +49,12 @@ type UpdateRequest struct {
 	CloseTime *clock.Clock `json:"close_time"`
 }
 type ListQuery struct {
-	Page int    `form:"page,default=1" binding:"min=1"`
-	Size int    `form:"size,default=20" binding:"min=1,max=30"`
-	Q    string `form:"q"`
+	FoodID uint   `form:"food_id"`
+	Page   int    `form:"page,default=1" binding:"min=1"`
+	Size   int    `form:"size,default=20" binding:"min=1,max=30"`
+	Q      string `form:"q"`
 }
+
 // GET /admin/stores: như GET /stores nhưng có cả quán bị ẩn; hidden=true chỉ lấy quán bị ẩn
 type AdminListQuery struct {
 	ListQuery

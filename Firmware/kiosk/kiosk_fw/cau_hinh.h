@@ -81,8 +81,9 @@
 #endif
 
 // --- Thoi gian (spec) ---
-#define GIAY_CHUA_RO 8      // spec 1.18: 8 giay khong chot duoc mon -> Chua ro (mockup ve 5, theo spec)
+#define GIAY_CHUA_RO 10     // spec 1.18: 8 giay, nguoi dung doi 10 giay (20/11); server tra timeout_s thi lay so cua server
 #define GIAY_KET_QUA_VE_CHO 20  // Ket qua: 20 giay khong cham -> ve Cho (co mon)
 #define GIAY_CHO_CO_MON_VE_TRONG 60  // Cho (co mon): 60 giay khong cham -> Cho (trong) (Claude chat K2, 18/11)
+#define GIAY_MA_QR_VE_CHO 60  // Ma QR: 60 giay khong cham -> Cho (co mon); ma tren server con han 10 phut
 #define MS_KHOI_DONG 1500   // thanh tai man Khoi dong (demo: gia lap)
 #define MS_CHUYEN_MAN 300   // hieu ung truot giua 2 man

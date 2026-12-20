@@ -11,6 +11,6 @@
     <string name="cd_collect_store">お店カードを集める</string>
     <string name="cd_uncollect_store">お店カードを外す</string>
     <string name="cd_store_photo">%1$sの写真</string>
-    <string name="cd_store_qr">Mã QR của quán</string>
+    <string name="cd_store_qr">お店のQRコード</string>
     <string name="store_sold_out">品切れ</string>
 </resources>

@@ -10,7 +10,7 @@
 static WiFiClient tcp;  // giu ket noi giua cac lan goi (HTTP keep-alive) -> hoi 1 lan/giay khong phai bat tay TCP lai
 
 static bool mo(HTTPClient &h, const char *duong) {
-  h.setConnectTimeout(MC_HET_GIO_MS);
+  h.setConnectTimeout(MC_KET_NOI_MS);
   h.setTimeout(MC_HET_GIO_MS);
   h.setReuse(true);
   if (!h.begin(tcp, String(ch_url()) + duong)) return false;
@@ -55,7 +55,7 @@ int mc_scan_start(int &timeoutS) {
 
 int mc_get_luong(const char *duong, Stream *dich) {
   HTTPClient h;
-  h.setConnectTimeout(MC_HET_GIO_MS);
+  h.setConnectTimeout(MC_KET_NOI_MS);
   h.setTimeout(MC_HET_GIO_MS);
   h.setReuse(false);  // danh sach mon co the dai: dong ket noi xong la thoi
   WiFiClient rieng;

@@ -1,6 +1,9 @@
 package com.pbl4.food.v2.data
 
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,8 +14,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
-import java.security.SecureRandom
 
 /**
  * Đăng nhập email + mật khẩu (POST /auth/login), lưu token mã hóa, tự gia hạn (POST /auth/refresh) khi gặp 401.
@@ -31,7 +32,11 @@ internal fun jwtClaim(token: String, name: String): String? = runCatching {
     JSONObject(json).optString(name).takeIf { it.isNotBlank() }
 }.getOrNull()
 
-class AuthRepository(private val http: HttpClient, private val store: TokenStore) {
+class AuthRepository(
+    private val http: HttpClient,
+    private val store: TokenStore,
+    private val credentials: CredentialManager,
+) {
     private val tokens = MutableStateFlow(store.load())
     val session: StateFlow<Tokens?> = tokens.asStateFlow()
     private val mutex = Mutex()
@@ -42,38 +47,25 @@ class AuthRepository(private val http: HttpClient, private val store: TokenStore
      */
     val needsRole = MutableStateFlow(false)
 
-    /** Vai trò đã chọn trước khi bấm Google ở màn Đăng ký ("user" | "seller"); null = bấm từ Đăng nhập, hỏi sau. */
-    private var oauthRole: String? = null
-
     suspend fun login(email: String, password: String) {
         val res = http.call("POST", "/auth/login", JSONObject().put("email", email.trim()).put("password", password))
         save(res as JSONObject)
     }
 
-    /**
-     * Đăng nhập Google (PKCE, server internal/auth/mobile.go): mở URL này trong trình duyệt; server đưa về
-     * `pbl4food://oauth?code=…`, MainActivity gọi [finishOAuth]. Verifier lưu máy tới lúc đổi code.
-     */
-    fun oauthUrl(provider: String, role: String? = null): String {
-        oauthRole = role
-        val verifier = b64url(ByteArray(32).also(SecureRandom()::nextBytes))
-        store.oauthVerifier = verifier
-        val challenge = b64url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
-        return "${AppGraph.apiUrl}/api/v1/auth/oauth/$provider/login?app_challenge=$challenge"
-    }
-
-    /** Đổi code từ deep link + verifier lấy token (POST /auth/oauth/exchange), như đăng nhập thường. */
-    suspend fun finishOAuth(code: String) {
-        val verifier = store.oauthVerifier ?: throw ApiException(401, "invalid or expired code")
-        store.oauthVerifier = null
-        val res = http.call("POST", "/auth/oauth/exchange", JSONObject().put("code", code).put("code_verifier", verifier)) as JSONObject
-        save(res)
-        val role = oauthRole.also { oauthRole = null }
-        if (!res.optBoolean("is_new")) return
-        when (role) {
-            null -> needsRole.value = true
-            "seller" -> becomeSeller()
+    /** Chỉ giữ ID token của Google trong lần gọi này. App lưu cặp token do server cấp. */
+    suspend fun loginGoogle(role: String?, pickAccount: suspend (String, String) -> String) {
+        // Bảo vệ cả cấu hình client nhận từ server và ID token gửi ngược lại.
+        if (!AppGraph.apiUrl.startsWith("https://", ignoreCase = true)) {
+            throw ApiException(503, "google sign-in unavailable")
         }
+        val challenge = http.call("POST", "/auth/google/nonce", JSONObject()) as JSONObject
+        val nonce = challenge.getString("nonce")
+        val idToken = pickAccount(challenge.getString("server_client_id"), nonce)
+        val body = JSONObject().put("id_token", idToken).put("nonce", nonce)
+        if (role != null) body.put("role", role)
+        val res = http.call("POST", "/auth/google", body) as JSONObject
+        needsRole.value = role == null && res.optBoolean("is_new")
+        save(res)
     }
 
     /**
@@ -87,9 +79,6 @@ class AuthRepository(private val http: HttpClient, private val store: TokenStore
 
     /** "user" | "seller" | "admin" theo access token hiện tại; null = chưa đăng nhập. */
     fun currentRole(): String? = tokens.value?.access?.let { jwtClaim(it, "role") }
-
-    private fun b64url(bytes: ByteArray): String =
-        android.util.Base64.encodeToString(bytes, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
 
     /**
      * Mã người dùng đang đăng nhập: trường "sub" trong access token (JWT). GET /users/me không trả mã này mà
@@ -131,12 +120,20 @@ class AuthRepository(private val http: HttpClient, private val store: TokenStore
     /** Đăng xuất ở máy trước, thu hồi refresh token ở server sau (lỗi mạng thì bỏ qua). */
     suspend fun logout() {
         val old = tokens.value
-        clear()
-        if (old != null) runCatching { http.call("POST", "/auth/logout", JSONObject().put("refresh_token", old.refresh)) }
+        forgetSession()
+        if (old != null) withContext(NonCancellable) {
+            runCatching { http.call("POST", "/auth/logout", JSONObject().put("refresh_token", old.refresh)) }
+        }
     }
 
     /** Xoá phiên trên máy, KHÔNG gọi server (vd vừa xoá tài khoản: refresh token đã vô hiệu cùng tài khoản). */
-    fun forgetSession() = clear()
+    suspend fun forgetSession() {
+        clear()
+        // Đổi màn hủy coroutine của màn cũ. Vẫn thông báo đăng xuất để lần sau chọn lại tài khoản.
+        withContext(NonCancellable) {
+            runCatching { credentials.clearCredentialState(ClearCredentialStateRequest()) }
+        }
+    }
 
     /**
      * Gửi 1 ảnh JPEG dạng multipart (trường "image", như app cũ và web) tới API cần đăng nhập: POST /uploads (trả {url}),

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<resources>
+    <string name="reviews_title">Reviews</string>
+    <string name="reviews_write">Write a review</string>
+    <string name="reviews_write_first">Write the first review</string>
+    <string name="reviews_edit_title">Edit review</string>
+    <string name="reviews_send">Submit review</string>
+    <string name="reviews_mine">Yours</string>
+    <plurals name="reviews_count">
+        <item quantity="one">%1$d review</item>
+        <item quantity="other">%1$d reviews</item>
+    </plurals>
+    <plurals name="reviews_summary">
+        <item quantity="one">%1$.1f · %2$d review</item>
+        <item quantity="other">%1$.1f · %2$d reviews</item>
+    </plurals>
+    <!-- Màn Viết đánh giá: chữ dưới 5 sao -->
+    <string name="reviews_tap_stars">Tap to rate</string>
+    <string name="reviews_score_1">Very bad</string>
+    <string name="reviews_score_2">Bad</string>
+    <string name="reviews_score_3">Average</string>
+    <string name="reviews_score_4">Good</string>
+    <string name="reviews_score_5">Excellent</string>
+    <string name="reviews_need_stars">Choose a star rating before submitting.</string>
+    <string name="reviews_photos">Photos (up to 5)</string>
+    <string name="reviews_length">%1$d/%2$d</string>
+    <string name="reviews_sent">Review submitted.</string>
+    <string name="reviews_saved">Review saved.</string>
+    <string name="reviews_deleted">Review deleted.</string>
+    <string name="reviews_delete_title">Delete review?</string>
+    <string name="reviews_delete_body">Your review will be permanently deleted.</string>
+    <string name="error_review_exists">You have already reviewed this.</string>
+    <!-- Mô tả cho trình đọc màn hình -->
+    <string name="reviews_average">Average %1$s stars</string>
+    <plurals name="reviews_bar">
+        <item quantity="one">%1$d star: %2$s</item>
+        <item quantity="other">%1$d stars: %2$s</item>
+    </plurals>
+    <string name="cd_reviews_store">Place reviews</string>
+    <string name="cd_review_more">Review options</string>
+    <string name="cd_add_photo">Add photo</string>
+    <string name="cd_remove_photo">Remove photo</string>
+</resources>

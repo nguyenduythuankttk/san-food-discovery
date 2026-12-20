@@ -1,22 +1,25 @@
-import { ArrowRight, Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide'
+import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide'
 import { END_REASON_KEY, adminClaims, errorMessage, login } from './shared/api.js'
+import { safeNext } from './shared/redirect.js'
 import { EMAIL_RE, alertBox, formValues, icon, render, setBusy, showFieldErrors } from './shared/ui.js'
 
 // chỉ cho quay về trang trong cùng site
 const nextParam = new URLSearchParams(location.search).get('next')
-const next = nextParam?.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/'
+const next = safeNext(nextParam, location.origin)
 
 if (adminClaims()) location.replace(next)
 
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 
-document.getElementById('footnote').insertAdjacentHTML('afterbegin', String(icon(ShieldCheck, 'mt-0.5 size-4')))
 // icon đứng ngay sau ô nhập để CSS đổi màu theo ô (input:focus ~ .float-icon)
 for (const [id, ic] of [['email', Mail], ['password', Lock]]) {
   document.getElementById(id).insertAdjacentHTML('afterend', String(icon(ic, 'float-icon')))
 }
 
 const notice = document.getElementById('notice')
+if (new URLSearchParams(location.search).has('password_changed')) {
+  render('#notice', alertBox('Đã đổi mật khẩu. Vui lòng đăng nhập lại.', 'success'))
+}
 const endReason = sessionStorage.getItem(END_REASON_KEY)
 sessionStorage.removeItem(END_REASON_KEY)
 if (endReason === 'expired') render(notice, alertBox('Vui lòng đăng nhập lại để tiếp tục.', 'warning', 'Phiên đăng nhập đã hết hạn'))

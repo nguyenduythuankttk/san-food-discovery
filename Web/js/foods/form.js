@@ -18,9 +18,9 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
       <div data-form-error></div>
       <div class="grid gap-5 md:grid-cols-2">
         ${field('food-name', 'name', 'Tên món', true, h`<input id="food-name" name="name" maxlength="255" placeholder="Phở bò" class="input">`)}
-        ${field('food-label', 'label', 'Label', true, h`<input id="food-label" name="label" maxlength="255" placeholder="pho_bo" spellcheck="false" class="input font-mono">`, 'Mã nhãn duy nhất, trùng với nhãn mô hình nhận diện trả về. Tự đổi về chữ thường không dấu, nối bằng dấu _ (vd: Phở bò → pho_bo).')}
+        ${field('food-label', 'label', 'Nhãn AI', true, h`<input id="food-label" name="label" maxlength="255" placeholder="pho_bo" spellcheck="false" class="input font-mono">`, 'Nhãn riêng cho từng món, khớp với AI. Phở bò → pho_bo.')}
       </div>
-      ${field('food-search-key', 'search_key', 'Từ khoá tìm kiếm', true, h`<div data-tags></div>`, 'Nhấn Enter hoặc dấu phẩy để thêm. Dùng cho tìm kiếm món trong ứng dụng.')}
+      ${field('food-search-key', 'search_key', 'Từ khoá tìm kiếm', true, h`<div data-tags></div>`, 'Nhấn Enter hoặc dấu phẩy để thêm.')}
       ${field('food-description', 'description', 'Mô tả', false, h`<textarea id="food-description" name="description" rows="4" placeholder="Giới thiệu ngắn về món ăn" class="input"></textarea>`)}
       ${creating && h`
         <fieldset class="space-y-2">
@@ -28,7 +28,7 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
           <div data-sizes>${loadingBlock('Đang tải kích cỡ…', 'py-6')}</div>
           <p class="field-error" data-error="sizes" role="alert"></p>
         </fieldset>
-        ${field('food-images', 'images', 'Ảnh món', true, h`<div data-images></div>`, 'JPEG, PNG hoặc WebP, tối đa 5MB mỗi ảnh. Ảnh đầu tiên được dùng làm ảnh bìa.')}`}
+        ${field('food-images', 'images', 'Ảnh món', true, h`<div data-images></div>`, 'JPEG, PNG hoặc WebP, tối đa 5 MB/ảnh. Ảnh đầu là ảnh bìa.')}`}
       <div class="flex flex-col-reverse gap-2 border-t border-line pt-5 sm:flex-row sm:justify-end">
         <button type="button" class="${btn()}" data-cancel>Huỷ</button>
         <button type="submit" class="${btn('primary')}">${icon(Save)}${submitLabel}</button>
@@ -98,7 +98,7 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
     // Khớp binding của CreateRequest / UpdateRequest trong Server/internal/food/dto.go
     const ok = showFieldErrors(form, {
       name: !values.name ? 'Nhập tên món' : null,
-      label: !values.label ? 'Nhập label' : labelEl.value !== food?.label && !dishCode(values.label) ? 'Label phải có chữ cái hoặc chữ số không dấu (a–z, 0–9)' : null,
+      label: !values.label ? 'Nhập nhãn AI' : labelEl.value !== food?.label && !dishCode(values.label) ? 'Nhãn phải có chữ cái hoặc chữ số không dấu (a–z, 0–9)' : null,
       search_key: !values.search_key.length ? 'Thêm ít nhất 1 từ khoá tìm kiếm' : null,
       // cột TEXT của MySQL giới hạn 65.535 byte
       description: values.description.length > 20000 ? 'Mô tả tối đa 20.000 ký tự' : null,

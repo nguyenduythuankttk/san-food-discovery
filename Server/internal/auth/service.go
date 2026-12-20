@@ -156,6 +156,9 @@ func (s *Service) Refresh(raw string) (*TokenResponse, error) {
 	if err != nil {
 		return nil, err
 	}
+	if t.TokenVersion != u.TokenVersion {
+		return nil, ErrInvalidRefresh
+	}
 	return s.issueTokens(u)
 }
 
@@ -195,6 +198,11 @@ func (s *Service) OAuthCallback(ctx context.Context, providerName, code, verifie
 	if err != nil {
 		return nil, err
 	}
+	return s.signInOAuth(p.Name(), info, "user")
+}
+
+// Cả trình duyệt và Credential Manager đều dùng cùng liên kết (provider, sub).
+func (s *Service) signInOAuth(provider string, info *oauth.UserInfo, role string) (*TokenResponse, error) {
 	if info.Email == "" {
 		return nil, ErrEmailMissing
 	}
@@ -202,7 +210,7 @@ func (s *Service) OAuthCallback(ctx context.Context, providerName, code, verifie
 		return nil, ErrEmailNotVerified
 	}
 
-	u, created, err := s.findOrCreateUser(p.Name(), info)
+	u, created, err := s.findOrCreateUser(provider, info, role)
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +224,8 @@ func (s *Service) OAuthCallback(ctx context.Context, providerName, code, verifie
 	return res, err
 }
 
-// findOrCreateUser: created = vừa tạo tài khoản (role user, app hỏi tiếp có muốn làm chủ quán không)
-func (s *Service) findOrCreateUser(provider string, info *oauth.UserInfo) (*user.User, bool, error) {
+// Vai trò từ màn đăng ký chỉ áp dụng khi tạo mới.
+func (s *Service) findOrCreateUser(provider string, info *oauth.UserInfo, role string) (*user.User, bool, error) {
 	acc, err := s.repo.FindOAuthAccount(provider, info.ProviderUserID)
 	if err == nil {
 		u, err := s.users.FindByID(acc.UserID)
@@ -225,6 +233,10 @@ func (s *Service) findOrCreateUser(provider string, info *oauth.UserInfo) (*user
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false, err
+	}
+	// Email bên thứ ba cần xác minh thêm. Vẫn có thể đăng nhập bằng sub đã liên kết ở trên.
+	if info.NeedsEmailProof {
+		return nil, false, ErrEmailNotVerified
 	}
 	acc = &OAuthAccount{Provider: provider, ProviderUserID: info.ProviderUserID}
 
@@ -239,7 +251,10 @@ func (s *Service) findOrCreateUser(provider string, info *oauth.UserInfo) (*user
 			return nil, false, ErrEmailTaken
 		}
 		acc.UserID = u.UserID
-		if err := s.repo.CreateOAuthAccount(acc); err != nil && !errors.Is(err, gorm.ErrDuplicatedKey) {
+		if err := s.repo.CreateOAuthAccount(acc); err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				return nil, false, ErrEmailTaken
+			}
 			return nil, false, err
 		}
 		return u, false, nil
@@ -248,12 +263,15 @@ func (s *Service) findOrCreateUser(provider string, info *oauth.UserInfo) (*user
 		return nil, false, err
 	}
 
-	verifiedAt := time.Now() // OAuthCallback đã chặn email mà Google/Facebook chưa xác nhận
+	verifiedAt := time.Now() // signInOAuth đã kiểm tra email
 	u = &user.User{
 		UserName:        displayName(info),
 		Email:           info.Email,
 		Role:            "user",
 		EmailVerifiedAt: &verifiedAt,
+	}
+	if role == "seller" {
+		u.Role = "seller"
 	}
 	if info.AvatarURL != "" {
 		avatar := info.AvatarURL
@@ -300,6 +318,13 @@ func SeedAdmin(users *user.Repository, a config.AdminSeed) error {
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
+	// tài khoản đã xoá vẫn giữ email (xoá mềm): tạo mới sẽ trùng khoá, server không khởi động được (SV-ACC-066)
+	if taken, err := users.EmailTaken(a.Email, uuid.Nil); err != nil {
+		return err
+	} else if taken {
+		log.Printf("ADMIN_EMAIL %s thuoc tai khoan da xoa, bo qua tao superadmin (doi ADMIN_EMAIL de tao tai khoan moi)", a.Email)
+		return nil
+	}
 	if len(a.Password) < 6 {
 		return errors.New("ADMIN_PASSWORD phải có ít nhất 6 ký tự")
 	}
@@ -324,7 +349,8 @@ func SeedAdmin(users *user.Repository, a config.AdminSeed) error {
 func (s *Service) issueTokens(u *user.User) (*TokenResponse, error) {
 	now := time.Now()
 	claims := middleware.Claims{
-		Role: u.Role,
+		Role:         u.Role,
+		TokenVersion: u.TokenVersion,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   u.UserID.String(),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -338,9 +364,10 @@ func (s *Service) issueTokens(u *user.User) (*TokenResponse, error) {
 
 	raw := rand.Text()
 	err = s.repo.CreateRefreshToken(&RefreshToken{
-		UserID:    u.UserID,
-		TokenHash: hashToken(raw),
-		ExpiresAt: now.Add(s.jwt.Refesh),
+		UserID:       u.UserID,
+		TokenVersion: u.TokenVersion,
+		TokenHash:    hashToken(raw),
+		ExpiresAt:    now.Add(s.jwt.Refesh),
 	})
 	if err != nil {
 		return nil, err

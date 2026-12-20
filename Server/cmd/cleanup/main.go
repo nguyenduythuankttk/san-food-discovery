@@ -28,6 +28,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/config"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/post"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/upload"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/jsonlist"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/storage"
 )
@@ -277,7 +278,7 @@ func (c *cleaner) scanFiles(ctx context.Context, used map[string]bool) error {
 		return err
 	}
 	var lists []jsonlist.Strings
-	if err := c.db.Raw("SELECT images FROM store_suggestions").Scan(&lists).Error; err != nil {
+	if err := c.db.Raw("SELECT images FROM store_suggestions UNION ALL SELECT images FROM store_claims").Scan(&lists).Error; err != nil {
 		return err
 	}
 	for _, l := range lists {
@@ -307,19 +308,19 @@ func (c *cleaner) apply(ctx context.Context) error {
 		"review_stores": review.NewRepository(c.db, c.mdb, review.StoreTarget),
 		"review_foods":  review.NewRepository(c.db, c.mdb, review.FoodTarget),
 	}
-	files := append(c.images, c.unusedFiles...)
+	drop := append([]string{}, c.images...) // ảnh đi theo document bị xoá
 	for uid := range c.users {
 		images, err := posts.DeleteByUser(ctx, uid)
 		if err != nil {
 			return fmt.Errorf("xoá bài của %s: %w", uid, err)
 		}
-		files = append(files, images...)
+		drop = append(drop, images...)
 		for _, r := range reviews {
 			images, err := r.DeleteByUser(ctx, uid)
 			if err != nil {
 				return fmt.Errorf("xoá đánh giá của %s: %w", uid, err)
 			}
-			files = append(files, images...)
+			drop = append(drop, images...)
 		}
 	}
 	if len(c.comments) > 0 {
@@ -332,6 +333,17 @@ func (c *cleaner) apply(ctx context.Context) error {
 			if err := reviews[coll].DeleteTarget(ctx, id); err != nil {
 				return err
 			}
+		}
+	}
+	// đã xoá xong document: ảnh còn được chỗ khác dùng (ảnh quán gắn vào đánh giá…) thì giữ file (SV-SOCIAL-080)
+	used, err := upload.InUse(ctx, c.db, c.mdb, drop)
+	if err != nil {
+		return err
+	}
+	files := c.unusedFiles
+	for _, url := range drop {
+		if !used[url] {
+			files = append(files, url)
 		}
 	}
 	for _, url := range files {

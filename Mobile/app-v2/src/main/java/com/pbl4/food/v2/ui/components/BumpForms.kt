@@ -1,6 +1,8 @@
 package com.pbl4.food.v2.ui.components
 
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +47,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import androidx.compose.ui.platform.LocalDensity
+import com.pbl4.food.v2.ui.theme.isCompactHeight
 import com.pbl4.food.v2.ui.theme.ScaledDialog
 import kotlin.math.cos
 import kotlin.math.sin
@@ -101,7 +105,7 @@ fun BumpTextField(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .then(if (multi) Modifier.heightIn(min = height ?: BumpScale.fieldHeight()) else Modifier.height(height ?: BumpScale.fieldHeight()))
+                    .heightIn(min = height ?: BumpScale.fieldHeight())
                     .clip(shape)
                     .background(c.paper)
                     .handBorder(errorBorder ?: c.ink, shape, seed = seed, width = if (errorBorder != null) 3.5.dp else 2.dp)
@@ -112,7 +116,10 @@ fun BumpTextField(
                 if (icon != null) ColorIcon(icon, iconSize ?: BumpScale.fieldIcon(), fill = iconFill, stroke = if (iconFill != null) c.ink else iconTint ?: c.ink)
                 Box(Modifier.weight(1f), contentAlignment = if (multi) Alignment.TopStart else Alignment.CenterStart) {
                     if (value.isEmpty() && placeholder != null) {
-                        Text(placeholder, style = textStyle ?: fieldText(), color = BumpScale.PlaceholderColor, maxLines = 1)
+                        FittedLabel(
+                            placeholder, (textStyle ?: fieldText()).copy(color = BumpScale.PlaceholderColor),
+                            align = TextAlign.Start, maxLines = if (LocalDensity.current.fontScale >= 1.5f) 2 else 1,
+                        )
                     }
                     inner()
                 }
@@ -156,7 +163,7 @@ fun BumpOutlineButton(
         contentAlignment = Alignment.Center,
     ) {
         val style = buttonText().copy(fontWeight = weight)
-        Text(text, style = if (textSize != null) style.copy(fontSize = textSize, lineHeight = textSize * 1.2f) else style, color = color, maxLines = 1)
+        FittedLabel(text, style.copy(fontSize = textSize ?: style.fontSize, color = color))
     }
 }
 
@@ -173,7 +180,7 @@ fun BumpTextLink(
 ) {
     Box(
         modifier
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
@@ -181,6 +188,7 @@ fun BumpTextLink(
         Text(
             text,
             style = scaled(textSize ?: BumpScale.row(), weight).copy(textDecoration = TextDecoration.Underline),
+            textAlign = TextAlign.Center,
             color = color,
         )
     }
@@ -208,7 +216,7 @@ fun OutlinedText(
     outlineWidth: Dp = 3.dp,
 ) {
     val sized = style.copy(fontSize = fontSize, lineHeight = fontSize * 1.1f)
-    val px = with(androidx.compose.ui.platform.LocalDensity.current) { outlineWidth.toPx() }
+    val px = with(LocalDensity.current) { outlineWidth.toPx() }
     Box(modifier, contentAlignment = Alignment.Center) {
         Text(text, style = sized.copy(drawStyle = Stroke(width = px * 2, join = StrokeJoin.Round)), color = outline, textAlign = TextAlign.Center)
         Text(text, style = sized, color = fill, textAlign = TextAlign.Center)
@@ -238,19 +246,24 @@ fun BumpDialog(
     val c = BumpTheme.colors
     val shape = BumpTheme.shapes.card
     val w = BumpScale.w().dp
-    ScaledDialog(onDismiss) {
+    ScaledDialog(onDismiss, scrollInsideCard = true) {
+        val compact = isCompactHeight
         Column(
             Modifier
-                .width(w * 0.84f)
+                .width(w * if (compact) 0.9f else 0.84f)
                 .clip(shape)
                 .background(c.paper)
                 .paperGrain(c.ink, seed = 82)
                 .handBorder(c.ink, shape, seed = 81, width = 3.dp)
-                .padding(start = w * 0.06f, end = w * 0.06f, top = w * 0.08f, bottom = w * 0.06f),
-            verticalArrangement = Arrangement.spacedBy(w * 0.05f),
+                .padding(vertical = 5.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = w * 0.06f)
+                .padding(top = if (compact) 11.dp else w * 0.08f - 5.dp, bottom = if (compact) 11.dp else w * 0.06f - 5.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else w * 0.05f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(title, style = dialogTitle(), color = c.ink, textAlign = TextAlign.Center)
+            val titleStyle = if (compact) scaled(BumpScale.headerTitle(), androidx.compose.ui.text.font.FontWeight.Bold) else dialogTitle()
+            Text(title, style = titleStyle, color = c.ink, textAlign = TextAlign.Center)
             illustration?.invoke()
             content()
             when {
@@ -308,12 +321,7 @@ fun BumpDangerButton(
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text,
-            style = if (textSize != null) buttonText().copy(fontSize = textSize, lineHeight = textSize * 1.2f) else buttonText(),
-            color = c.paper,
-            maxLines = 1,
-        )
+        FittedLabel(text, buttonText().copy(fontSize = textSize ?: BumpScale.button(), color = c.paper))
     }
 }
 

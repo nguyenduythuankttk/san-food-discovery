@@ -3,8 +3,8 @@
 <resources>
     <string name="settings_title">設定</string>
     <string name="settings_language_title">言語</string>
-    <string name="lang_system">Ngôn ngữ hệ thống</string>
-    <string name="lang_system_current">Ngôn ngữ hệ thống (%1$s)</string>
+    <string name="lang_system">システムの言語</string>
+    <string name="lang_system_current">システムの言語（%1$s）</string>
     <string name="settings_no_camera">カメラはまだありません</string>
     <string name="settings_change_email">メールアドレスを変更</string>
     <string name="settings_change_password">パスワードを変更</string>
@@ -13,19 +13,17 @@
     <string name="settings_new_email">新しいメールアドレス</string>
     <string name="settings_send_code">コードを送信</string>
     <string name="settings_email_changed">メールアドレスを変更しました。</string>
-    <string name="settings_password_changed">Đã đổi mật khẩu.</string>
+    <string name="settings_password_changed">パスワードを変更しました。再度ログインしてください。</string>
     <string name="settings_rotate_title">キーを再発行しますか？</string>
     <string name="settings_rotate_body">古いキーはすぐに使えなくなります。</string>
     <string name="settings_rotate_confirm">再発行</string>
     <string name="settings_new_key_title">新しいキー</string>
     <string name="settings_new_key_body">このキーは一度だけ表示されます。Firmware/esp32-cam/secrets.h の DEVICE_KEY にコピーして、カメラに書き込み直してください。</string>
-    <string name="settings_language_system">この端末ではアプリ別の言語を設定できないため、端末の言語設定を開きました。</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="cd_settings_language">言語を変更</string>
     <string name="cd_rotate_key">カメラのキーを再発行</string>
     <string name="settings_email_hint">確認コードは新しいメールアドレスに送られます</string>
     <string name="settings_save">保存</string>
-    <string name="settings_password_current">現在のパスワード</string>
     <string name="settings_password_new">新しいパスワード</string>
     <string name="settings_password_repeat">新しいパスワード（確認）</string>
     <string name="settings_password_mismatch">新しいパスワードが一致しません。</string>

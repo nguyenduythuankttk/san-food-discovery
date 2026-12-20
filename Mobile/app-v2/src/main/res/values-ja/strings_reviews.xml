@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<resources>
+    <string name="reviews_title">レビュー</string>
+    <string name="reviews_write">レビューを書く</string>
+    <string name="reviews_write_first">最初のレビューを書く</string>
+    <string name="reviews_edit_title">レビューを編集</string>
+    <string name="reviews_send">レビューを投稿</string>
+    <string name="reviews_mine">自分のレビュー</string>
+    <plurals name="reviews_count">
+        <item quantity="other">レビュー%1$d件</item>
+    </plurals>
+    <plurals name="reviews_summary">
+        <item quantity="other">%1$.1f・レビュー%2$d件</item>
+    </plurals>
+    <!-- Màn Viết đánh giá: chữ dưới 5 sao -->
+    <string name="reviews_tap_stars">タップして評価</string>
+    <string name="reviews_score_1">とても悪い</string>
+    <string name="reviews_score_2">悪い</string>
+    <string name="reviews_score_3">普通</string>
+    <string name="reviews_score_4">良い</string>
+    <string name="reviews_score_5">とても良い</string>
+    <string name="reviews_need_stars">投稿前に星の数を選んでください。</string>
+    <string name="reviews_photos">写真（最大5枚）</string>
+    <string name="reviews_length">%1$d/%2$d</string>
+    <string name="reviews_sent">レビューを投稿しました。</string>
+    <string name="reviews_saved">レビューを保存しました。</string>
+    <string name="reviews_deleted">レビューを削除しました。</string>
+    <string name="reviews_delete_title">レビューを削除しますか？</string>
+    <string name="reviews_delete_body">レビューが完全に削除されます。</string>
+    <string name="error_review_exists">すでにレビュー済みです。</string>
+    <!-- Mô tả cho trình đọc màn hình -->
+    <string name="reviews_average">平均%1$sつ星</string>
+    <plurals name="reviews_bar">
+        <item quantity="other">星%1$d：%2$s</item>
+    </plurals>
+    <string name="cd_reviews_store">お店のレビュー</string>
+    <string name="cd_review_more">レビューの操作</string>
+    <string name="cd_add_photo">写真を追加</string>
+    <string name="cd_remove_photo">写真を削除</string>
+</resources>

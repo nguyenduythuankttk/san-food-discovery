@@ -58,7 +58,8 @@ func TestScanStatsAndExport(t *testing.T) {
 	}
 	at := func(d, hh int) time.Time { return time.Date(2026, 11, d, hh, 0, 0, 0, time.Local) }
 	put := func(sc scan.Scan, label string, conf float64, confirmed string, before time.Duration) {
-		sc.UserID = uuid.New()
+		u := uuid.New()
+		sc.UserID = &u
 		url, err := local.Put(t.Context(), uuid.NewString()+".jpg", strings.NewReader("jpeg-bytes"), 10, "image/jpeg")
 		if err != nil {
 			t.Fatal(err)
@@ -117,6 +118,10 @@ func TestScanStatsAndExport(t *testing.T) {
 	var v2 Stats
 	if w := call("/stats?from=2026-11-20&to=2026-11-20"); json.Unmarshal(w.Body.Bytes(), &v2) != nil || v2.Threshold != 0.4 || v2.Recognized != 1 || v2.NotRecognized != 1 {
 		t.Fatalf("ngưỡng model mới: %+v", v2)
+	}
+	// "Chưa rõ" theo món cũng theo ngưỡng của từng lượt: chỉ lượt NULL (0,45 < 0,6) là Chưa rõ (SV-TRAIN-051)
+	if len(v2.ByFood) != 1 || v2.ByFood[0].Predicted != 2 || v2.ByFood[0].Unsure != 1 {
+		t.Fatalf("by_food ngưỡng từng lượt: %+v", v2.ByFood)
 	}
 
 	w := call("/stats?from=2026-11-15&to=2026-11-17")

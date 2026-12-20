@@ -10,7 +10,6 @@
     <string name="login_server">Server: %1$s</string>
     <string name="detail_title">Details</string>
     <string name="common_retry">Try again</string>
-    <string name="scan_no_camera">Tài khoản này chưa có máy quét nào. Quay lại để quét món bằng camera điện thoại.</string>
 
     <!-- Lỗi API (data/ErrorMessages.kt so khớp nguyên chuỗi lỗi tiếng Anh của server) -->
     <string name="error_network">Can\'t reach the server. Check your Wi-Fi and the server address.</string>
@@ -23,7 +22,7 @@
     <string name="error_forbidden">Your account isn\'t allowed to do this.</string>
     <string name="error_server">The server ran into an error. Please try again later.</string>
     <string name="error_email_in_use">This email already has an account. Please log in.</string>
-    <string name="error_email_in_use_other">Email này đã có tài khoản khác dùng.</string>
+    <string name="error_email_in_use_other">This email is used by another account.</string>
     <string name="error_phone_in_use">This phone number is already used by another account.</string>
     <string name="error_upload_unavailable">The server hasn\'t enabled photo uploads.</string>
     <string name="error_otp_invalid">The code is wrong or has expired.</string>
@@ -32,9 +31,12 @@
     <string name="error_too_far">You\'re too far from the store to check in (you need to be within 100 m).</string>
     <string name="error_qr_invalid">This store QR code is wrong or out of date.</string>
     <string name="error_scan_session">The scan session has ended. Please scan again.</string>
+    <string name="error_claim_invalid">This code is invalid or expired. Scan the dish again at the kiosk to get a new code.</string>
+    <string name="error_claim_taken">This result has been saved to another account.</string>
     <string name="error_location_required">Couldn\'t get your location. Turn on location and try again.</string>
     <string name="error_checkin_scan_missing">No scan to check in with. Please scan the dish again.</string>
     <string name="error_too_many_requests">Too many attempts. Please try again in a few minutes.</string>
     <string name="error_malformed_request">The request data is invalid.</string>
     <string name="error_translation_unavailable">Translation isn\'t available right now. Please try again later.</string>
+    <string name="common_load_more">Load more</string>
 </resources>

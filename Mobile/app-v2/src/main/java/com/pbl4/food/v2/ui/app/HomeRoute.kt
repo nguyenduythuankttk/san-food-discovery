@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
 import android.provider.Settings
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -30,6 +32,7 @@ import com.pbl4.food.v2.ui.components.BumpTab
 import com.pbl4.food.v2.ui.home.HomeScreen
 import com.pbl4.food.v2.ui.home.buildHome
 import com.pbl4.food.v2.ui.home.hasVietmapKey
+import com.pbl4.food.v2.ui.phonescan.openAppSettings
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -98,8 +101,17 @@ internal fun HomeRoute(
     val state by vm.state.collectAsStateWithLifecycle()
     // vào màn, và quay lại sau hộp xin quyền / màn cài đặt vị trí: đọc lại
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh(context) }
-    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
+    val activity = LocalActivity.current
+    val rationale = { activity != null && ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION) }
+    var rationaleBefore by rememberSaveable { mutableStateOf(false) }
     var nearbyOnly by rememberSaveable { mutableStateOf(false) }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        // MOB-EXP-004: đã từ chối vĩnh viễn thì hệ thống trả "từ chối" ngay, không hiện hộp -> mở trang quyền của app trong Cài đặt
+        val granted = result.values.any { it }
+        // Lượt tải quán ban đầu có thể chưa xong nên refresh() vẫn đang bị chặn.
+        if (granted) vm.locate(context) else nearbyOnly = false
+        if (permissionBlocked(granted, rationaleBefore, rationale())) openAppSettings(context)
+    }
     val ui = remember(state, nearbyOnly) {
         buildHome(state.stores, state.checkins, state.me, locationMissing = state.locateDone && state.me == null, nearbyOnly = nearbyOnly)
             .copy(located = state.located)
@@ -120,8 +132,10 @@ internal fun HomeRoute(
         onEnableLocation = {
             val lm = context.getSystemService(LocationManager::class.java)
             when {
-                !LocationReader.hasPermission(context) ->
+                !LocationReader.hasPermission(context) -> {
+                    rationaleBefore = rationale()
                     askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }
                 lm != null && !LocationManagerCompat.isLocationEnabled(lm) ->
                     context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                 else -> vm.refresh(context) // có quyền, định vị đang bật mà chưa đọc được (trong nhà, hết 8 giây): đọc lại
@@ -129,3 +143,11 @@ internal fun HomeRoute(
         },
     )
 }
+
+/**
+ * Hộp xin quyền không hiện (đã từ chối vĩnh viễn): bị từ chối mà trước và sau khi xin đều không cần giải thích.
+ * Trước = true là lần xin thứ 2, hộp có hiện, người dùng vừa bấm từ chối -> không đẩy sang Cài đặt.
+ * ponytail: lần xin đầu mà người dùng chạm ra ngoài hộp (không tính là từ chối) cũng ra true -> mở Cài đặt; chấp nhận.
+ */
+internal fun permissionBlocked(granted: Boolean, rationaleBefore: Boolean, rationaleAfter: Boolean) =
+    !granted && !rationaleBefore && !rationaleAfter

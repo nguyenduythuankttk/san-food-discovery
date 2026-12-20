@@ -36,6 +36,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.em
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Favorite
@@ -55,7 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.pluralStringResource
+import com.pbl4.food.v2.ui.i18n.pluralStringResource
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -85,6 +88,7 @@ import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.components.percentOf
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.components.FittedLabel
 
 /** 6 tab Hồ sơ đúng thứ tự spec 1.5 (ProfileTabs). */
 enum class ProfileTab(val label: Int) {
@@ -257,7 +261,8 @@ fun ProfileScreen(
 private fun StatsRow(state: ProfileUiState, height: Dp) {
     val c = BumpTheme.colors
     val w = BumpScale.w().dp
-    Row(Modifier.fillMaxWidth().height(height)) {
+    val line = with(LocalDensity.current) { (BumpScale.row() * 1.2f).toDp() }
+    Row(Modifier.fillMaxWidth().height(maxOf(height, w * 0.15f + line + 8.dp))) {
         Stat(state.triedCount, c.brick, pluralStringResource(R.plurals.cd_stat_tried, state.triedCount, state.triedCount)) {
             FoodSticker("", size = w * 0.13f, food = "pho")
         }
@@ -284,8 +289,8 @@ private fun RowScope.Stat(value: Int, bg: Color, description: String, picture: @
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        picture()
-        Text(value.toString(), style = scaled(BumpScale.row(), FontWeight.Bold), color = fg)
+        Box(Modifier.height(BumpScale.w().dp * 0.15f), contentAlignment = Alignment.Center) { picture() }
+        FittedLabel(value.toString(), scaled(BumpScale.row(), FontWeight.Bold).copy(color = fg))
     }
 }
 
@@ -297,6 +302,7 @@ private fun TabsRow(selected: ProfileTab, onTab: (ProfileTab) -> Unit, height: D
         Modifier
             .fillMaxWidth()
             .heightIn(min = height)
+            .height(IntrinsicSize.Min)
             .background(c.paper)
             .selectableGroup(),
     ) {
@@ -306,7 +312,7 @@ private fun TabsRow(selected: ProfileTab, onTab: (ProfileTab) -> Unit, height: D
             Column(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = height)
+                    .fillMaxHeight()
                     .selectable(isSelected, role = Role.Tab) { onTab(tab) }
                     .semantics { contentDescription = label }
                     .padding(top = 8.dp),
@@ -314,18 +320,19 @@ private fun TabsRow(selected: ProfileTab, onTab: (ProfileTab) -> Unit, height: D
             ) {
                 Icon(painterResource(tab.icon()), contentDescription = null, tint = if (isSelected) c.turmeric else c.ink, modifier = Modifier.size(BumpScale.w().dp * 0.075f))
                 if (isSelected) {
-                    // nhãn 1 dòng 0,03W SemiBold, tự co cho vừa ô 1/6 bề ngang (SUA-LAN-2), không xuống dòng
+                    // Khi phóng chữ, cho nhãn xuống dòng trong đúng ô 1/6 của nó.
                     androidx.compose.foundation.text.BasicText(
                         label,
-                        style = scaled(BumpScale.tab(), FontWeight.SemiBold).copy(color = c.ink, textAlign = TextAlign.Center),
-                        maxLines = 1,
-                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = BumpScale.tab()),
+                        style = scaled(BumpScale.tab(), FontWeight.SemiBold).copy(color = c.ink, textAlign = TextAlign.Center, lineHeight = 1.15.em),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = BumpScale.tab()),
                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                     )
                     Box(Modifier.padding(top = 2.dp).fillMaxWidth(0.7f).height(3.dp).background(c.turmeric))
                 }
             }
-            if (i < ProfileTab.entries.lastIndex) Box(Modifier.width(1.5.dp).height(height).background(c.ink))
+            if (i < ProfileTab.entries.lastIndex) Box(Modifier.width(1.5.dp).fillMaxHeight().background(c.ink))
         }
     }
     Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.ink))

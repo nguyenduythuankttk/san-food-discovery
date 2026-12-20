@@ -19,16 +19,16 @@ import (
 )
 
 // Key bị lộ (vd lỡ commit lên GitHub): chủ thiết bị hoặc admin tạo key mới, key cũ hết hiệu lực ngay.
-// Thành viên giữ nguyên; lan_ip bị xoá vì có thể do người giữ key cũ báo lên.
+// lan_ip bị xoá vì có thể do người giữ key cũ báo lên.
 func TestRotateDeviceKeyInvalidatesOldKey(t *testing.T) {
 	db := testdb.Open(t)
-	if err := db.AutoMigrate(&user.User{}, &device.Device{}, &device.DeviceMember{}); err != nil {
+	if err := db.AutoMigrate(&user.User{}, &device.Device{}); err != nil {
 		t.Fatal(err)
 	}
 	owner := &user.User{UserName: "owner", Email: "owner@x.vn"}
-	member := &user.User{UserName: "member", Email: "member@x.vn"}
+	other := &user.User{UserName: "other", Email: "other@x.vn"}
 	root := &user.User{UserName: "root", Email: "root@x.vn", Role: "admin"}
-	for _, u := range []*user.User{owner, member, root} {
+	for _, u := range []*user.User{owner, other, root} {
 		if err := db.Create(u).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -74,18 +74,14 @@ func TestRotateDeviceKeyInvalidatesOldKey(t *testing.T) {
 	}
 	id := uint(created["device_id"].(float64))
 	oldKey := created["device_key"].(string)
-	_, share := call("POST", fmt.Sprintf("/devices/%d/share", id), "", token(owner))
-	if code, _ := call("POST", "/devices/join", `{"code":"`+share["qr_content"].(string)+`"}`, token(member)); code != 200 {
-		t.Fatalf("join: %d", code)
-	}
 	if heartbeat(oldKey) != 204 {
 		t.Fatal("heartbeat bang key cu truoc khi doi phai thanh cong")
 	}
 
-	// thành viên không được đổi key (403), người ngoài / admin đi đường /devices thường cũng không (404)
+	// người khác không đổi được key, admin đi đường /devices thường cũng không (404)
 	path := fmt.Sprintf("/devices/%d/rotate-key", id)
-	if code, _ := call("POST", path, "", token(member)); code != 403 {
-		t.Fatalf("thanh vien doi key: %d, want 403", code)
+	if code, _ := call("POST", path, "", token(other)); code != 404 {
+		t.Fatalf("nguoi khac doi key: %d, want 404", code)
 	}
 	if code, _ := call("POST", path, "", token(root)); code != 404 {
 		t.Fatalf("admin goi /devices/:id/rotate-key: %d, want 404 (admin dung /admin/devices)", code)
@@ -106,16 +102,6 @@ func TestRotateDeviceKeyInvalidatesOldKey(t *testing.T) {
 	if heartbeat(newKey) != 204 {
 		t.Fatal("key moi khong dung duoc")
 	}
-	// thành viên vẫn còn, IP mới do ESP32 báo bằng key mới hiện ra
-	if code, list := call("GET", fmt.Sprintf("/devices/%d/members", id), "", token(owner)); code != 200 {
-		t.Fatalf("members: %d %v", code, list)
-	}
-	var members int64
-	db.Model(&device.DeviceMember{}).Where("device_id = ?", id).Count(&members)
-	if members != 1 {
-		t.Fatalf("so thanh vien sau khi doi key = %d, want 1", members)
-	}
-
 	// admin đổi key qua API quản trị; user thường gọi API quản trị bị 403; thiết bị không tồn tại 404
 	adminPath := fmt.Sprintf("/admin/devices/%d/rotate-key", id)
 	if code, _ := call("POST", adminPath, "", token(owner)); code != 403 {
@@ -132,4 +118,21 @@ func TestRotateDeviceKeyInvalidatesOldKey(t *testing.T) {
 	if heartbeat(newKey) != 401 || heartbeat(adminKey) != 204 {
 		t.Fatal("sau khi admin doi: key truoc phai het hieu luc, key admin vua tao phai dung duoc")
 	}
+	updatePath := fmt.Sprintf("/admin/devices/%d", id)
+	if code, _ := call("PATCH", updatePath, `{"enabled":false}`, token(owner)); code != 403 {
+		t.Fatalf("owner disables: %d", code)
+	}
+	if code, out := call("PATCH", updatePath, `{"enabled":false}`, token(root)); code != 200 || out["enabled"] != false {
+		t.Fatalf("disable: %d %v", code, out)
+	}
+	if heartbeat(adminKey) != 403 {
+		t.Fatal("disabled key accepted")
+	}
+	if code, out := call("PATCH", updatePath, `{"enabled":true}`, token(root)); code != 200 || out["enabled"] != true {
+		t.Fatalf("enable: %d %v", code, out)
+	}
+	if heartbeat(adminKey) != 204 {
+		t.Fatal("reenabled original key rejected")
+	}
+
 }

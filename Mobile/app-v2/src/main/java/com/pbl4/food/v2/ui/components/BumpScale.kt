@@ -10,8 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
+import com.pbl4.food.v2.ui.theme.DesignWidth
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -27,9 +26,8 @@ import com.pbl4.food.v2.ui.theme.BumpTheme
  * dùng được trực tiếp. Mỗi cỡ có giới hạn trên/dưới để máy rất hẹp / rất rộng không vỡ bố cục.
  */
 object BumpScale {
-    /** Bề ngang màn theo dp mockup (BumpTheme đổi mật độ theo bề ngang realme, nên điện thoại nào cũng = 360). */
-    @Composable
-    fun w(): Float = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp().value }
+    /** Cùng một khung cho màn chính, hộp thoại và popup, kể cả khi cửa sổ rộng hơn khung. */
+    fun w(): Float = DesignWidth
 
     @Composable
     fun sp(fraction: Float, min: Float, max: Float): TextUnit = (w() * fraction).coerceIn(min, max).sp

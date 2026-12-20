@@ -75,3 +75,43 @@ func TestDeletedUserBlockedEverywhere(t *testing.T) {
 	}
 	t.Log("so route can dang nhap: " + strconv.Itoa(protected))
 }
+
+// Vai trò trong JWT cũ không giữ quyền admin sau khi DB hạ quyền; phiên cũ bị thu hồi ngay.
+func TestCurrentRoleAndTokenVersion(t *testing.T) {
+	db := testdb.Open(t)
+	if err := db.AutoMigrate(&user.User{}); err != nil {
+		t.Fatal(err)
+	}
+	u := user.User{UserName: "operator", Email: "version@example.test", Role: "admin"}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{JWT: config.JWTConfig{Secert: "test"}}
+	r := gin.New()
+	r.GET("/admin", middleware.RequireAuth(cfg), requireActiveUser(db), middleware.RequireAdmin(), func(c *gin.Context) { c.Status(204) })
+	r.GET("/me", middleware.RequireAuth(cfg), requireActiveUser(db), func(c *gin.Context) { c.Status(204) })
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, middleware.Claims{Role: "admin", RegisteredClaims: jwt.RegisteredClaims{Subject: u.UserID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))}}).SignedString([]byte("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(path string, want int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", path, nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s: %d, want %d", path, w.Code, want)
+		}
+	}
+	call("/admin", 204)
+	if err := db.Model(&u).Update("role", "user").Error; err != nil {
+		t.Fatal(err)
+	}
+	call("/admin", 403)
+	call("/me", 204)
+	if err := db.Model(&u).Update("token_version", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	call("/me", 401)
+}
