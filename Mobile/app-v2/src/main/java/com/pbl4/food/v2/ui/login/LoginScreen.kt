@@ -77,7 +77,7 @@ class LoginViewModel : ViewModel() {
 
 /**
  * Trang 14 — Đăng nhập (mockup bump-dot-D.png, khung giữa; POST /auth/login): header ← "Đăng nhập"; logo S 0,5W;
- * ô Email, ô Mật khẩu (icon khóa vàng nghệ); nút "Đăng nhập" vàng nghệ; nút "Google" (mở trình duyệt, MoreRoutes.openGoogleLogin);
+ * ô Email, ô Mật khẩu (icon khóa vàng nghệ); nút "Đăng nhập" vàng nghệ; nút "Google" (chọn tài khoản qua Credential Manager);
  * "Đăng ký" gạch chân. Địa chỉ máy chủ (API_URL lúc build) hiện ở Cài đặt, chỉ bản debug (SUA-TRANG-10-17).
  * [serverUrl] giữ trong tham số để không đổi chỗ gọi.
  */
@@ -99,7 +99,7 @@ fun LoginScreen(
     var email by rememberSaveable { mutableStateOf(initialEmail) }
     var password by rememberSaveable { mutableStateOf(initialPassword) }
     AuthScaffold(R.string.login_title, onBack, modifier) { w ->
-        BumpLogo(w * 0.5f)
+        BumpLogo(w * if (com.pbl4.food.v2.ui.theme.LocalFrameHeight.current < 590f) 0.23f else 0.5f)
         BumpTextField(
             email, { email = it }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.login_email),
             icon = BumpIcons.Mail, iconFill = com.pbl4.food.v2.ui.auth.MailCream,

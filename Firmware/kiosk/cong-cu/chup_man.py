@@ -4,7 +4,7 @@ Giao thuc (phan_cung.cpp): "\\nSNAP <ten> <w> <h> <stride> <so_byte> <crc32>\\n"
 115200 baud: ~14 giay / anh 320x240.
 
 Chay:
-  python -I chup_man.py COM6                 # du 7 man x 3 ngon ngu = 21 anh -> ../chup/<man>-<nn>.png
+  python -I chup_man.py COM6                 # du 8 man x 3 ngon ngu = 24 anh -> ../chup/<man>-<nn>.png
   python -I chup_man.py COM6 --chi "1 2" --nn v   # chi chup man 1, 2 bang tieng Viet
 """
 import argparse, binascii, os, sys, time
@@ -13,7 +13,7 @@ from PIL import Image
 
 GOC = os.path.dirname(os.path.abspath(__file__))
 RA = os.path.join(GOC, "..", "chup")
-TEN_MAN = ["khoi-dong", "cho-trong", "cho-co-mon", "dang-quet", "ket-qua", "chua-ro", "mat-ket-noi"]
+TEN_MAN = ["khoi-dong", "cho-trong", "cho-co-mon", "dang-quet", "ket-qua", "chua-ro", "mat-ket-noi", "ma-qr"]
 # cho them sau khi man hien (giay): Khoi dong chup luc thanh dang chay; Dang quet chup luc 3 cham / so 5 (giong mockup)
 CHO_THEM = {0: 0.6, 3: 3.6}
 
@@ -93,7 +93,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("port")
-    ap.add_argument("--chi", default="0 1 2 3 4 5 6", help="cac man can chup (so 0-6)")
+    ap.add_argument("--chi", default="0 1 2 3 4 5 6 7", help="cac man can chup (so 0-7)")
     ap.add_argument("--nn", default="v e j", help="ngon ngu: v e j")
     a = ap.parse_args()
     c = Cong(a.port)

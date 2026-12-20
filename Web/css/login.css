@@ -1,5 +1,10 @@
 @import './shared/style.css';
 
+/* Trang đăng nhập chuyển hướng ngay khi đã có phiên, không chạy hiệu ứng đổi trang. */
+@view-transition {
+  navigation: none;
+}
+
 /* màn hình thấp (laptop 1366×768 trừ thanh trình duyệt, điện thoại xoay ngang): thu gọn khoảng cách dọc */
 @custom-variant short (@media (max-height: 800px));
 

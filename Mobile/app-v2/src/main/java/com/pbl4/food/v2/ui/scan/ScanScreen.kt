@@ -30,7 +30,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.pluralStringResource
+import com.pbl4.food.v2.ui.i18n.pluralStringResource
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -208,7 +208,7 @@ internal fun CameraChip(name: String, online: Boolean, onClick: () -> Unit, modi
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(painterResource(BumpIcons.Camera), contentDescription = null, tint = c.paper, modifier = Modifier.size(26.dp))
-        Text(name, style = BumpTheme.typography.heading, color = c.paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(name, Modifier.weight(1f, fill = false), style = BumpTheme.typography.heading, color = c.paper, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Box(
             Modifier
                 .size(14.dp)

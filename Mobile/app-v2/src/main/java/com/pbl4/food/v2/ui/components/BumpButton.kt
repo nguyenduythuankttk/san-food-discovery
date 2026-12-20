@@ -22,7 +22,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,27 +66,40 @@ fun BumpButton(
             .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
-    if (loading) {
-        androidx.compose.material3.CircularProgressIndicator(
-            color = c.ink, trackColor = c.turmeric, strokeWidth = 3.5.dp, modifier = Modifier.size(BumpScale.dp(0.11f, 34f, 46f)),
-        )
-        return@Box
+        if (loading) {
+            androidx.compose.material3.CircularProgressIndicator(
+                color = c.ink, trackColor = c.turmeric, strokeWidth = 3.5.dp, modifier = Modifier.size(BumpScale.dp(0.11f, 34f, 46f)),
+            )
+            return@Box
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        ) {
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = c.contentOn(c.turmeric), modifier = Modifier.size(22.dp))
+            FittedLabel(
+                text, buttonText().copy(fontSize = textSize ?: BumpScale.button(), color = c.contentOn(c.turmeric)),
+                Modifier.weight(1f, fill = false),
+            )
+            if (trailingText != null) Text(trailingText, style = buttonText(), color = c.contentOn(c.turmeric))
+        }
     }
-    if (trailingText != null) Text(trailingText, style = buttonText(), color = c.contentOn(c.turmeric), modifier = Modifier.align(Alignment.CenterEnd))
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-    ) {
-        if (icon != null) Icon(painterResource(icon), contentDescription = null, tint = c.contentOn(c.turmeric), modifier = Modifier.size(22.dp))
-        Text(
-            text,
-            style = if (textSize != null) buttonText().copy(fontSize = textSize, lineHeight = textSize * 1.2f) else buttonText(),
-            color = c.contentOn(c.turmeric),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-    }
+}
+
+/** Chỉ co nhãn trong khung hữu hạn, không thay đổi cỡ chữ hệ thống của phần nội dung. */
+@Composable
+internal fun FittedLabel(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    align: TextAlign = TextAlign.Center,
+    maxLines: Int = 1,
+) {
+    BasicText(
+        text, modifier = modifier, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+        style = style.copy(textAlign = align, lineHeight = 1.18.em),
+        autoSize = TextAutoSize.StepBased(minFontSize = minOf(14f, style.fontSize.value).sp, maxFontSize = style.fontSize),
+    )
 }
 
 /** Chữ nút chính / nút viền: chữ hẹp Bold 0,072W (24–30sp, SUA-LAN-2 mục 2). */

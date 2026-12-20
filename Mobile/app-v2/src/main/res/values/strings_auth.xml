@@ -3,6 +3,11 @@
 <!-- Chuỗi Trang 13 Màn chào, 14 Đăng nhập, 18 Đăng ký, 19 Xác thực email. Bản gốc tiếng Việt. -->
 <resources>
     <string name="login_google">Google</string>
+    <string name="google_unavailable">Hãy thêm tài khoản Google và cập nhật Dịch vụ Google Play trên máy.</string>
+    <string name="google_admin">Quản trị viên cần đăng nhập bằng email và mật khẩu.</string>
+    <string name="google_email">Chưa thể liên kết tài khoản Google này. Hãy dùng email và mật khẩu.</string>
+    <string name="google_retry">Đăng nhập Google chưa thành công. Hãy thử lại hoặc dùng email.</string>
+    <string name="google_config">Đăng nhập Google cần máy chủ HTTPS có cấu hình Google. Hãy dùng email.</string>
     <string name="register_title">Đăng ký</string>
     <string name="register_name">Tên</string>
     <string name="register_button">Đăng ký</string>

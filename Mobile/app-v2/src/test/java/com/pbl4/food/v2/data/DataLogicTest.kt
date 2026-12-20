@@ -33,30 +33,13 @@ class DataLogicTest {
     }
 
     @Test
-    fun deviceLatestOnlyNewFinishedPressCounts() {
-        val t1 = "2026-11-17T10:00:00.123Z"
-        val t2 = "2026-11-17T10:05:00.456Z"
-        // mở Trang 4 khi lượt t1 đã xong -> t1 làm mốc, kết quả cũ không mở lại Trang 7
-        val old = DeviceLatest(DeviceLatest.NOT_RECOGNIZED, t1, null)
-        assertEquals(t1, old.baseline())
-        assertFalse(old.isNewOutcome(old.baseline()))
-        // bấm Quét lần mới: đang quét chưa tính, xong (chưa rõ / chốt) mới tính
-        assertFalse(DeviceLatest(DeviceLatest.SCANNING, t2, null).isNewOutcome(t1))
-        assertTrue(DeviceLatest(DeviceLatest.NOT_RECOGNIZED, t2, null).isNewOutcome(t1))
-        assertTrue(DeviceLatest(DeviceLatest.CONFIRMED, t2, null).isNewOutcome(t1))
-        // mở màn giữa lúc máy đang quét: không làm mốc -> kết quả của chính lượt đó vẫn hiện
-        val running = DeviceLatest(DeviceLatest.SCANNING, t1, null)
-        assertNull(running.baseline())
-        assertTrue(DeviceLatest(DeviceLatest.NOT_RECOGNIZED, t1, null).isNewOutcome(running.baseline()))
-        // chưa bấm lần nào (idle) không bao giờ mở màn
-        assertFalse(DeviceLatest(DeviceLatest.IDLE, null, null).isNewOutcome(null))
-    }
-
-    @Test
     fun errorMessagesMatchExactServerStrings() {
         assertEquals(R.string.error_invalid_login, ErrorMessages.of(ApiException(401, "invalid email or password")))
         assertEquals(R.string.error_network, ErrorMessages.of(ApiException(0, HttpClient.NETWORK)))
         assertEquals(R.string.error_ai_unavailable, ErrorMessages.of(ApiException(502, "AI service unavailable")))
+        // QR kiosk (POST /scans/claim): câu riêng, không rơi về câu chung 404 / 409
+        assertEquals(R.string.error_claim_invalid, ErrorMessages.of(ApiException(404, "invalid or expired claim code")))
+        assertEquals(R.string.error_claim_taken, ErrorMessages.of(ApiException(409, "scan already claimed")))
         // câu riêng thay cho câu chung theo mã (400 / 429 / 503)
         assertEquals(R.string.error_too_many_requests, ErrorMessages.of(ApiException(429, "too many requests")))
         assertEquals(R.string.error_malformed_request, ErrorMessages.of(ApiException(400, "malformed request")))

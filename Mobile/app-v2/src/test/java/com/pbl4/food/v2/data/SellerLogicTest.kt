@@ -1,5 +1,8 @@
 package com.pbl4.food.v2.data
 
+import androidx.compose.ui.text.AnnotatedString
+import com.pbl4.food.v2.ui.seller.DongPrice
+import com.pbl4.food.v2.ui.seller.priceInput
 import com.pbl4.food.v2.ui.seller.POSTER_H
 import com.pbl4.food.v2.ui.seller.POSTER_W
 import com.pbl4.food.v2.ui.seller.formatPrice
@@ -61,5 +64,36 @@ class SellerLogicTest {
         // A6 = 105 x 148 mm; đủ 300 dpi khi in (≥ 1240 x 1748 px)
         assertTrue(Math.abs(posterAspect() - 105f / 148f) < 0.005f)
         assertTrue(POSTER_W >= 1240 && POSTER_H >= 1748)
+    }
+
+    @Test
+    fun priceKeepsCursorThroughGroupingAndSuffix() {
+        for ((raw, expected) in listOf(
+            "" to "", "0" to "0 đ", "359" to "359 đ", "3599" to "3.599 đ",
+            "35990" to "35.990 đ", "123456" to "123.456 đ", "1000000" to "1.000.000 đ",
+            "00001234" to "00.001.234 đ", "99999999" to "99.999.999 đ",
+        )) {
+            val formatted = DongPrice.filter(AnnotatedString(raw))
+            assertEquals(expected, formatted.text.text)
+            val mapping = formatted.offsetMapping
+            for (i in 0..raw.length) {
+                val pos = mapping.originalToTransformed(i)
+                assertEquals(raw.take(i), expected.take(pos).filter(Char::isDigit))
+                assertEquals(i, mapping.transformedToOriginal(pos))
+            }
+            for (pos in 0..expected.length) {
+                assertEquals(expected.take(pos).count(Char::isDigit), mapping.transformedToOriginal(pos))
+            }
+        }
+    }
+
+    @Test
+    fun pricePasteAndBoundsNeverTruncate() {
+        assertEquals("35990", priceInput("35.990 đ"))
+        assertEquals(1L, parsePrice("1"))
+        assertEquals(99_999_999L, parsePrice("99.999.999"))
+        for (value in listOf("0", "-35990", "35.99", "abc12", "100000000", "111222333444555666777")) {
+            assertNull(value, parsePrice(value))
+        }
     }
 }

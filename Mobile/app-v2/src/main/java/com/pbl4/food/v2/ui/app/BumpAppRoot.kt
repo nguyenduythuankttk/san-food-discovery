@@ -11,6 +11,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -29,18 +30,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
+import com.pbl4.food.v2.ui.i18n.menuSizeNames
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextAlign
+import com.pbl4.food.v2.BuildConfig
 import com.pbl4.food.v2.R
+import com.pbl4.food.v2.ui.components.BumpDialog
+import com.pbl4.food.v2.ui.components.BumpScale
+import com.pbl4.food.v2.ui.theme.BumpTheme
 import com.pbl4.food.v2.data.AppGraph
+import com.pbl4.food.v2.data.jwtSubject
 import com.pbl4.food.v2.data.AppLanguage
 import com.pbl4.food.v2.ui.i18n.currentAppLanguage
 import com.pbl4.food.v2.data.LocationReader
 import com.pbl4.food.v2.data.Store
 import com.pbl4.food.v2.data.Scan
-import com.pbl4.food.v2.ui.common.RemoteImage
 import com.pbl4.food.v2.ui.common.StatusScreen
 import com.pbl4.food.v2.ui.components.BumpTab
 import com.pbl4.food.v2.ui.components.ContentLang
@@ -50,18 +59,18 @@ import com.pbl4.food.v2.ui.detail.allergenNames
 import com.pbl4.food.v2.ui.detail.vegetarianName
 import com.pbl4.food.v2.ui.result.ResultScreen
 import com.pbl4.food.v2.ui.result.ResultUiState
-import com.pbl4.food.v2.ui.scan.ScanScreen
-import com.pbl4.food.v2.ui.scan.ScanUiState
 import com.pbl4.food.v2.ui.stores.NearbyStoresScreen
 import com.pbl4.food.v2.ui.stores.StoreCardScreen
 import com.pbl4.food.v2.ui.stores.buildNearbyStores
 import com.pbl4.food.v2.ui.stores.buildStoreCard
+import com.pbl4.food.v2.ui.stores.recommendedRows
 import com.pbl4.food.v2.ui.unknown.UnknownScreen
 import com.pbl4.food.v2.ui.unknown.UnknownUiState
 
 /** Các màn trong luồng demo. Điều hướng tự viết (chưa dùng thư viện): 1 ngăn xếp màn, nút back bỏ màn trên cùng. */
 sealed interface Route {
-    data object Scan : Route
+    /** "Máy quét": quét QR trên màn kiosk để lấy kết quả về tài khoản (thay Trang 4 cũ, 19/11) */
+    data object KioskQr : Route
     /** Quét món bằng camera điện thoại (luồng phụ, HOP-DONG-API mục 2) */
     data object PhoneScan : Route
     data class Result(val scan: com.pbl4.food.v2.data.Scan) : Route
@@ -98,23 +107,38 @@ sealed interface Route {
     data class StoreForm(val edit: Boolean) : Route
     /** Nhận quán có sẵn (Thẻ quán, nút "Đây là quán của tôi") */
     data class ClaimStore(val storeId: Long, val storeName: String) : Route
+    /** Đánh giá quán (nút sao ở Trang 9) / món (hàng sao ở Trang 6). [sticker] = mã sticker món, null với quán; [lang] = tiếng của [name]. */
+    data class Reviews(
+        val target: com.pbl4.food.v2.data.ReviewTarget,
+        val id: Long,
+        val name: String,
+        val sticker: String? = null,
+        val lang: String = "vi",
+    ) : Route
 }
 
 /**
- * Gốc của app (luồng demo khi bảo vệ): đăng nhập -> Trang 4 Nhận diện (đọc scan mới nhất) -> camera chốt món ->
+ * Gốc của app (luồng demo khi bảo vệ): đăng nhập -> quét món (điện thoại, hoặc QR trên màn kiosk sau khi kiosk chốt) ->
  * Trang 5 Kết quả (recognized) hoặc Trang 7 Chưa rõ -> "Chi tiết" -> Trang 6 (GET /foods/:id).
  * Trang 5 / Trang 6 "Tìm quán" -> Trang 8 Quán gần đây (quán có món đó) -> bấm quán -> Trang 9 Thẻ quán -> sticker món -> Trang 6.
  * Chưa đăng nhập: Trang 13 Màn chào (lần đầu) -> Trang 14 Đăng nhập <-> Trang 18 Đăng ký -> Trang 19 OTP ([SignedOutRoot]).
  * Đã đăng nhập, mở vào Home. 5 tab (người dùng chốt 13/11): nhà = Home, la bàn = Trang 10 Ba miền, chat = Trang 12
  * Cộng đồng, chuông = Thông báo (chưa có API: màn trống), người = Trang 11 Hồ sơ.
- * Home: nút vuông máy ảnh -> quét bằng camera điện thoại (bấm thẻ camera ở đó -> Trang 4 camera ESP32); nút "Thẻ quán"
- * -> Trang 8 (mọi quán); ô tìm kiếm -> Trang 16 (nút QR -> Trang 17; QR dán tại quán -> check-in -> Trang 9).
+ * Home: nút vuông máy ảnh -> quét bằng camera điện thoại (bấm thẻ camera ở đó -> màn "Máy quét": quét QR kiosk);
+ * nút "Thẻ quán" -> Trang 8 (mọi quán); ô tìm kiếm -> Trang 16 (nút QR -> Trang 17; QR dán tại quán -> check-in ->
+ * Trang 9; QR kiosk -> kết quả).
  * Nút ☰ ở Home / Ba miền / Hồ sơ / Cộng đồng / Thông báo -> ngăn kéo Menu (mockup bump-man-thieu-1): Bản đồ, Ba miền,
  * Hồ sơ, Cộng đồng, Cài đặt, Giới thiệu (chưa có màn: báo "chưa có").
  */
 @Composable
 fun BumpAppRoot() {
     val session by AppGraph.auth.session.collectAsStateWithLifecycle()
+    // ViewModel sống theo Activity: đổi người (đăng xuất / đăng nhập) thì bỏ hết, kẻo người sau thấy dữ liệu người trước
+    // (tên ở Sửa hồ sơ, chip "Gần đây"…). Gia hạn token cùng người thì giữ. Phải bỏ trước khi các màn dưới lấy ViewModel.
+    val vmStore = checkNotNull(LocalViewModelStoreOwner.current).viewModelStore
+    val userId = session?.let { jwtSubject(it.access) }
+    var vmUser by remember { mutableStateOf(userId) }
+    if (vmUser != userId) { vmStore.clear(); vmUser = userId }
     if (session == null) {
         SignedOutRoot() // tự xin quyền mạng nội bộ sau màn chào
         return
@@ -125,7 +149,13 @@ fun BumpAppRoot() {
     val stack = remember { mutableStateListOf<Route>(Route.Home) }
     fun push(route: Route) = stack.add(route)
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun resetTo(route: Route) { stack.clear(); stack.add(route) }
+    // bảng tin (cùng ViewModel với CommunityRoute) chỉ đọc lại khi vào từ tab / menu; quay lại từ chi tiết bài thì giữ
+    // danh sách, vì chi tiết đã sửa / bỏ bài ngay trên đó (feed.replace / feed.remove)
+    val feedVm: CommunityViewModel = viewModel()
+    fun resetTo(route: Route) {
+        if (route == Route.Community && stack.lastOrNull() != Route.Community) feedVm.load()
+        stack.clear(); stack.add(route)
+    }
     // claim "role" của access token: đổi khi gia hạn token (vd vừa thành chủ quán)
     val isSeller = remember(session) { AppGraph.auth.currentRole() == "seller" }
 
@@ -145,26 +175,30 @@ fun BumpAppRoot() {
         }
     }
     val openSettings: () -> Unit = { push(Route.Settings) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val openMenu: () -> Unit = { menuOpen = true }
     BackHandler(enabled = stack.size > 1 && !menuOpen) { pop() }
     // cùng ViewModel với SearchRoute (theo Activity): mở Tìm kiếm từ Trang chủ thì ô trống, quay lại từ kết quả thì giữ từ khoá
     val searchVm: SearchViewModel = viewModel()
+    // lượt quét kiosk vừa nhận qua QR: thay màn quét mã bằng Trang 5 / Trang 7 (back về màn trước đó, không mở lại máy quét)
+    val openClaimed: (Scan) -> Unit = { scan ->
+        stack.removeAt(stack.lastIndex)
+        push(scanRoute(scan))
+    }
 
     Box(Modifier.fillMaxSize()) {
     when (val route = stack.last()) {
         Route.PhoneScan -> PhoneScanRoute(
             onBack = ::pop,
             onTab = onTab,
-            onUseKiosk = { push(Route.Scan) },
-            onResult = { scan -> stack.removeAt(stack.lastIndex); push(Route.Result(scan)) },
+            onUseKiosk = { push(Route.KioskQr) },
+            onResult = { scan -> stack.removeAt(stack.lastIndex); push(scanRoute(scan, fromPhone = true)) },
             onNotRecognized = { scan -> stack.removeAt(stack.lastIndex); push(Route.Unknown(scan, fromPhone = true)) },
             onMessage = { toast(context, it) },
         )
 
-        Route.Scan -> LiveScanRoute(onBack = { resetTo(Route.Home) }, onTab = onTab) { scan ->
-            push(if (scan.recognized && scan.results.isNotEmpty()) Route.Result(scan) else Route.Unknown(scan))
-        }
+        Route.KioskQr -> QrRoute(onBack = ::pop, onStore = { id, already -> push(Route.StoreCard(id, already)) }, onScanResult = openClaimed, kiosk = true)
 
         is Route.Result -> {
             val scan = route.scan
@@ -210,7 +244,7 @@ fun BumpAppRoot() {
                 UnknownUiState(confidence = scan.results.firstOrNull()?.confidence ?: 0f, threshold = scan.threshold),
                 onBack = ::pop,
                 onNotifications = { onTab(BumpTab.Notifications) },
-                // về Trang 4 chờ lần chốt tiếp theo; quét bằng điện thoại thì mở lại màn quét (phiên mới)
+                // lượt quét kiosk: về màn trước (quét lại trên kiosk); quét bằng điện thoại thì mở lại màn quét (phiên mới)
                 onRescan = { if (route.fromPhone) { stack.removeAt(stack.lastIndex); push(Route.PhoneScan) } else pop() },
             )
         }
@@ -220,6 +254,12 @@ fun BumpAppRoot() {
             onBack = ::pop,
             onTab = onTab,
             onFindStores = { id, name, lang -> push(Route.Stores(id, name, lang)) },
+            onReviews = { push(it) },
+            onStore = { push(Route.StoreCard(it)) },
+        )
+
+        is Route.Reviews -> com.pbl4.food.v2.ui.reviews.ReviewsRoute(
+            route.target, route.id, route.name, onBack = ::pop, sticker = route.sticker, nameLang = route.lang,
         )
 
         is Route.Stores -> StoresRoute(
@@ -232,6 +272,7 @@ fun BumpAppRoot() {
         is Route.StoreCard -> StoreCardRoute(
             route.storeId, onBack = ::pop, onDish = { push(Route.Detail(it)) }, alreadyCheckedIn = route.alreadyCheckedIn,
             onClaim = if (isSeller) { store -> push(Route.ClaimStore(store.id, store.name)) } else null,
+            onReviews = { store -> push(Route.Reviews(com.pbl4.food.v2.data.ReviewTarget.Store, store.id, store.name)) },
         )
 
         Route.Home -> HomeRoute(
@@ -264,6 +305,7 @@ fun BumpAppRoot() {
             onEdit = { push(Route.StoreForm(edit = true)) },
             onOpenCard = { push(Route.StoreCard(it)) },
             onSuggestFood = { push(Route.FoodSuggest()) },
+            onClaim = { id, name -> push(Route.ClaimStore(id, name)) },
         )
 
         is Route.StoreForm -> com.pbl4.food.v2.ui.seller.StoreFormRoute(route.edit, onBack = ::pop, onSaved = ::pop)
@@ -287,7 +329,7 @@ fun BumpAppRoot() {
 
         is Route.FoodSuggest -> com.pbl4.food.v2.ui.suggest.FoodSuggestRoute(route.prefill, onBack = ::pop)
 
-        Route.Qr -> QrRoute(onBack = ::pop, onStore = { id, already -> push(Route.StoreCard(id, already)) }, onCamera = { push(Route.Scan) })
+        Route.Qr -> QrRoute(onBack = ::pop, onStore = { id, already -> push(Route.StoreCard(id, already)) }, onScanResult = openClaimed)
 
         // Cần backend: chưa có API thông báo -> danh sách rỗng (màn trống)
         Route.Notifications -> NotificationsScreen(NotificationsUiState(), onMenu = openMenu, onOpen = {}, onSelectTab = onTab)
@@ -315,53 +357,47 @@ fun BumpAppRoot() {
                 MenuItem.Settings -> if (current != Route.Settings) push(Route.Settings)
                 MenuItem.Suggest -> if (current !is Route.FoodSuggest) push(Route.FoodSuggest())
                 MenuItem.MyStore -> if (current != Route.MyStore) push(Route.MyStore)
-                MenuItem.About -> toast(context, R.string.common_not_supported) // chưa có mockup màn Giới thiệu
+                MenuItem.About -> showAbout = true
             }
         },
         onDismiss = { menuOpen = false },
     )
-    }
-}
-
-@Composable
-private fun LiveScanRoute(onBack: () -> Unit, onTab: (BumpTab) -> Unit, onNewScan: (Scan) -> Unit) {
-    val vm: LiveScanViewModel = viewModel()
-    remember { vm.resume(); true } // trước collectAsState: mở lại Trang 4 không còn tạm dừng
-    val state by vm.state.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.watch(onNewScan) }
-    val title = stringResource(R.string.scan_title)
-    when {
-        state.loading -> StatusScreen(title, null, loading = true, onBack = onBack, selectedTab = BumpTab.Explore, onSelectTab = onTab)
-        state.errorRes != null && state.camera == null ->
-            StatusScreen(title, stringResource(state.errorRes!!), onBack = onBack, selectedTab = BumpTab.Explore, onSelectTab = onTab)
-        state.noCamera -> StatusScreen(title, stringResource(R.string.scan_no_camera), onBack = onBack, selectedTab = BumpTab.Explore, onSelectTab = onTab)
-        else -> {
-            val camera = state.camera
-            val image = state.latestImageUrl
-            ScanScreen(
-                ScanUiState(
-                    cameraName = camera?.name ?: "",
-                    cameraOnline = camera?.isOnline(System.currentTimeMillis()) == true && state.errorRes == null,
-                    topLabel = null, // chỉ biết món khi đã chốt (luồng stream) -> lúc đó chuyển sang Trang 5
-                    topConfidence = 0f,
-                    confirmedFrames = 0,
-                    scanning = !state.paused,
-                ),
-                onBack = onBack,
-                onNotifications = { onTab(BumpTab.Notifications) },
-                onToggleScan = vm::togglePause,
-                onPickCamera = {}, // chọn camera khác: chờ mockup
-                onSelectTab = onTab,
-                cameraImage = image?.let { url -> { RemoteImage(url, null, Modifier.fillMaxSize()) } },
+    if (showAbout) {
+        BumpDialog(
+            title = stringResource(R.string.menu_about),
+            onDismiss = { showAbout = false },
+            confirmText = stringResource(R.string.common_close),
+            onConfirm = { showAbout = false },
+        ) {
+            Text(
+                stringResource(R.string.about_san, BuildConfig.VERSION_NAME),
+                textAlign = TextAlign.Center, color = BumpTheme.colors.ink, style = BumpTheme.typography.label,
+                fontSize = BumpScale.small(),
             )
         }
     }
+    }
 }
 
 @Composable
-private fun FoodDetailRoute(foodId: Long, onBack: () -> Unit, onTab: (BumpTab) -> Unit, onFindStores: (Long, String, String) -> Unit) {
+private fun FoodDetailRoute(
+    foodId: Long,
+    onBack: () -> Unit,
+    onTab: (BumpTab) -> Unit,
+    onFindStores: (Long, String, String) -> Unit,
+    onReviews: (Route.Reviews) -> Unit,
+    onStore: (Long) -> Unit,
+) {
     val vm: FoodDetailViewModel = viewModel(key = "food-$foodId")
     val context = LocalContext.current
+    // A11: 3 quán gợi ý. Có quyền vị trí thì gửi toạ độ; chưa có quyền thì current() trả null, server bỏ phần khoảng cách
+    val recVm: RecommendViewModel = viewModel(key = "recommend-$foodId")
+    LaunchedEffect(foodId) {
+        val me = runCatching { LocationReader.current(context) }.getOrNull()
+        // Trạng thái còn bán có thể đã đổi khi rời thẻ món (ví dụ chủ quán vừa bật lại một cỡ).
+        recVm.load(foodId, me?.latitude, me?.longitude, force = true)
+    }
+    val rec by recVm.state.collectAsStateWithLifecycle()
     // A7: nội dung theo ngôn ngữ app (?lang=); hàng VI / EN / JA đổi ngôn ngữ cả app nên món tải lại theo.
     // App dùng tiếng ngoài VI / EN / JA: tải tiếng Việt, màn hình dịch máy khi hiển thị.
     val requested = ContentLang.entries.firstOrNull { it.code == java.util.Locale.forLanguageTag(currentAppLanguage()).language }
@@ -384,6 +420,9 @@ private fun FoodDetailRoute(foodId: Long, onBack: () -> Unit, onTab: (BumpTab) -
                 vegetarian = remember(food.vegetarian, lang) { vegetarianName(context, food.vegetarian, lang.code) },
                 requestedLang = requested,
                 stickerKey = food.label ?: food.nameVi ?: food.name,
+                rating = state.reviews?.rating ?: 0f,
+                ratingCount = state.reviews?.ratingCount,
+                stores = remember(rec.stores) { recommendedRows(rec.stores) },
             ),
             onBack = onBack,
             onToggleSave = vm::toggleSave,
@@ -391,6 +430,15 @@ private fun FoodDetailRoute(foodId: Long, onBack: () -> Unit, onTab: (BumpTab) -
             onFindStores = { onFindStores(food.id, food.name, ContentLang.of(food.lang).code) },
             onSelectTab = onTab,
             onNotifications = { onTab(BumpTab.Notifications) },
+            onReviews = {
+                onReviews(
+                    Route.Reviews(
+                        com.pbl4.food.v2.data.ReviewTarget.Food, food.id, food.name,
+                        sticker = food.label ?: food.nameVi ?: food.name, lang = ContentLang.of(food.lang).code,
+                    ),
+                )
+            },
+            onStore = onStore,
         )
         state.loading -> StatusScreen(title, null, loading = true, onBack = onBack)
         else -> StatusScreen(title, state.errorRes?.let { stringResource(it) }, onBack = onBack, onRetry = { vm.load(foodId, lang.code, force = true) })
@@ -443,7 +491,7 @@ private fun StoresRoute(route: Route.Stores, onBack: () -> Unit, onTab: (BumpTab
 }
 
 /**
- * Trang 9. Tim = yêu thích quán (API). Ruy băng = sưu tầm thẻ: CHƯA có API, chỉ nhớ trong lúc mở app.
+ * Trang 9. Tim = yêu thích quán (API). Ruy băng = sưu tầm thẻ trên máy theo tài khoản.
  * "Chỉ đường": mở ứng dụng bản đồ trên máy (geo:), máy không có thì mở Google Maps trên trình duyệt.
  */
 /**
@@ -485,16 +533,21 @@ private fun StoreCardRoute(
     alreadyCheckedIn: Boolean = false,
     /** khác null (chủ quán): quán chưa có chủ thì hiện nút "Đây là quán của tôi" */
     onClaim: ((Store) -> Unit)? = null,
+    onReviews: (Store) -> Unit = {},
 ) {
     val vm: StoreCardViewModel = viewModel(key = "store-$storeId")
     LaunchedEffect(storeId) { vm.load(storeId) }
     val state by vm.state.collectAsStateWithLifecycle()
-    // chủ quán đã có quán / đang chờ duyệt nhận quán: ẩn nút nhận quán (màn Nhận quán chỉ báo "đã có quán"); lỗi mạng thì vẫn hiện
+    // chủ quán đã có quán / đang chờ duyệt nhận quán: ẩn nút nhận quán (màn Nhận quán chỉ báo "đã có quán"); bị từ chối thì
+    // gửi lại được (server thay yêu cầu cũ); lỗi mạng thì vẫn hiện
     val canClaim by produceState(false, onClaim != null) {
-        value = onClaim != null && (runCatching { AppGraph.seller.myStore() }.getOrNull()?.let { it.store == null && it.claim == null } ?: true)
+        value = onClaim != null && (runCatching { AppGraph.seller.myStore() }.getOrNull()?.let { it.store == null && it.claim?.rejected != false } ?: true)
     }
     val context = LocalContext.current
-    var collected by rememberSaveable(storeId) { mutableStateOf(false) }
+    val userId = AppGraph.auth.currentUserId()
+    var collected by remember(userId, storeId) {
+        mutableStateOf(userId != null && AppGraph.settings.isCollected(userId, storeId))
+    }
     // vừa quét QR quán đã check-in trước đó (mockup bump-man-moi-2 màn 2): dấu "ĐÃ ĐẾN" + thông báo đáy ≈ 4 giây
     var showNotice by rememberSaveable(storeId) { mutableStateOf(alreadyCheckedIn) }
     LaunchedEffect(showNotice) { if (showNotice) { kotlinx.coroutines.delay(4_000); showNotice = false } }
@@ -504,14 +557,20 @@ private fun StoreCardRoute(
     val store = state.store
     when {
         store != null -> StoreCardScreen(
-            buildStoreCard(store, state.menu, state.isFavorite, collected) { open, close -> String.format(hoursFormat, open, close) }
+            buildStoreCard(store, state.menu, state.isFavorite, collected, menuSizeNames(state.sizeNames)) { open, close -> String.format(hoursFormat, open, close) }
                 .copy(visited = state.visited || alreadyCheckedIn, notice = notice.takeIf { showNotice }),
             onBack = onBack,
             onToggleFavorite = vm::toggleFavorite,
             onDirections = { openDirections(context, store) },
-            onToggleCollect = { collected = !collected },
+            onToggleCollect = {
+                if (userId != null) {
+                    collected = !collected
+                    AppGraph.settings.setCollected(userId, storeId, collected)
+                }
+            },
             onDish = { onDish(it.foodId) },
             onClaim = onClaim?.takeIf { !store.hasOwner && canClaim }?.let { claim -> { claim(store) } },
+            onReviews = { onReviews(store) },
         )
         state.loading -> StatusScreen(title, null, loading = true, onBack = onBack)
         else -> StatusScreen(title, state.errorRes?.let { stringResource(it) }, onBack = onBack, onRetry = { vm.load(storeId, force = true) })
@@ -522,11 +581,11 @@ private fun openDirections(context: Context, store: Store) = openDirections(cont
 
 /** Mở ứng dụng bản đồ trên máy (geo:), không có thì Google Maps trên trình duyệt. Dùng cả ở màn "Bạn đang ở xa quán". */
 internal fun openDirections(context: Context, latitude: Double, longitude: Double, name: String) {
-    val geo = Uri.parse("geo:$latitude,$longitude?q=$latitude,$longitude(${Uri.encode(name)})")
+    val geo = "geo:$latitude,$longitude?q=$latitude,$longitude(${Uri.encode(name)})".toUri()
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, geo))
     } catch (_: ActivityNotFoundException) {
-        val web = Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude")
+        val web = "https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude".toUri()
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, web)) }
     }
 }

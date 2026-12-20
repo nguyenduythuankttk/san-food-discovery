@@ -12,7 +12,9 @@
     <string name="suggest_already">Bạn đã gợi ý “%1$s” rồi.</string>
     <string name="suggest_name_required">Nhập tên món.</string>
     <string name="suggest_list_title">Mọi người đang gợi ý</string>
-    <string name="suggest_count">%1$d người gợi ý</string>
+    <plurals name="suggest_count">
+        <item quantity="other">%1$d người gợi ý</item>
+    </plurals>
     <string name="suggest_col_food">Món</string>
     <string name="suggest_col_people">Số người</string>
     <string name="suggest_me_too">Cũng muốn</string>

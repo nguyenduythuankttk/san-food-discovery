@@ -22,7 +22,13 @@ func NewRepository(db *gorm.DB, mdb *mongo.Database) *Repository {
 
 // Migrate tạo index lấy bình luận theo bài; bài đăng sắp theo _id nên dùng index có sẵn.
 func Migrate(ctx context.Context, mdb *mongo.Database) error {
-	_, err := mdb.Collection("post_comments").Indexes().CreateOne(ctx, mongo.IndexModel{
+	_, err := mdb.Collection("posts").Indexes().CreateOne(ctx, mongo.IndexModel{
+		Keys: bson.D{{Key: "user_id", Value: 1}, {Key: "_id", Value: -1}},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = mdb.Collection("post_comments").Indexes().CreateOne(ctx, mongo.IndexModel{
 		Keys: bson.D{{Key: "post_id", Value: 1}, {Key: "_id", Value: -1}},
 	})
 	return err
@@ -35,11 +41,15 @@ func page(q ListQuery) *options.FindOptionsBuilder {
 }
 
 func (r *Repository) List(ctx context.Context, q ListQuery) ([]Post, int64, error) {
-	total, err := r.posts.CountDocuments(ctx, bson.M{})
+	filter := bson.M{}
+	if q.UserID != "" {
+		filter["user_id"] = q.UserID
+	}
+	total, err := r.posts.CountDocuments(ctx, filter)
 	if err != nil {
 		return nil, 0, err
 	}
-	cur, err := r.posts.Find(ctx, bson.M{}, page(q))
+	cur, err := r.posts.Find(ctx, filter, page(q))
 	if err != nil {
 		return nil, 0, err
 	}

@@ -109,6 +109,7 @@ export async function demoApi(path, { method = 'GET', body, query } = {}) {
   }
   if ((m = path.match(/^\/admin\/training-candidates\/(\d+)$/))) {
     const i = candidates.findIndex((c) => c.scan_id === Number(m[1]))
+    if (i < 0) throw fail(409, 'scan already reviewed')
     const [c] = candidates.splice(i, 1)
     if (body.approve) samples[c.food_id].unshift({ sha1: sha(), group: `scan-${c.scan_id}`, created_at: new Date().toISOString() })
     return { scan_id: c.scan_id, training_status: body.approve ? 'approved' : 'rejected' }

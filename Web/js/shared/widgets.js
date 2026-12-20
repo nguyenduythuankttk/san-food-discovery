@@ -150,7 +150,9 @@ export async function favoriteButton(button, kind, id) {
   } catch (err) {
     if (!isApiError(err, 404)) {
       button.title = errorMessage(err)
+      setBusy(button, false)
       button.disabled = true
+      return
     }
   }
   setBusy(button, false)
@@ -324,7 +326,7 @@ export function reviewsCard({ kind, id, userId, onChange }) {
     render(body, loadingBlock('Đang tải đánh giá…'))
     let data
     try {
-      data = await api(path, { query: { page, size: PAGE_SIZE }, auth: false })
+      data = await api(path, { query: { page, size: PAGE_SIZE } }) // gửi token để server trả mine (bài của mình)
     } catch (err) {
       return showError(body, err, load)
     }
@@ -335,8 +337,7 @@ export function reviewsCard({ kind, id, userId, onChange }) {
     }
     render(card.querySelector('[data-title]'), `Đánh giá (${data.total})`)
     // mỗi người 1 đánh giá: đã có bài của mình thì chỉ cho sửa bài đó
-    // ponytail: chỉ xét trang đang xem; bài nằm trang khác thì POST trả 409 và báo rõ (api.js)
-    card.querySelector('[data-new]').hidden = data.items.some((r) => r.user_id === userId)
+    card.querySelector('[data-new]').hidden = !!data.mine || data.items.some((r) => r.user_id === userId)
     if (!data.items.length) {
       return render(body, emptyState({ art: 'plate', title: 'Chưa có đánh giá', description: 'Hãy chia sẻ trải nghiệm đầu tiên của bạn.' }))
     }

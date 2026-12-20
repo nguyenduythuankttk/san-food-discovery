@@ -68,7 +68,7 @@ import com.pbl4.food.v2.ui.stores.PreviewStoreCardLong
 import com.pbl4.food.v2.ui.stores.PreviewStoresNoLocation
 import com.pbl4.food.v2.ui.stores.StoreCardScreen
 import com.pbl4.food.v2.ui.stores.StoreFilter
-import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.theme.BumpAppFrame
 import com.pbl4.food.v2.ui.unknown.PreviewUnknown
 import com.pbl4.food.v2.ui.unknown.UnknownScreen
 
@@ -118,7 +118,7 @@ class DebugScreensActivity : ComponentActivity() {
                     BumpTab.Notifications -> "notifications"
                 }
             }
-            BumpTheme { TranslationProvider {
+            BumpAppFrame { TranslationProvider {
                 when (screen) {
                     // Home: kéo / bấm tay nắm để mở tấm; bấm ghim món -> Trang 6; tab la bàn -> Trang 4
                     "home", "home-expanded" -> HomeScreen(
@@ -147,11 +147,11 @@ class DebugScreensActivity : ComponentActivity() {
                             hasNewNotification = true,
                         )
                     }
-                    // Trang 7: "Quét lại" -> Trang 4
-                    "unknown" -> {
+                    // Trang 7: "Quét lại" -> Trang 4. unknown-edge: 0,596 với ngưỡng 0,6 phải hiện 59%, không phải 60%
+                    "unknown", "unknown-edge" -> {
                         BackHandler { screen = "scan" }
                         UnknownScreen(
-                            PreviewUnknown,
+                            if (screen == "unknown-edge") PreviewUnknown.copy(confidence = 0.596f) else PreviewUnknown,
                             onBack = { screen = "scan" },
                             onNotifications = {},
                             onRescan = { screen = "scan" },
@@ -171,6 +171,47 @@ class DebugScreensActivity : ComponentActivity() {
                             onFindStores = { screen = "stores-noloc" },
                             onSelectTab = {},
                             hasNewNotification = true,
+                            onReviews = { screen = "reviews-food" },
+                        )
+                    }
+                    // màn Đánh giá (27/11): quán có đánh giá của mình / món chưa viết / chưa có đánh giá; màn viết (sửa / mới)
+                    "reviews", "reviews-food", "reviews-empty" -> {
+                        BackHandler { screen = if (screen == "reviews") "store-card" else "detail" }
+                        var confirm by androidx.compose.runtime.remember { mutableStateOf(false) }
+                        com.pbl4.food.v2.ui.reviews.ReviewsScreen(
+                            when (screen) {
+                                "reviews-food" -> com.pbl4.food.v2.ui.reviews.PreviewFoodReviews
+                                "reviews-empty" -> com.pbl4.food.v2.ui.reviews.ReviewsUiState("Bánh xèo bà Dưỡng")
+                                else -> com.pbl4.food.v2.ui.reviews.PreviewReviews
+                            }.copy(confirmDelete = confirm),
+                            onBack = { screen = if (screen == "reviews") "store-card" else "detail" },
+                            onWrite = { screen = if (screen == "reviews") "review-edit" else "review-write" },
+                            onDelete = { confirm = false },
+                            onLoadMore = {},
+                            onAskDelete = { confirm = true },
+                            onCancelDelete = { confirm = false },
+                        )
+                    }
+                    "review-write", "review-edit" -> {
+                        val edit = screen == "review-edit"
+                        var draft by androidx.compose.runtime.remember {
+                            mutableStateOf(
+                                if (edit) com.pbl4.food.v2.ui.reviews.ReviewDraft(5, "Nước dùng đậm, sả thơm, giá ổn.")
+                                else com.pbl4.food.v2.ui.reviews.ReviewDraft(),
+                            )
+                        }
+                        val back = { screen = if (edit) "reviews" else "reviews-food" }
+                        BackHandler(onBack = back)
+                        com.pbl4.food.v2.ui.reviews.WriteReviewScreen(
+                            name = if (edit) "Bún bò mụ Rơi" else "Bún bò Huế",
+                            sticker = if (edit) null else "bun_bo_hue",
+                            draft = draft, editing = edit, sending = false, errorRes = null,
+                            onBack = back,
+                            onScore = { draft = draft.copy(score = it) },
+                            onComment = { draft = draft.copy(comment = it) },
+                            onAddPhotos = {},
+                            onRemovePhoto = { i -> draft = draft.copy(photos = draft.photos.filterIndexed { j, _ -> j != i }) },
+                            onSubmit = back,
                         )
                     }
                     // Trang 8: dữ liệu giả, nút lọc chỉ đổi nút sáng (không sắp xếp lại)
@@ -227,6 +268,7 @@ class DebugScreensActivity : ComponentActivity() {
                             onDirections = {},
                             onToggleCollect = { collected = !collected },
                             onDish = { screen = "detail" },
+                            onReviews = { screen = "reviews" },
                         )
                     }
                     "regions" -> {
@@ -262,12 +304,12 @@ class DebugScreensActivity : ComponentActivity() {
                     "community" -> CommunityScreen(PreviewFeed, false, null, onMenu = { screen = "settings" }, onCreate = {}, onOpen = { screen = "post" }, onReact = { _, _ -> }, onSelectTab = debugTab)
                     "post" -> {
                         BackHandler { screen = "community" }
-                        PostDetailScreen(PreviewFeed[0], PreviewComments, false, null, onBack = { screen = "community" }, onReact = {}, onSend = {})
+                        PostDetailScreen(PreviewFeed[0], PreviewComments, false, null, onBack = { screen = "community" }, onReact = {}, onSend = { _, _ -> })
                     }
                     // A4: bài + bình luận của mình -> nút ⋯ Sửa / Xoá (bấm thử menu, hộp sửa nhiều dòng, hộp "Xoá bài?")
                     "post-mine" -> {
                         BackHandler { screen = "community" }
-                        PostDetailScreen(PreviewFeed[1], PreviewComments, false, null, onBack = { screen = "community" }, onReact = {}, onSend = {}, onEditCaption = {}, onDeletePost = { screen = "community" })
+                        PostDetailScreen(PreviewFeed[1], PreviewComments, false, null, onBack = { screen = "community" }, onReact = {}, onSend = { _, _ -> }, onEditCaption = {}, onDeletePost = { screen = "community" })
                     }
                     // ---------- 15 màn thêm (bump-man-thieu-1..5) ----------
                     "notifications" -> NotificationsScreen(PreviewNotifications, onMenu = { screen = "menu" }, onOpen = {}, onSelectTab = debugTab)
@@ -336,8 +378,21 @@ class DebugScreensActivity : ComponentActivity() {
                             onPick = { screen = "checkin-moment" }, onDismiss = { screen = "result" },
                         )
                     }
+                    "dlg-price" -> com.pbl4.food.v2.ui.seller.PriceDialog(
+                        item = com.pbl4.food.v2.data.OwnMenuItem(1, "Phở", "L", "39000", true),
+                        sizeNames = com.pbl4.food.v2.ui.i18n.menuSizeNames(mapOf("L" to "Lớn")), busy = false,
+                        onSave = { _, _ -> screen = "home" }, onDismiss = { screen = "home" },
+                    )
+                    // Quán của tôi: yêu cầu nhận quán chờ duyệt (+ hộp hỏi huỷ) / bị admin từ chối (có lý do)
+                    "claim-pending", "claim-cancel", "claim-rejected" -> com.pbl4.food.v2.ui.seller.MyStoreClaimPreview(
+                        com.pbl4.food.v2.data.StoreClaim(
+                            12, "Bún bò mụ Rơi", rejected = screen == "claim-rejected",
+                            rejectReason = "Ảnh giấy phép bị mờ, không đọc được tên chủ quán.",
+                        ),
+                        askCancel = screen == "claim-cancel",
+                    )
                     "checkin-moment" -> com.pbl4.food.v2.ui.checkin.CheckinMoment("Bún bò mụ Rơi", onDone = { screen = "store-card" }, autoCloseMs = 0)
-                    "camera-denied" -> com.pbl4.food.v2.ui.phonescan.CameraDenied(onBack = { screen = "home" }, onTab = debugTab, onRetry = {}, onUseKiosk = { screen = "scan" })
+                    "camera-denied" -> com.pbl4.food.v2.ui.phonescan.CameraDenied(onBack = { screen = "home" }, onTab = debugTab, onRetry = {}, onUseKiosk = { screen = "kiosk-qr" })
                     // mockup bump-man-moi-2: "Đã check-in rồi" (Trang 9 + dấu ĐÃ ĐẾN + thông báo), "Quá xa quán", "Xin quyền vị trí"
                     "qr-checkin" -> StoreCardScreen(
                         PreviewStoreCard.copy(visited = true, notice = com.pbl4.food.v2.ui.i18n.stringResource(com.pbl4.food.v2.R.string.checkin_already)),
@@ -348,7 +403,15 @@ class DebugScreensActivity : ComponentActivity() {
                     "qr-moment" -> com.pbl4.food.v2.ui.checkin.CheckinMoment("Bún bò mụ Rơi", onDone = { screen = "store-card" })
                     // QR thật (máy quét Google + QrViewModel + FakeCheckinRepo), không cần đăng nhập/server: quét san://store/12?t=k3J9xP
                     "qr-live" -> com.pbl4.food.v2.ui.app.QrRoute(
-                        onBack = { screen = "search" }, onStore = { _, already -> screen = if (already) "qr-checkin" else "store-card" }, onCamera = { screen = "scan" },
+                        onBack = { screen = "search" }, onStore = { _, already -> screen = if (already) "qr-checkin" else "store-card" }, onScanResult = { screen = "result" },
+                    )
+                    // màn "Máy quét" (19/11): quét QR trên màn kiosk; bản -error = mã đã có người nhận
+                    "kiosk-qr", "kiosk-qr-error" -> QrScreen(
+                        QrUiState(errorRes = if (screen == "kiosk-qr-error") com.pbl4.food.v2.R.string.error_claim_taken else null),
+                        onBack = { screen = "camera-denied" }, onScan = {}, onOpenResult = {},
+                        title = androidx.compose.ui.res.stringResource(com.pbl4.food.v2.R.string.kiosk_claim_title),
+                        cardLabel = androidx.compose.ui.res.stringResource(com.pbl4.food.v2.R.string.kiosk_claim_card),
+                        hint = androidx.compose.ui.res.stringResource(com.pbl4.food.v2.R.string.kiosk_claim_hint),
                     )
                     else -> ResultScreen(
                         PreviewResult,

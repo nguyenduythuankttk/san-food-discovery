@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.ui.components.BumpIcons
 import com.pbl4.food.v2.ui.components.BumpLogo
+import com.pbl4.food.v2.ui.components.FittedLabel
 import com.pbl4.food.v2.ui.components.BumpScale
 import com.pbl4.food.v2.ui.components.ColorIcon
 import com.pbl4.food.v2.ui.components.FoodSticker
@@ -50,6 +51,7 @@ import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.components.scaled
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.theme.isCompactHeight
 
 /** 6 mục của Menu ☰ theo mockup + "Gợi ý món" (không có trong mockup, thêm 22/11). */
 enum class MenuItem(val label: Int) {
@@ -95,13 +97,13 @@ fun MenuDrawer(open: Boolean, selected: MenuItem?, onPick: (MenuItem) -> Unit, o
                     .navigationBarsPadding() // dòng cuối không nằm dưới nút Back/Home của máy
                     .padding(top = w * 0.06f),
             ) {
+                val compact = isCompactHeight
                 // đầu ngăn kéo: logo 0,28W + "SAN" chữ hẹp đậm 0,22W (đo mockup bump-man-thieu-1)
-                Row(Modifier.padding(start = w * 0.06f, bottom = w * 0.2f), verticalAlignment = Alignment.CenterVertically) {
-                    BumpLogo(w * 0.28f)
-                    Text(
+                Row(Modifier.padding(start = w * 0.06f, bottom = if (compact) w * 0.055f else w * 0.2f, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BumpLogo(w * if (compact) 0.2f else 0.28f)
+                    FittedLabel(
                         stringResource(R.string.app_name),
-                        style = scaled(BumpScale.sp(0.22f, 60f, 90f), FontWeight.Bold),
-                        color = c.ink,
+                        style = scaled(BumpScale.sp(if (compact) 0.16f else 0.22f, 56f, 90f), FontWeight.Bold).copy(color = c.ink),
                         modifier = Modifier.padding(start = w * 0.035f),
                     )
                 }
@@ -126,7 +128,7 @@ private fun MenuRow(item: MenuItem, selected: Boolean, w: Dp, onClick: () -> Uni
         Modifier
             .padding(horizontal = w * 0.05f)
             .fillMaxWidth()
-            .height(w * 0.2f)
+            .height(w * if (isCompactHeight) 0.16f else 0.2f)
             .clip(shape)
             .then(if (selected) Modifier.background(c.sun).handBorder(c.ink, shape, seed = 312, width = 2.dp) else Modifier)
             .clickable(role = Role.Button, onClick = onClick)
@@ -138,7 +140,7 @@ private fun MenuRow(item: MenuItem, selected: Boolean, w: Dp, onClick: () -> Uni
         Box(Modifier.size(w * 0.13f), contentAlignment = Alignment.Center) { MenuIcon(item, w * 0.13f) }
         // đo 15/11: chữ hoa mockup 0,074W, thang hàng 0,075W ra 0,054W (−27%). Cỡ 0,103W làm "Cộng đồng" xuống dòng
         // (cần ≈ 0,425W, lòng hàng còn 0,43W) -> 0,098W (chữ hoa 0,070W, −5%), 1 dòng
-        Text(stringResource(item.label), style = scaled(BumpScale.sp(0.098f, 30f, 40f), FontWeight.SemiBold), color = c.ink, maxLines = 1)
+        FittedLabel(stringResource(item.label), scaled(BumpScale.sp(0.098f, 30f, 40f), FontWeight.SemiBold).copy(color = c.ink))
     }
 }
 

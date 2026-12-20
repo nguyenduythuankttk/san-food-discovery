@@ -1,6 +1,7 @@
 package com.pbl4.food.v2.data
 
 import android.content.Context
+import androidx.credentials.CredentialManager
 import com.pbl4.food.v2.BuildConfig
 
 /**
@@ -27,6 +28,9 @@ object AppGraph {
     lateinit var favorites: FavoriteRepository
         private set
     lateinit var posts: PostRepository
+    /** Đánh giá quán / món */
+    lateinit var reviews: ReviewRepository
+        private set
     lateinit var scanFeedback: ScanFeedbackRepository
     lateinit var searchHistory: SearchHistoryRepository
         private set
@@ -58,7 +62,7 @@ object AppGraph {
         val http = HttpClient(apiUrl)
         AppLanguage.init(context)
         translations = TranslationRepository(context, http)
-        auth = AuthRepository(http, TokenStore(context.applicationContext))
+        auth = AuthRepository(http, TokenStore(context.applicationContext), CredentialManager.create(context.applicationContext))
         scans = ScanRepository(auth)
         foods = FoodRepository(http, fakeI18n = fakeApi)
         devices = DeviceRepository(auth)
@@ -67,6 +71,7 @@ object AppGraph {
         catalog = FoodCatalog(http)
         favorites = FavoriteRepository(auth)
         posts = PostRepository(http, auth)
+        reviews = ReviewRepository(auth)
         scanFeedback = ScanFeedbackRepository(auth, fakePhone = fakeApi)
         searchHistory = SearchHistoryRepository(auth)
         foodSuggestions = FoodSuggestionRepository(auth)

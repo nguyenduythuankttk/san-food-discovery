@@ -1,6 +1,7 @@
 package com.pbl4.food.v2.data
 
 import android.content.Context
+import androidx.core.content.edit
 import org.json.JSONObject
 
 /** Hồ sơ của tôi (GET /users/me). */
@@ -82,6 +83,7 @@ class AccountRepository(private val auth: AuthRepository) {
     /** Đổi mật khẩu (POST /users/me/password, 204). Tài khoản Google chưa có mật khẩu thì đây là đặt lần đầu. */
     suspend fun changePassword(password: String, otp: String) {
         auth.authed("POST", "/users/me/password", JSONObject().put("password", password).put("otp", otp))
+        auth.forgetSession()
     }
 
     /** Đổi ảnh đại diện (PUT /users/me/avatar, multipart trường "image", ≤ 5MB) -> hồ sơ mới. */
@@ -109,7 +111,17 @@ class AppSettings(context: Context) {
 
     var welcomeDone: Boolean
         get() = prefs.getBoolean(KEY_WELCOME, false)
-        set(value) = prefs.edit().putBoolean(KEY_WELCOME, value).apply()
+        set(value) = prefs.edit { putBoolean(KEY_WELCOME, value) }
+
+    /** Thẻ sưu tầm lưu trên máy theo từng tài khoản, độc lập với tim yêu thích trên máy chủ. */
+    fun isCollected(userId: String, storeId: Long): Boolean = prefs.getBoolean("card:$userId:$storeId", false)
+
+    fun setCollected(userId: String, storeId: Long, collected: Boolean) {
+        val key = "card:$userId:$storeId"
+        prefs.edit {
+            if (collected) putBoolean(key, true) else remove(key)
+        }
+    }
 
     private companion object {
         const val KEY_WELCOME = "welcome_done"

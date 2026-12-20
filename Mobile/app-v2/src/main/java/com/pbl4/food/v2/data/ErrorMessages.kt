@@ -52,8 +52,14 @@ object ErrorMessages {
         "store already has an owner" to R.string.error_store_owned,
         "you have no store" to R.string.error_no_store,
         "owners cannot review their own store" to R.string.error_review_own_store,
+        // đánh giá (Server/internal/review): mỗi người 1 đánh giá cho mỗi quán / món
+        "you have already reviewed this item" to R.string.error_review_exists,
         "menu item already exists" to R.string.error_menu_exists,
         "price must be greater than 0" to R.string.error_price,
+        "price must be at most 99999999.99" to R.string.error_price,
+        // 19/11: quét QR trên màn kiosk (POST /scans/claim)
+        "invalid or expired claim code" to R.string.error_claim_invalid,
+        "scan already claimed" to R.string.error_claim_taken,
     )
 
     /** raw nội bộ khi gia hạn token thất bại (không phải chuỗi của server) */

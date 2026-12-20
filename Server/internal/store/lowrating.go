@@ -15,7 +15,8 @@ import (
 )
 
 // Quán có từ lowRatingMinCount đánh giá và điểm dưới lowRatingMax bị ẩn khỏi bản đồ, tìm kiếm, gợi ý.
-// Dữ liệu giữ nguyên, GET /stores/:id vẫn xem được; chủ quán thấy nhãn bị ẩn, admin mở lại trên web.
+// Dữ liệu giữ nguyên nhưng GET /stores/:id trả 404 (admin xem qua GET /admin/stores/:id); chủ quán thấy nhãn bị ẩn
+// ở GET /users/me/store, admin mở lại trên web.
 const (
 	lowRatingMax      = 3.5
 	lowRatingMinCount = 10

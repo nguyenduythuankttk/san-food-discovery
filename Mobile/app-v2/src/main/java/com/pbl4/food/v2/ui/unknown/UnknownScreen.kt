@@ -1,6 +1,7 @@
 package com.pbl4.food.v2.ui.unknown
 
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.ui.components.BumpButton
+import com.pbl4.food.v2.ui.components.BumpScale
 import com.pbl4.food.v2.ui.components.BumpHeader
 import com.pbl4.food.v2.ui.components.ColorIcon
 import com.pbl4.food.v2.ui.components.BumpIcons
@@ -54,6 +55,7 @@ import com.pbl4.food.v2.ui.components.HeaderAction
 import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.components.percentOf
+import com.pbl4.food.v2.ui.components.percentVsThreshold
 import com.pbl4.food.v2.ui.theme.BumpTheme
 
 /**
@@ -87,9 +89,6 @@ fun UnknownScreen(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val w = maxWidth
         val side = max(w * 0.05f, 16.dp)
-        // tranh rộng 0,55W, tỉ lệ cao/rộng 1,23 → cao 0,677W, cộng 0,175W phía trên cho dấu "?" giữa ≈ 0,86W (SUA-LAN-2 5B)
-        val illustrationH = max(w * 0.45f, min(w * 0.86f, maxHeight * 0.49f)) // realme: maxHeight ≈ 637dp -> 0,49 ≈ 0,86W
-        val tile = min(w * 0.27f, 108.dp) // SUA-LAN-2 5B: ô vuông 0,27W, icon 0,22W
         Scaffold(
             containerColor = c.indigo,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -115,7 +114,7 @@ fun UnknownScreen(
                 ) {
                     // Spec 1.19 (15/11 10:52): bỏ bút chì (chưa có kết quả thì không có gì để báo sai; báo sai món ở Trang 5).
                     // "Quét lại" đứng một mình, rộng 0,7W như mockup Trang 7.
-                    BumpButton(stringResource(R.string.unknown_rescan), onRescan, Modifier.width(com.pbl4.food.v2.ui.components.BumpScale.dp(0.7f, 240f, 420f)))
+                    BumpButton(stringResource(R.string.unknown_rescan), onRescan, Modifier.width(BumpScale.dp(0.7f, 240f, 420f)))
                 }
             },
         ) { innerPadding ->
@@ -125,6 +124,10 @@ fun UnknownScreen(
                     .fillMaxSize()
                     .paperGrain(c.paper, alpha = 0.06f, seed = 191),
             ) {
+                // Ưu tiên giữ đủ thanh độ tin cậy và nhãn mẹo trước khi tăng cỡ minh họa.
+                val tile = min(w * 0.27f, max(64.dp, maxHeight * 0.23f))
+                val textSpace = if (LocalDensity.current.fontScale >= 1.5f) 206.dp else 164.dp
+                val illustrationH = minOf(w * 0.86f, maxHeight * 0.46f, max(80.dp, maxHeight - tile - textSpace))
                 Column(
                     Modifier
                         .verticalScroll(rememberScrollState())
@@ -139,7 +142,7 @@ fun UnknownScreen(
                         value = state.confidence,
                         threshold = state.threshold,
                         contentDescription = stringResource(
-                            R.string.cd_confidence_bar, percentOf(state.confidence), percentOf(state.threshold),
+                            R.string.cd_confidence_bar, percentVsThreshold(state.confidence, state.threshold), percentOf(state.threshold),
                         ),
                         modifier = Modifier.padding(horizontal = w * 0.01f, vertical = d.blockGap / 2),
                     )
@@ -180,7 +183,7 @@ private fun TipTile(icon: Int, label: String, size: Dp, seed: Int) {
             color = c.paper,
             textAlign = TextAlign.Center,
             maxLines = 2,
-            modifier = Modifier.padding(top = 6.dp).width(size * 1.1f), // 3 × 1,1 × 0,27W = 0,89W, vừa lòng 0,9W
+            modifier = Modifier.padding(top = 6.dp).width(BumpScale.w().dp * 0.295f),
         )
     }
 }
@@ -192,7 +195,8 @@ private fun TipTile(icon: Int, label: String, size: Dp, seed: Int) {
  */
 @Composable
 private fun PlaceholderIllustration(height: Dp, description: String, side: Dp) {
-    val w = com.pbl4.food.v2.ui.components.BumpScale.w().dp
+    val w = height / 0.86f
+    val origin = (BumpScale.w().dp - w) / 2 - side
     Box(
         Modifier
             .fillMaxWidth()
@@ -202,7 +206,7 @@ private fun PlaceholderIllustration(height: Dp, description: String, side: Dp) {
         @Composable
         fun Mark(res: Int, centerX: Float, top: Float, h: Float, aspect: Float) = androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(res), contentDescription = null,
-            modifier = Modifier.offset(x = w * centerX - side - w * h * aspect / 2, y = w * top).size(width = w * h * aspect, height = w * h),
+            modifier = Modifier.offset(x = origin + w * centerX - w * h * aspect / 2, y = w * top).size(width = w * h * aspect, height = w * h),
         )
         Mark(R.drawable.question_mark_l, 0.187f, 0.087f, 0.185f, 182f / 290f)
         Mark(R.drawable.question_mark_r, 0.505f, 0f, 0.135f, 175f / 247f)
@@ -210,7 +214,7 @@ private fun PlaceholderIllustration(height: Dp, description: String, side: Dp) {
         // người: rộng 0,55W, đỉnh đầu dưới dấu hỏi giữa ≈ 0,04W (0,135W + 0,04W)
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(R.drawable.illus_confused), contentDescription = null,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = w * 0.175f).requiredSize(w * 0.55f, w * 0.55f * (673f / 547f)),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = w * 0.175f).size(w * 0.55f, w * 0.55f * (673f / 547f)),
         )
     }
 }

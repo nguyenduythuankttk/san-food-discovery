@@ -57,6 +57,24 @@ func (r *Repository) RevokeAllRefreshTokens(userID uuid.UUID, now time.Time) err
 		Update("revoked_at", now).Error
 }
 
+// Password and both token generations change atomically. A concurrent login or
+// refresh using the previous generation cannot mint a usable session.
+func (r *Repository) ChangePasswordAndRevoke(id uuid.UUID, hash string, now time.Time) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&user.User{}).Where("user_id = ?", id).Updates(map[string]any{
+			"password_hash": hash, "token_version": gorm.Expr("token_version + 1"),
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Model(&RefreshToken{}).Where("user_id = ? AND revoked_at IS NULL", id).
+			Update("revoked_at", now).Error
+	})
+}
+
 func (r *Repository) FindOAuthAccount(provider, providerUserID string) (*OAuthAccount, error) {
 	var acc OAuthAccount
 	err := r.db.Where("provider = ? AND provider_user_id = ?", provider, providerUserID).First(&acc).Error

@@ -1,0 +1,78 @@
+ĐĂNG NHẬP GOOGLE TRÊN SĂN ANDROID
+
+1. Đối chiếu Google Cloud
+
+Mở https://console.cloud.google.com/auth/clients và chọn đúng dự án chứa
+Web client đang dùng cho GOOGLE_CLIENT_ID của API.
+
+Trong Google Auth Platform → Clients, tìm client loại Android cho bản APK.
+Nếu đã có, mở client đó để đối chiếu. Nếu chưa có, chọn Create client,
+chọn Application type là Android, điền tên gợi nhớ (ví dụ SĂN Android debug),
+rồi nhập hai giá trị sau và bấm Create.
+
+    Package name       com.pbl4.food.v2
+    SHA-1              Lấy từ chứng chỉ ký đúng APK đang cài
+
+Lấy SHA-1 của bản debug trên máy build bằng lệnh chạy trong Mobile
+
+    ./gradlew :app-v2:signingReport
+
+Đọc dòng SHA1 ở mục Variant debug. Nếu có APK đã ký, dùng apksigner
+verify --print-certs với đường dẫn APK, đọc dòng SHA-1 và viết các cặp hex
+cách nhau bằng dấu hai chấm. Máy khác dùng cùng APK thì giữ nguyên SHA-1.
+Nếu ký bằng khóa khác, thêm một client Android tương ứng. Với bản phân
+phối qua Google Play App Signing, dùng chứng chỉ ký ứng dụng trên Play Console.
+
+Giữ client loại Web application trong cùng dự án. Server dùng client ID
+loại Web để đối chiếu trường aud. Không thay bằng Android client ID.
+Không chép JSON tải từ Google, client secret hay khóa ký vào mã nguồn app.
+Google xác định ứng dụng Android bằng package và chứng chỉ ký.
+
+Nếu cần cho người ngoài tổ chức đăng nhập, kiểm tra mục Audience → External.
+SĂN chỉ dùng thông tin hồ sơ cơ bản. Với phạm vi này, Google áp dụng ngoại
+lệ cho danh sách Test users ở chế độ Testing. Không cần bật thêm API Drive,
+Gmail hay đưa ứng dụng lên Production để thử tính năng này.
+
+2. Chạy server và app
+
+Docker dùng GOOGLE_CLIENT_ID trong .env ở gốc dự án. Server chạy trực tiếp
+dùng Server/.env. GOOGLE_CLIENT_SECRET và GOOGLE_REDIRECT_URL vẫn phục vụ
+đăng nhập qua trình duyệt cho các client cũ. App Android mới dùng HTTPS
+và Credential Manager, không đi qua callback hoặc trang web của ngrok.
+
+Chạy từ thư mục gốc khi cập nhật server Docker đang hoạt động
+
+    docker compose up -d --build --no-deps api
+
+Đặt API_URL=https://<tên-miền-api> trong Mobile/local.properties, không thêm
+/api/v1. Nếu dùng ngrok, kiểm tra dịch vụ ngrok đang chạy và dùng đúng tên
+miền HTTPS trong NGROK_DOMAIN. Build APK trong thư mục Mobile
+
+    ./gradlew :app-v2:assembleDebug
+
+Cài app-v2/build/outputs/apk/debug/app-v2-debug.apk trên máy có Dịch vụ
+Google Play. Mở SĂN, bấm Google, chọn tài khoản hoặc thêm tài khoản trên
+thiết bị. Có thể hủy để trở về biểu mẫu. Tài khoản quản trị đăng nhập bằng
+email và mật khẩu. Tài khoản Google dùng email ngoài Gmail và Google
+Workspace chưa liên kết cần dùng luồng xác minh email của SĂN.
+
+3. Kiểm tra khi gặp lỗi
+
+- Không thấy chọn tài khoản ở cả hai màn. Kiểm tra kết nối HTTPS, cập nhật
+  Dịch vụ Google Play và đối chiếu package, SHA-1 cùng dự án của hai client.
+- Vẫn thấy Visit Site. Kiểm tra đã cài đúng bản APK mới. Bản cũ mở trình duyệt.
+- POST /api/v1/auth/google/nonce phải trả 200, gồm server_client_id và nonce.
+  Nếu trả 404, cập nhật API. Nếu trả 503, kiểm tra GOOGLE_CLIENT_ID.
+- POST /api/v1/auth/google nhận id_token, nonce và role tùy chọn. Mã 200 là
+  thành công. Mã 401 yêu cầu bắt đầu lại. Kiểm tra giờ máy chủ và kết nối
+  tới https://www.googleapis.com/oauth2/v3/certs nếu lỗi lặp lại.
+- Không gửi ID token, refresh token hay client secret khi chia sẻ log.
+- Nonce dùng một lần, hạn 10 phút. Hai yêu cầu phải cùng tới một tiến trình
+  API. Nếu khởi động lại API giữa chừng, bấm Google lại để lấy nonce mới.
+
+Tài liệu
+https://support.google.com/cloud/answer/15549257
+https://support.google.com/cloud/answer/15549945
+https://developers.google.com/android/guides/client-auth
+https://developer.android.com/identity/sign-in/credential-manager-siwg-implementation
+https://developers.google.com/identity/gsi/web/guides/verify-google-id-token

@@ -3,117 +3,24 @@ package com.pbl4.food.v2.ui.app
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pbl4.food.v2.data.AppGraph
-import com.pbl4.food.v2.data.Device
 import com.pbl4.food.v2.data.ErrorMessages
 import com.pbl4.food.v2.data.Food
-import com.pbl4.food.v2.data.Scan
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * Trạng thái Trang 4. App CHƯA xem trực tiếp được luồng ESP32 (ESP chỉ phát cho 1 bên: demo_web.py), nên Trang 4
- * hiện ảnh của scan mới nhất và đọc lại GET /scans mỗi [POLL_MS]. Có scan MỚI hơn lúc mở màn = camera + AI vừa chốt
- * món -> chuyển sang Trang 5 (recognized) hoặc Trang 7 (không nhận ra). Kèm GET /devices/:id/latest (mức 2): máy quét
- * bấm "Quét" mà hết giờ không chốt được -> Trang 7 "Chưa rõ".
- */
-data class LiveUiState(
+/** Trạng thái Trang 6: đang tải / lỗi / có món. [reviews] = trang đầu đánh giá món (chỉ dùng phần tóm tắt), null = chưa đọc được. */
+data class FoodUiState(
     val loading: Boolean = true,
     val errorRes: Int? = null,
-    /** Tài khoản chưa có camera nào (chưa tạo, chưa tham gia) */
-    val noCamera: Boolean = false,
-    val camera: Device? = null,
-    val latestImageUrl: String? = null,
-    val paused: Boolean = false,
+    val food: Food? = null,
+    val isSaved: Boolean = false,
+    val reviews: com.pbl4.food.v2.data.ReviewPage? = null,
 )
-
-class LiveScanViewModel : ViewModel() {
-    private val _state = MutableStateFlow(LiveUiState())
-    val state: StateFlow<LiveUiState> = _state.asStateFlow()
-
-    fun togglePause() = _state.update { it.copy(paused = !it.paused) }
-
-    /** Vào màn: luôn đang quét (trước đây tạm dừng lần trước vẫn giữ khi mở lại Trang 4). */
-    fun resume() = _state.update { it.copy(paused = false) }
-
-    /**
-     * Vòng đọc scan, chạy trong LaunchedEffect của Trang 4 (rời màn = tự dừng). Gọi [onNewScan] đúng 1 lần
-     * khi có scan mới hơn lúc bắt đầu theo dõi, rồi thoát.
-     */
-    suspend fun watch(onNewScan: (Scan) -> Unit) {
-        var baseline: Long? = null
-        // lượt bấm "Quét" làm mốc theo từng camera (GET /devices/:id/latest); chưa có key = chưa đọc lần nào
-        val pressBaseline = mutableMapOf<Long, String?>()
-        var threshold = DEFAULT_THRESHOLD
-        var round = 0
-        var devices = emptyList<Device>()
-        while (true) {
-            if (!_state.value.paused) {
-                try {
-                    // danh sách camera đổi chậm: đọc lúc đầu và mỗi ~30 giây (cập nhật chấm "đang kết nối")
-                    if (round % 15 == 0) devices = AppGraph.devices.list()
-                    // GET /scans vẫn giữ: luồng stream (demo_web.py -> /devices/recognitions) không bấm nút "Quét",
-                    // GET /devices/:id/latest khi đó luôn "idle" -> chỉ /scans thấy được scan mới
-                    val latest = AppGraph.scans.latest()
-                    latest?.let { threshold = it.threshold }
-                    if (baseline == null) {
-                        baseline = latest?.id ?: 0L
-                    } else if (latest != null && latest.id > baseline) {
-                        _state.update { it.copy(latestImageUrl = latest.imageUrl ?: it.latestImageUrl) }
-                        onNewScan(latest)
-                        return
-                    }
-                    // camera hiện trên thẻ: camera của scan mới nhất, không có thì camera đầu tiên của tài khoản
-                    val camera = devices.find { it.id == latest?.deviceId } ?: devices.firstOrNull()
-                    // mức 2: máy quét bấm "Quét" -> hết giờ không chốt = not_recognized -> Trang 7 "Chưa rõ".
-                    // Server cũ chưa có API / lỗi mạng thì bỏ qua, vẫn chạy theo /scans như trên.
-                    if (camera != null) {
-                        val press = runCatching { AppGraph.scans.deviceLatest(camera.id) }.getOrNull()
-                        if (press != null) {
-                            if (camera.id !in pressBaseline) {
-                                pressBaseline[camera.id] = press.baseline()
-                            } else if (press.isNewOutcome(pressBaseline[camera.id])) {
-                                val scan = press.scan
-                                    // server không trả độ tin cậy khi không chốt được -> Trang 7 hiện thanh trống
-                                    ?: Scan(0, camera.id, null, emptyList(), false, threshold, null, null, source = "Device")
-                                _state.update { it.copy(latestImageUrl = scan.imageUrl ?: it.latestImageUrl) }
-                                onNewScan(scan)
-                                return
-                            }
-                        }
-                    }
-                    _state.update { s ->
-                        s.copy(
-                            loading = false,
-                            errorRes = null,
-                            noCamera = devices.isEmpty(),
-                            camera = camera,
-                            latestImageUrl = latest?.imageUrl ?: s.latestImageUrl,
-                        )
-                    }
-                } catch (e: Exception) {
-                    _state.update { it.copy(loading = false, errorRes = ErrorMessages.of(e)) }
-                }
-            }
-            round++
-            delay(POLL_MS)
-        }
-    }
-
-    companion object {
-        const val POLL_MS = 2_000L
-        /** Ngưỡng khi chưa đọc được scan nào (server mặc định AI_MIN_CONFIDENCE = 0,6) */
-        const val DEFAULT_THRESHOLD = 0.6f
-    }
-}
-
-/** Trạng thái Trang 6: đang tải / lỗi / có món. */
-data class FoodUiState(val loading: Boolean = true, val errorRes: Int? = null, val food: Food? = null, val isSaved: Boolean = false)
 
 class FoodDetailViewModel : ViewModel() {
     private val _state = MutableStateFlow(FoodUiState())
@@ -132,8 +39,16 @@ class FoodDetailViewModel : ViewModel() {
         job = viewModelScope.launch {
             try {
                 val saved = async { runCatching { AppGraph.favorites.isFood(foodId) }.getOrDefault(old.isSaved) }
-                _state.value = FoodUiState(loading = false, food = AppGraph.foods.get(foodId, lang), isSaved = saved.await())
+                // nút "★ 4,3": chỉ cần phần tóm tắt nên đọc trang 1 cỡ 1; lỗi thì nút chỉ có ngôi sao
+                val reviews = async {
+                    runCatching { AppGraph.reviews.page(com.pbl4.food.v2.data.ReviewTarget.Food, foodId, size = 1) }.getOrDefault(old.reviews)
+                }
+                _state.value = FoodUiState(loading = false, food = AppGraph.foods.get(foodId, lang), isSaved = saved.await(), reviews = old.reviews)
+                // đánh giá nằm ở MongoDB: chậm / lỗi thì không giữ món ở màn "Đang tải", điểm hiện sau
+                _state.update { it.copy(reviews = reviews.await()) }
             } catch (e: Exception) {
+                // bị huỷ vì lần gọi mới (bấm VI / EN / JA, vào lại món): không phải lỗi, không được đè món bằng màn lỗi
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 if (!silent) _state.value = FoodUiState(loading = false, errorRes = ErrorMessages.of(e))
             }
         }

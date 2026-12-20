@@ -39,13 +39,14 @@ void kn_log(const char *fmt, ...) {
   if (mLog) xSemaphoreGive(mLog);
 }
 
-static void gui(uint8_t loai, int a = 0, int b = 0, const char *ma = nullptr, const char *ten = nullptr) {
+static void gui(uint8_t loai, int a = 0, int b = 0, const char *ma = nullptr, const char *ten = nullptr, const char *qr = nullptr) {
   SuKien sk = {};
   sk.loai = loai;
   sk.a = (int16_t)a;
   sk.b = (int16_t)b;
   if (ma) strlcpy(sk.ma, ma, sizeof(sk.ma));
   if (ten) strlcpy(sk.ten, ten, sizeof(sk.ten));
+  if (qr) strlcpy(sk.qr, qr, sizeof(sk.qr));
   if (xQueueSend(qGd, &sk, 0) != pdTRUE) kn_log("MANG: hang doi giao dien day, bo su kien %u", loai);
 }
 
@@ -75,7 +76,7 @@ static void ket_thuc_quet() {
   cam_tat();
 }
 static uint32_t tQuet;
-static int timeoutS = 8;
+static int timeoutS = GIAY_CHUA_RO;
 static int maCuoi = 0;  // ma HTTP / loi cuoi cung (in khi lenh 'n')
 
 static const char *ten_ly_do(uint8_t l) {
@@ -153,7 +154,7 @@ static void bat_dau_quet() {
   }
   // Bat camera TRUOC scan-start: cua so timeout_s cua server chi bat dau dem khi camera da san sang (~0,3-0,6 s init)
   if (CAMERA_BAT && !cam_bat()) kn_log("MANG: camera khong bat duoc -> van quet (cho ket qua tu nguon khac, vd gia_ket_qua.py)");
-  timeoutS = 8;
+  timeoutS = GIAY_CHUA_RO;  // mac dinh khi server khong tra timeout_s
   int ma = mc_scan_start(timeoutS);
   if (ma < 0) ma = mc_scan_start(timeoutS);  // ket noi giu lai co the da bi server dong: thu lai 1 lan
   if (!danh_gia(ma, "scan-start")) {
@@ -210,9 +211,9 @@ static void hoi_ket_qua() {
     if (kq.recognized && kq.foodId > 0) {
       const char *label = bm_label(kq.foodId);
       int pt = (int)(kq.conf * 100 + 0.5f);
-      kn_log("MANG: CHOT MON food_id=%d label=%s ten=\"%s\" %d%% sau %lu ms", kq.foodId, label ? label : "(chua co trong bang)",
-             kq.ten, pt, (unsigned long)da);
-      gui(SK_KET_QUA, kq.foodId, pt, label, kq.ten);
+      kn_log("MANG: CHOT MON food_id=%d label=%s ten=\"%s\" %d%% sau %lu ms, ma QR %s", kq.foodId,
+             label ? label : "(chua co trong bang)", kq.ten, pt, (unsigned long)da, kq.qr[0] ? "co" : "khong");
+      gui(SK_KET_QUA, kq.foodId, pt, label, kq.ten, kq.qr);
     } else {
       kn_log("MANG: scan duoi nguong (recognized=false, food_id=%d %.0f%%) -> Chua ro", kq.foodId, kq.conf * 100);
       gui(SK_CHUA_RO, CR_DUOI_NGUONG);

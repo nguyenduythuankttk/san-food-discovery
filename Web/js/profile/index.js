@@ -1,5 +1,5 @@
 import { Mail, Phone, ShieldCheck } from 'lucide'
-import { api, errorMessage, imageFilesError, imageForm } from '../shared/api.js'
+import { api, clearSession, errorMessage, imageFilesError, imageForm } from '../shared/api.js'
 import { initAdmin, showUser } from '../shared/layout.js'
 import { E164_RE, EMAIL_RE, alertBox, avatar, badge, btn, formValues, h, icon, openModal, render, setBusy, showError, showFieldErrors, toast, trackDirty } from '../shared/ui.js'
 
@@ -26,8 +26,9 @@ async function load() {
 
 function drawCard(p) {
   currentEmail = p.email
+  document.getElementById('password-form').elements.username.value = p.email
   render('#avatar', avatar(p.avatar_url, 'size-20 ring-2 ring-ink'))
-  render('#card-name', p.username)
+  document.getElementById('card-name').textContent = p.username
   render('#card-role', badge(h`${icon(ShieldCheck, 'size-3.5')} ${{ admin: 'Quản trị viên', superadmin: 'Quản trị viên cấp cao' }[p.role] ?? p.role}`, 'primary'))
   render(
     '#card-contact',
@@ -186,7 +187,8 @@ function wirePassword() {
       await api('/users/me/otp', { method: 'POST' })
       await askOtp(currentEmail, (otp) => api('/users/me/password', { method: 'POST', body: { password: password.value, otp } }))
       form.reset()
-      toast('Đã đổi mật khẩu. Lần đăng nhập sau dùng mật khẩu mới.')
+      clearSession()
+      location.replace('/login.html?password_changed=1')
     } catch (err) {
       render('#password-error', alertBox(errorMessage(err), 'danger'))
     }

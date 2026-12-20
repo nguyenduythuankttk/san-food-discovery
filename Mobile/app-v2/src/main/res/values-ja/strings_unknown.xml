@@ -7,7 +7,6 @@
     <string name="unknown_tip_whole_plate">お皿全体を</string>
     <string name="unknown_rescan">もう一度スキャン</string>
     <!-- Mô tả cho trình đọc màn hình -->
-    <string name="cd_fix_dish">正しい料理を選ぶ</string>
     <string name="cd_unknown_illustration">料理を認識できませんでした</string>
     <string name="cd_confidence_bar">信頼度 %1$d%%、%2$d%%以上必要</string>
 </resources>

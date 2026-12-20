@@ -261,14 +261,14 @@ export function pagination(el, { page, pageSize, total, onChange }) {
 /**
  * Danh sách phân trang có ô tìm (gõ xong 350ms thì tìm); q và page nằm trên URL nên quay lại vẫn giữ đúng chỗ.
  * fetch({ q, page }) trả { items, total }; draw(data, q) vẽ vào list, chỗ phân trang là [data-pages].
- * Trả { load, clear } — clear: xoá từ khoá.
+ * filters() cung cấp bộ lọc bổ sung trên URL. Gọi applyFilters() để tìm từ trang đầu khi đổi bộ lọc.
  */
-export function searchableList({ list, search, status, unit, pageSize, loadingLabel, fetch, draw }) {
+export function searchableList({ list, search, status, unit, pageSize, loadingLabel, fetch, draw, filters }) {
   const params = new URLSearchParams(location.search)
   const state = { q: (params.get('q') ?? '').trim(), page: parsePositiveInt(params.get('page')) ?? 1 }
   search.value = state.q
   const syncUrl = () => {
-    const next = new URLSearchParams()
+    const next = new URLSearchParams(filters?.())
     if (state.q) next.set('q', state.q)
     if (state.page > 1) next.set('page', state.page)
     history.replaceState(null, '', next.size ? `?${next}` : location.pathname)
@@ -308,7 +308,7 @@ export function searchableList({ list, search, status, unit, pageSize, loadingLa
   }
 
   load()
-  return { load, clear: () => ((search.value = ''), go({ q: '', page: 1 })) }
+  return { load, applyFilters: () => go({ q: search.value.trim(), page: 1 }), clear: () => ((search.value = ''), go({ q: '', page: 1 })) }
 }
 
 // ================= thông báo nổi =================
@@ -392,7 +392,7 @@ export function confirmDialog({ title, body = '', confirmLabel = 'Xác nhận', 
   const m = openModal({
     title,
     size: 'sm',
-    body: h`<div class="space-y-3 pb-2 text-sm text-muted">${body}<div data-error></div></div>`,
+    body: h`<div class="space-y-3 pb-2 text-sm text-muted">${body}<div data-dialog-error></div></div>`,
     footer: h`<button type="button" class="${btn()}" data-close>Huỷ</button>
       <button type="button" class="${btn('danger')}" data-confirm>${confirmLabel}</button>`,
   })
@@ -400,12 +400,12 @@ export function confirmDialog({ title, body = '', confirmLabel = 'Xác nhận', 
   ok.addEventListener('click', async () => {
     m.lock(true)
     setBusy(ok, true)
-    render(m.dialog.querySelector('[data-error]'), '')
+    render(m.dialog.querySelector('[data-dialog-error]'), '')
     try {
       await onConfirm()
       m.close()
     } catch (err) {
-      render(m.dialog.querySelector('[data-error]'), alertBox(errorMessage(err), 'danger'))
+      render(m.dialog.querySelector('[data-dialog-error]'), alertBox(errorMessage(err), 'danger'))
       m.lock(false)
       setBusy(ok, false)
     }

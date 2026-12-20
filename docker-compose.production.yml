@@ -1,0 +1,77 @@
+# docker compose -f docker-compose.yml -f docker-compose.production.yml ...
+# TLS kết thúc tại reverse proxy cùng máy. Không công bố cổng DB, AI hay tunnel demo.
+services:
+  mysql:
+    ports: !reset []
+    networks: [storage]
+  mongo:
+    ports: !reset []
+    networks: [storage]
+  ai:
+    ports: !reset []
+    networks: [inference]
+  ngrok: !reset null
+  api:
+    env_file: !reset []
+    networks: [default, storage, inference]
+    ports: !override
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    environment:
+      PBL4_ENV: production
+      COOKIE_SECURE: "true"
+      DB_NAME: ${DB_NAME:?}
+      DB_USER: ${DB_USER:?}
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      MONGO_URI: ${MONGO_APP_URI:?Set a separate application MongoDB URI}
+      MONGO_DB: ${MONGO_DB:?}
+      ADMIN_WEB_URL: ${ADMIN_WEB_URL:?}
+      FRONTEND_URL: ${FRONTEND_URL:?}
+      JWT_SECERT: ${JWT_SECERT:?}
+      JWT_ACCESS: ${JWT_ACCESS:-15m}
+      JWT_REFESH: ${JWT_REFESH:-168h}
+      SMTP_HOST: ${SMTP_HOST:?}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:?}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-admin}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-}
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
+      FACEBOOK_REDIRECT_URL: ${FACEBOOK_REDIRECT_URL:-}
+      MOBILE_REDIRECT_URL: ${MOBILE_REDIRECT_URL:-pbl4food://oauth}
+      UPLOAD_PUBLIC_URL: ${UPLOAD_PUBLIC_URL:-}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+      TRANSLATION_GOOGLE_API_KEY: ${TRANSLATION_GOOGLE_API_KEY:-}
+      TRANSLATION_MYMEMORY_EMAIL: ${TRANSLATION_MYMEMORY_EMAIL:-}
+      TRANSLATION_AZURE_KEY: ${TRANSLATION_AZURE_KEY:-}
+      TRANSLATION_AZURE_ENDPOINT: ${TRANSLATION_AZURE_ENDPOINT:-}
+      TRANSLATION_AZURE_REGION: ${TRANSLATION_AZURE_REGION:-}
+      TRANSLATION_LIBRE_URL: ${TRANSLATION_LIBRE_URL:-}
+      TRANSLATION_LIBRE_API_KEY: ${TRANSLATION_LIBRE_API_KEY:-}
+      AI_MIN_CONFIDENCE: ${AI_MIN_CONFIDENCE:-0.6}
+      CONFIRM_FRAMES: ${CONFIRM_FRAMES:-5}
+      AI_TIMEOUT_FRAMES: ${AI_TIMEOUT_FRAMES:-5s}
+      AI_TIMEOUT_PREDICT: ${AI_TIMEOUT_PREDICT:-15s}
+  web:
+    networks: [frontend]
+    ports: !override
+      - "127.0.0.1:${WEB_PORT:-8000}:80"
+    build:
+      args:
+        PBL4_ENV: production
+        VITE_AI_URL: ""
+networks:
+  storage:
+    internal: true
+  inference:
+    internal: true
+  frontend: {}

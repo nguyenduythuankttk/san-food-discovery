@@ -82,13 +82,16 @@ func (s *Service) List(ctx context.Context, viewer string, targetID uint, q List
 	if err := s.repo.ensureTarget(targetID, false); err != nil {
 		return nil, targetError(s.repo.target, err)
 	}
-	result, err := s.repo.List(ctx, targetID, q)
+	result, err := s.repo.List(ctx, targetID, viewer, q)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]*Response, len(result.Items))
 	for i := range result.Items {
 		items[i] = &result.Items[i]
+	}
+	if result.Mine != nil {
+		items = append(items, result.Mine)
 	}
 	return result, s.present(viewer, items...)
 }

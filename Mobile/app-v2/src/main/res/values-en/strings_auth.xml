@@ -2,6 +2,11 @@
 <!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
 <resources>
     <string name="login_google">Google</string>
+    <string name="google_unavailable">Add a Google account and update Google Play services on your device.</string>
+    <string name="google_admin">Administrators must sign in with email and password.</string>
+    <string name="google_email">This Google account cannot be linked. Use email and password.</string>
+    <string name="google_retry">Google sign-in failed. Try again or sign in with email.</string>
+    <string name="google_config">Google sign-in requires HTTPS and a configured server. Use email instead.</string>
     <string name="register_title">Sign up</string>
     <string name="register_name">Name</string>
     <string name="register_button">Sign up</string>

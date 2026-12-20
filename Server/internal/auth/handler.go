@@ -91,15 +91,16 @@ func (h *Handler) Login(c *gin.Context) {
 	}
 	// RemoteIP: IP của kết nối, không đọc X-Forwarded-For (gin mặc định tin mọi proxy nên header đó giả được)
 	key := c.RemoteIP() + "|" + strings.ToLower(strings.TrimSpace(req.Email))
-	if h.logins.blocked(key) {
+	at, ok := h.logins.take(key)
+	if !ok {
 		respondError(c, ErrTooManyRequests)
 		return
 	}
 	res, err := h.svc.Login(&req)
-	if errors.Is(err, ErrInvalidCredentials) {
-		h.logins.fail(key)
-	}
 	if err != nil {
+		if !errors.Is(err, ErrInvalidCredentials) {
+			h.logins.release(key, at)
+		}
 		respondError(c, err)
 		return
 	}
@@ -184,7 +185,7 @@ func (h *Handler) OAuthCallback(c *gin.Context) {
 
 	res, err := h.svc.OAuthCallback(c.Request.Context(), provider, code, verifier)
 	if err != nil {
-		log.Printf("oauth callback %s: %v", provider, err)
+		log.Printf("oauth callback %s failed (%T)", provider, err)
 		fail(c, errorCode(err))
 		return
 	}

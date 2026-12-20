@@ -2,6 +2,8 @@ package history
 
 import (
 	"github.com/google/uuid"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/like"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -20,9 +22,13 @@ func (r *Repository) query(userID uuid.UUID) *gorm.DB {
 
 // Tìm lại từ khoá đã có: xoá bản cũ rồi thêm bản mới để lịch sử không trùng và từ khoá vừa tìm lên đầu.
 // So khớp theo collation của DB (MySQL utf8mb4_0900_ai_ci: "Pho" = "phở").
-// ponytail: 2 request cùng từ khoá chạy song song vẫn có thể ra 2 dòng; muốn chặn hẳn thì dọn trùng rồi thêm unique index (user_id, keyword)
+// Khoá dòng users của người gọi trước: 2 request cùng lúc của 1 người chạy lần lượt, không ra 2 dòng trùng
+// và không deadlock khoá khoảng của InnoDB giữa 2 lần xoá rồi thêm (500, SV-MENU-059). SQLite bỏ qua FOR UPDATE.
 func (r *Repository) Create(row *SearchHistory) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("user_id").Take(&user.User{}, "user_id = ?", row.UserID).Error; err != nil {
+			return err
+		}
 		if err := NewRepository(tx).query(row.UserID).Where("keyword = ?", row.Keyword).Delete(&SearchHistory{}).Error; err != nil {
 			return err
 		}
@@ -40,7 +46,7 @@ func (r *Repository) List(userID uuid.UUID, q ListQuery) (*ListResponse, error) 
 	query := func() *gorm.DB {
 		tx := r.query(userID)
 		if q.Q != "" {
-			tx = tx.Where("keyword LIKE ?", "%"+q.Q+"%")
+			tx = tx.Where("keyword LIKE ? ESCAPE '!'", like.Contains(q.Q))
 		}
 		return tx
 	}

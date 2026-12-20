@@ -35,7 +35,12 @@ int main() {
   KIEM(kq.foodId == 12);
   KIEM(kq.conf > 0.930f && kq.conf < 0.932f);
   KIEM(!strcmp(kq.ten, "Bún bò Huế"));
+  KIEM(kq.qr[0] == 0);  // khong co qr_content -> khong co nut Ma QR
   printf("  ten = %s, food_id = %d, conf = %.3f\n", kq.ten, kq.foodId, kq.conf);
+  // 4b. luot quet chua ai nhan (19/11): qr_content o cap ngoai cung, ben canh scan
+  doc(R"({"status":"confirmed","scan":{"user_id":null,"recognized":true,"results":[{"rank":1,"food_id":12,"food_name":"Phở","confidence":0.9}]},)"
+      R"("qr_content":"san://scan/q3Vx9_LmTe2bQa","started_at":"2026-11-19T08:00:00Z"})", kq);
+  KIEM(kq.trangThai == TQ_CONFIRMED && kq.foodId == 12 && !strcmp(kq.qr, "san://scan/q3Vx9_LmTe2bQa"));
   // 5. confirmed nhung duoi nguong
   doc(R"({"status":"confirmed","scan":{"results":[{"rank":1,"food_id":3,"food_name":"Bánh mì","confidence":0.41}],"recognized":false}})", kq);
   KIEM(kq.trangThai == TQ_CONFIRMED && !kq.recognized && kq.foodId == 3);

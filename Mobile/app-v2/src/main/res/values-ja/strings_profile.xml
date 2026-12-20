@@ -41,7 +41,7 @@
     <!-- 4b Sửa hồ sơ (spec 1.19 Q6, mockup bump-man-g-1 / g-2) -->
     <string name="profile_edit_title">プロフィール編集</string>
     <string name="profile_phone_hint">0901 234 567</string>
-    <string name="profile_phone_change">Chạm để đổi số (cần mã gửi tới email)</string>
+    <string name="profile_phone_change">タップして電話番号を変更（メール認証が必要）</string>
     <string name="profile_delete">アカウントを削除</string>
     <string name="profile_delete_title">アカウントを削除しますか？</string>
     <string name="profile_delete_body">ログアウトされ、このアカウントは二度と使えなくなります。</string>

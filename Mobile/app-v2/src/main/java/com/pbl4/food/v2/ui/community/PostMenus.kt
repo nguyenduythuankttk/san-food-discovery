@@ -80,9 +80,10 @@ internal fun MoreDots(contentDescription: String, onClick: () -> Unit, modifier:
  * Đặt cùng [MoreDots] trong 1 Box để menu mở ngay dưới nút.
  * Menu là cửa sổ popup riêng nên Compose trả lại mật độ thật của máy (giống Dialog, xem ScaledDialog của #24):
  * giữ mật độ đã co giãn của màn cha để chữ / icon trong menu to nhỏ đúng như màn trên mọi bề ngang máy.
+ * [onEdit] null = chỉ có "Xoá" (đánh giá cũ của chủ quán trên chính quán mình: server không cho sửa, vẫn cho xoá).
  */
 @Composable
-internal fun EditDeleteMenu(expanded: Boolean, onDismiss: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+internal fun EditDeleteMenu(expanded: Boolean, onDismiss: () -> Unit, onEdit: (() -> Unit)?, onDelete: () -> Unit) {
     val c = BumpTheme.colors
     val density = LocalDensity.current
     DropdownMenu(
@@ -94,8 +95,10 @@ internal fun EditDeleteMenu(expanded: Boolean, onDismiss: () -> Unit, onEdit: ()
         border = BorderStroke(2.dp, c.ink),
     ) {
         CompositionLocalProvider(LocalDensity provides density) {
-            MenuRow(BumpIcons.Pencil, stringResource(R.string.common_edit), c.ink) { onDismiss(); onEdit() }
-            HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 1.5.dp, color = c.ink.copy(alpha = 0.3f))
+            if (onEdit != null) {
+                MenuRow(BumpIcons.Pencil, stringResource(R.string.common_edit), c.ink) { onDismiss(); onEdit() }
+                HorizontalDivider(Modifier.padding(horizontal = 12.dp), thickness = 1.5.dp, color = c.ink.copy(alpha = 0.3f))
+            }
             MenuRow(R.drawable.ic_trash, stringResource(R.string.common_delete), c.brick) { onDismiss(); onDelete() }
         }
     }

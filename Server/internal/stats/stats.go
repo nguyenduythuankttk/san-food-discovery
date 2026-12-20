@@ -177,22 +177,23 @@ type duration struct {
 }
 
 type Stats struct {
-	From           string         `json:"from"`
-	To             string         `json:"to"`
-	Threshold      float64        `json:"threshold"` // của lượt mới nhất trong khoảng; không có lượt: AI_MIN_CONFIDENCE
-	Total          int            `json:"total"`
-	ByDay          []dayCount     `json:"by_day"` // đủ mọi ngày trong khoảng, ngày không có lượt = 0
-	BySource       map[string]int `json:"by_source"`
-	Recognized     int            `json:"recognized"`
-	NotRecognized  int            `json:"not_recognized"`
-	RecognizedRate float64        `json:"recognized_rate"`
-	TopFoods       []foodCount    `json:"top_foods"`
-	ByFood         []foodStat     `json:"by_food"`              // mọi món có mặt trong khoảng, nhiều lượt quét trước
-	Confidence     []bucket       `json:"confidence_histogram"` // 10 khoảng 0,0–1,0 của độ tin cậy hạng 1
-	Duration       *duration      `json:"duration"`             // từ lúc bấm Quét tới lúc chốt; null khi chưa có lượt nào ghi started_at
-	Confirmed      int            `json:"confirmed"`            // lượt người dùng đã xác nhận món
-	Corrections    []correction   `json:"corrections"`          // cặp báo sai: món AI đoán -> món người dùng chọn
-	CorrectionRate *float64       `json:"correction_rate"`      // báo sai / đã xác nhận
+	CatalogMismatches int            `json:"catalog_mismatches"`
+	From              string         `json:"from"`
+	To                string         `json:"to"`
+	Threshold         float64        `json:"threshold"` // của lượt mới nhất trong khoảng; không có lượt: AI_MIN_CONFIDENCE
+	Total             int            `json:"total"`
+	ByDay             []dayCount     `json:"by_day"` // đủ mọi ngày trong khoảng, ngày không có lượt = 0
+	BySource          map[string]int `json:"by_source"`
+	Recognized        int            `json:"recognized"`
+	NotRecognized     int            `json:"not_recognized"`
+	RecognizedRate    float64        `json:"recognized_rate"`
+	TopFoods          []foodCount    `json:"top_foods"`
+	ByFood            []foodStat     `json:"by_food"`              // mọi món có mặt trong khoảng, nhiều lượt quét trước
+	Confidence        []bucket       `json:"confidence_histogram"` // 10 khoảng 0,0–1,0 của độ tin cậy hạng 1
+	Duration          *duration      `json:"duration"`             // từ lúc bấm Quét tới lúc chốt; null khi chưa có lượt nào ghi started_at
+	Confirmed         int            `json:"confirmed"`            // lượt người dùng đã xác nhận món
+	Corrections       []correction   `json:"corrections"`          // cặp báo sai: món AI đoán -> món người dùng chọn
+	CorrectionRate    *float64       `json:"correction_rate"`      // báo sai / đã xác nhận
 }
 
 func compute(rows []row, from, to time.Time, threshold float64) Stats {
@@ -213,9 +214,13 @@ func compute(rows []row, from, to time.Time, threshold float64) Stats {
 		st.Confidence[i] = bucket{From: float64(i) / 10, To: float64(i+1) / 10}
 	}
 	for _, r := range rows {
+		if r.CatalogMismatch {
+			st.CatalogMismatches++
+		}
 		perDay[r.CreatedAt.In(time.Local).Format(day)]++
 		st.BySource[string(r.Source)]++
-		if r.predict != nil && r.conf >= scan.EffectiveThreshold(r.Threshold, threshold) {
+		limit := scan.EffectiveThreshold(r.Threshold, threshold) // ngưỡng lưu ở lượt, app dùng đúng ngưỡng này (SV-TRAIN-051)
+		if r.predict != nil && r.conf >= limit {
 			st.Recognized++
 		} else {
 			st.NotRecognized++
@@ -228,7 +233,7 @@ func compute(rows []row, from, to time.Time, threshold float64) Stats {
 			s := stat(r.predict)
 			s.Predicted++
 			s.confSum += r.conf
-			if r.conf < threshold {
+			if r.conf < limit {
 				s.Unsure++
 			}
 			if r.actual != nil {

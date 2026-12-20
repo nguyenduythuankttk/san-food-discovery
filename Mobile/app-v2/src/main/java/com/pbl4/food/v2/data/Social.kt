@@ -112,31 +112,49 @@ class FavoriteRepository(private val auth: AuthRepository) {
     }
 }
 
+fun validComment(text: String): Boolean = text.isNotBlank() && text.codePointCount(0, text.length) <= 1000
+
+/** A successful send only clears the submitted draft, preserving text typed while waiting. */
+fun draftAfterSend(current: String, submitted: String): String = if (current == submitted) "" else current
+
+fun mergeComments(current: List<Comment>, next: List<Comment>): List<Comment> = (current + next).distinctBy { it.id }
+
+data class SocialPage<T>(val items: List<T>, val page: Int, val total: Int) {
+    val hasMore: Boolean get() = page * 30 < total
+}
+
 /** Cộng đồng: bảng tin, cảm xúc, bình luận, đăng bài (ảnh phải tải lên qua POST /uploads trước). */
 class PostRepository(private val http: HttpClient, private val auth: AuthRepository) {
-    /** Có đăng nhập để server trả my_reaction (API cho xem không cần đăng nhập). */
-    suspend fun feed(page: Int = 1): List<Post> =
-        (auth.authed("GET", "/posts?page=$page&size=20") as JSONObject).items().map(::parsePost)
+    suspend fun feedPage(page: Int = 1, userId: String? = null): SocialPage<Post> {
+        val filter = userId?.let { "&user_id=${enc(it)}" }.orEmpty()
+        val body = auth.authed("GET", "/posts?page=$page&size=30$filter") as JSONObject
+        return SocialPage(body.items().map(::parsePost), page, body.getInt("total"))
+    }
 
-    /** Bài của 1 người: GET /posts chưa lọc theo người (Cần backend: ?user_id=), tạm đọc tối đa [maxPages] trang rồi lọc. */
-    suspend fun byUser(userId: String, maxPages: Int = 5): List<Post> {
+    suspend fun feed(page: Int = 1): List<Post> = feedPage(page).items
+
+    /** Lọc tại server; không bỏ sót bài nằm ngoài các trang đầu của bảng tin. */
+    suspend fun byUser(userId: String): List<Post> {
         val out = mutableListOf<Post>()
-        for (page in 1..maxPages) {
-            val items = (auth.authed("GET", "/posts?page=$page&size=30") as JSONObject).items().map(::parsePost)
-            out += items.filter { it.userId == userId }
-            if (items.size < 30) break
-        }
-        return out
+        var page = 1
+        do {
+            val result = feedPage(page++, userId)
+            out += result.items
+        } while (result.hasMore && result.items.isNotEmpty())
+        return out.distinctBy { it.id }
     }
 
     suspend fun get(id: String): Post = parsePost(auth.authed("GET", "/posts/$id") as JSONObject)
 
-    suspend fun comments(id: String): List<Comment> =
-        (auth.authed("GET", "/posts/$id/comments?page=1&size=30") as JSONObject).items().map(::parseComment)
-
-    suspend fun addComment(id: String, content: String) {
-        auth.authed("POST", "/posts/$id/comments", JSONObject().put("content", content))
+    suspend fun commentsPage(id: String, page: Int = 1): SocialPage<Comment> {
+        val body = auth.authed("GET", "/posts/$id/comments?page=$page&size=30") as JSONObject
+        return SocialPage(body.items().map(::parseComment), page, body.getInt("total"))
     }
+
+    suspend fun comments(id: String): List<Comment> = commentsPage(id).items
+
+    suspend fun addComment(id: String, content: String): Comment =
+        parseComment(auth.authed("POST", "/posts/$id/comments", JSONObject().put("content", content)) as JSONObject)
 
     /** Thả / đổi cảm xúc (server trả bài đã cập nhật). [type] null = gỡ cảm xúc. */
     suspend fun react(id: String, type: String?): Post? =

@@ -1,6 +1,6 @@
 // Command seed nạp dữ liệu mẫu quanh 30 món của model AI (30VNFoods) vào MySQL + MongoDB khai báo trong .env:
-// món (ảnh, size), quán ở Đà Nẵng (ảnh, menu), yêu thích, lịch sử tìm kiếm, đề nghị quán, thiết bị ESP32-CAM
-// (thành viên), scan (top 3 kết quả), đánh giá món/quán (trả lời, react), bài đăng và bình luận.
+// món (ảnh, size), quán ở Đà Nẵng (ảnh, menu), yêu thích, lịch sử tìm kiếm, đề nghị quán, thiết bị ESP32-CAM,
+// scan (top 3 kết quả), đánh giá món/quán (trả lời, react), bài đăng và bình luận.
 //
 // Không tạo user: nội dung gán cho các tài khoản đang có (ưu tiên role user), nên khởi động server ít nhất
 // 1 lần trước (tạo bảng + admin). Ảnh món tải từ Wikimedia Commons rồi lưu như ảnh upload (R2, không có thì
@@ -111,7 +111,7 @@ func main() {
 	if err == nil {
 		err = mc.Ping(ctx, nil)
 	}
-	must(err, "Kết nối MongoDB "+cfg.Mongo.URI)
+	must(err, "Kết nối MongoDB")
 	mdb := mc.Database(cfg.Mongo.DB)
 
 	names, addrs := make([]string, len(stores)), make([]string, len(stores))
@@ -369,7 +369,6 @@ func (s *seeder) seedSuggestions() error {
 }
 
 func (s *seeder) seedDevices() error {
-	members := 0
 	for i, d := range devices {
 		owner := s.admin
 		if !d.Admin {
@@ -383,27 +382,20 @@ func (s *seeder) seedDevices() error {
 		seen := s.now.Add(-d.SeenAgo)
 		m := device.Device{OwnerID: owner, Name: d.Name, Latitude: &d.Lat, Longitude: &d.Lng, KeyHash: hex.EncodeToString(sum[:]),
 			LastSeenAt: &seen, CreatedAt: at, UpdatedAt: at}
-		for _, u := range s.someUsers(len(s.users)) {
-			if u != owner && len(m.Members) < d.Members {
-				m.Members = append(m.Members, device.DeviceMember{UserID: u, CreatedAt: s.between(at.Add(24*time.Hour), at.AddDate(0, 0, 7))})
-			}
-		}
 		if err := s.tx.Create(&m).Error; err != nil {
 			return err
 		}
 		s.devices = append(s.devices, m)
 		s.keys = append(s.keys, fmt.Sprintf("#%d %s: %s", m.DeviceID, m.Name, key))
-		members += len(m.Members)
 	}
 	s.count("thiết bị", len(devices))
-	s.count("thành viên thiết bị", members)
 	return nil
 }
 
 func (s *seeder) seedScans() error {
 	var scans []scan.Scan
 	for i, d := range s.devices {
-		// sau khi mọi thành viên đã tham gia (thành viên chỉ xem scan chụp từ lúc tham gia), trước lần cuối thiết bị online
+		// sau khi thiết bị chạy được ~1 tuần, trước lần cuối thiết bị online
 		for range 3 + s.rng.IntN(4) {
 			at := s.between(d.CreatedAt.AddDate(0, 0, 8), *d.LastSeenAt)
 			scans = append(scans, s.newScan(d.OwnerID, &d.DeviceID, scan.ESP32, pick(s.rng, devices[i].Foods), *d.Latitude, *d.Longitude, at))
@@ -439,7 +431,7 @@ func (s *seeder) newScan(owner uuid.UUID, dev *uint, src scan.SourceType, label 
 	}
 	second := min(top-0.02, (1-top)*(0.45+0.35*s.rng.Float64()))
 	conf := []float64{top, second, (1 - top - second) * (0.2 + 0.4*s.rng.Float64())}
-	sc := scan.Scan{UserID: owner, DeviceID: dev, ImageURL: pick(s.rng, s.pics[label]), Source: src,
+	sc := scan.Scan{UserID: &owner, DeviceID: dev, ImageURL: pick(s.rng, s.pics[label]), Source: src,
 		Latitude: &lat, Longitude: &lng, CreatedAt: at}
 	for k, l := range ranked {
 		sc.ScanResults = append(sc.ScanResults, scan.ScanResult{Rank: uint(k + 1), FoodID: s.food[l].FoodID, Confidence: math.Round(conf[k]*1e4) / 1e4})

@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 
 // App BUMP viết lại (branch mobile-v2). Cài song song app cũ: applicationId khác (com.pbl4.food.v2).
@@ -15,6 +16,19 @@ val apiUrl = (project.findProperty("apiUrl") as String?) ?: local.getProperty("A
 // Công tắc dữ liệu giả cho API chưa có ở server (HOP-DONG-API mục 6: phiên quét điện thoại, check-in):
 // server đã làm xong (PR #18) nên mặc định gọi API thật; -PfakeApi=true khi build để dùng lại dữ liệu giả.
 val fakeApi = ((project.findProperty("fakeApi") as String?) ?: "false").toBoolean()
+// Chỉ chặn bản phát hành. Debug vẫn có thể dùng HTTP trên máy ảo hoặc LAN.
+val checkReleaseApi by tasks.registering {
+    val endpoint = apiUrl
+    val useFake = fakeApi
+    doLast {
+        val url = runCatching { URI(endpoint) }.getOrNull()
+        require(url != null && url.scheme == "https" && !url.host.isNullOrBlank() &&
+            url.userInfo == null && url.query == null && url.fragment == null &&
+            url.host.lowercase() !in setOf("localhost", "10.0.2.2", "127.0.0.1", "0.0.0.0", "[::1]") &&
+            !useFake) { "Release yêu cầu API_URL HTTPS và fakeApi=false" }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkReleaseApi) }
 // Bản đồ Trang chủ (A6): VIETMAP_API_KEY=... trong Mobile/local.properties (không commit, không in ra log).
 // Không có key (CI, máy mới clone) thì Trang chủ giữ nền minh hoạ vẽ bằng code.
 val vietmapKey = local.getProperty("VIETMAP_API_KEY", "").trim()
@@ -51,6 +65,11 @@ android {
         compose = true
         buildConfig = true
     }
+    // Tạo danh sách ngôn ngữ từ res, không lấy thêm ngôn ngữ của SDK bên thứ ba.
+    androidResources {
+        generateLocaleConfig = true
+        localeFilters += listOf("vi", "en", "ja")
+    }
     // Đổi ngôn ngữ trong app + Trang 6 đọc chữ dị ứng theo ngôn ngữ nội dung (A7): giữ đủ values-en / values-ja trong
     // mọi bản cài, không để App Bundle tách theo ngôn ngữ máy (lint AppBundleLocaleChanges)
     bundle {
@@ -63,6 +82,9 @@ android {
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.google.id)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.core) // icon tạm, thay bằng icon vẽ tay ở giai đoạn 4
     implementation(libs.androidx.compose.ui)

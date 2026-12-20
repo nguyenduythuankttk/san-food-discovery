@@ -22,7 +22,7 @@ async function load() {
   }
   render('#count', groups.length || '')
   if (!groups.length) {
-    return render(list, emptyState({ art: 'bowl', title: 'Chưa có món đề xuất', description: 'Người dùng đề xuất món trong ứng dụng (Menu → Gợi ý món, hoặc khi tìm không ra món).' }))
+    return render(list, emptyState({ art: 'bowl', title: 'Chưa có món đề xuất' }))
   }
   render(
     list,

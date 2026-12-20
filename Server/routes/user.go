@@ -35,7 +35,7 @@ func registerUser(rg *gin.RouterGroup, db *gorm.DB, mdb *mongo.Database, cfg *co
 			if mdb == nil { // test dựng router không có MongoDB
 				auth.DELETE("/me", releaseStore(db), h.DeleteMe)
 			} else {
-				auth.DELETE("/me", releaseStore(db), deleteUserContent(post.NewRepository(db, mdb), reviews, images), h.DeleteMe)
+				auth.DELETE("/me", releaseStore(db), deleteUserContent(db, mdb, post.NewRepository(db, mdb), reviews, images), h.DeleteMe)
 			}
 		}
 	}
@@ -44,7 +44,7 @@ func registerUser(rg *gin.RouterGroup, db *gorm.DB, mdb *mongo.Database, cfg *co
 // deleteUserContent đặt trước handler xoá tài khoản: MySQL xoá xong (204) mới xoá bài, bình luận, đánh giá,
 // trả lời, react của người đó trong MongoDB và file ảnh của chúng. Lỗi chỉ ghi log, không trả cho người dùng
 // (tài khoản đã xoá rồi); phần còn sót thì go run ./cmd/cleanup dọn sau.
-func deleteUserContent(posts *post.Repository, reviews []*review.Repository, images *upload.Uploader) gin.HandlerFunc {
+func deleteUserContent(db *gorm.DB, mdb *mongo.Database, posts *post.Repository, reviews []*review.Repository, images *upload.Uploader) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Next()
 		if c.Writer.Status() != http.StatusNoContent {
@@ -63,8 +63,22 @@ func deleteUserContent(posts *post.Repository, reviews []*review.Repository, ima
 			}
 			urls = append(urls, more...)
 		}
-		if images != nil {
-			images.Discard(c, urls)
+		if images == nil {
+			return
 		}
+		// ảnh còn được chỗ khác dùng (vd ảnh quán người đó gắn vào đánh giá) thì giữ file (SV-SOCIAL-080);
+		// không kiểm được thì giữ hết, go run ./cmd/cleanup dọn file không ai dùng sau
+		used, err := upload.InUse(ctx, db, mdb, urls)
+		if err != nil {
+			log.Printf("xoa tai khoan %s: kiem tra anh con dung: %v", id, err)
+			return
+		}
+		drop := urls[:0]
+		for _, u := range urls {
+			if !used[u] {
+				drop = append(drop, u)
+			}
+		}
+		images.Discard(c, drop)
 	}
 }

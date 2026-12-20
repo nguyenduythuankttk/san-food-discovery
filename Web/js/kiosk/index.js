@@ -5,6 +5,8 @@
 //   · not_recognized: Mochi không chắc. Lỗi mạng 3 lần liền: "Mất kết nối", vẫn hỏi tiếp và tự nối lại.
 // Chữ cố định: tiếng Việt ở bảng TEXT; có dòng kiosk_web_<key> trong i18n/ui.tsv (platform web) thì dùng bản đó.
 import QRCode from 'qrcode'
+import { ChevronLeft, ChevronRight } from 'lucide'
+import { icon } from '../shared/ui.js'
 import { adminClaims, api } from '../shared/api.js'
 import vi from '../shared/i18n/vi.json'
 import en from '../shared/i18n/en.json'
@@ -103,25 +105,41 @@ function drawLangs() {
 }
 
 // ---------------- chọn máy quét ----------------
-async function pickDevice() {
+async function pickDevice(page = 1) {
+  let total = 0
   const wanted = Number(new URLSearchParams(location.search).get('device') || read('pbl4.kiosk.device'))
   let items = []
   try {
-    items = (await api('/admin/devices', { query: { size: 30 } })).items
+    if (page === 1 && wanted) {
+      try {
+        device = await api(`/devices/${wanted}`)
+        if (device.enabled !== false) return start()
+      } catch (err) { if (err.status !== 404) throw err }
+    }
+    const result = await api('/admin/devices', { query: { page, size: 30 } })
+    items = result.items
+    total = result.total
   } catch {
-    return setTimeout(pickDevice, 3000) // mất mạng lúc mở trang: thử lại
+    return setTimeout(() => pickDevice(page), 3000) // mất mạng lúc mở trang: thử lại
   }
   device = items.find((d) => d.device_id === wanted) ?? null
-  if (device) return start()
+  if (device && device.enabled !== false) return start()
   titleEl.textContent = t('pick_device')
-  mainEl.innerHTML = `<section class="col-span-2 self-start rounded-[3vh] border-[0.5vh] border-ink bg-paper p-[4vh]">
+  mainEl.innerHTML = `<section class="col-span-2 max-h-full overflow-y-auto self-start rounded-[3vh] border-[0.5vh] border-ink bg-paper p-[4vh]">
     <h1 class="font-hand text-[6vh] leading-none">${esc(t('pick_device'))}</h1>
     ${items.length
       ? `<ul class="mt-[3vh] grid grid-cols-2 gap-[2vh]">${items
-          .map((d) => `<li><button type="button" data-device="${d.device_id}" class="w-full rounded-[2vh] border-[0.4vh] border-ink bg-turmeric px-[3vh] py-[2vh] text-left text-[3vh] font-bold">${esc(d.name)}</button></li>`)
+          .map((d) => `<li><button type="button" data-device="${d.device_id}" ${d.enabled === false ? 'disabled' : ''} class="w-full rounded-[2vh] border-[0.4vh] border-ink bg-turmeric px-[3vh] py-[2vh] text-left text-[3vh] font-bold">${esc(d.name)}</button></li>`)
           .join('')}</ul>`
       : `<p class="mt-[3vh] text-[3vh]">${esc(t('no_devices'))}</p>`}
+    <nav class="mt-[3vh] flex gap-[3vh]" aria-label="${esc(t('pick_device'))}">
+      <button type="button" data-prev ${page <= 1 ? 'disabled' : ''} class="text-[4vh] disabled:opacity-30" aria-label="Previous">${icon(ChevronLeft)}</button>
+      <span class="text-[3vh]">${page} / ${Math.max(1, Math.ceil(total / 30))}</span>
+      <button type="button" data-next ${page * 30 >= total ? 'disabled' : ''} class="text-[4vh] disabled:opacity-30" aria-label="Next">${icon(ChevronRight)}</button>
+    </nav>
   </section>`
+  mainEl.querySelector('[data-prev]').addEventListener('click', () => pickDevice(page - 1))
+  mainEl.querySelector('[data-next]').addEventListener('click', () => pickDevice(page + 1))
   mainEl.querySelectorAll('[data-device]').forEach((b) =>
     b.addEventListener('click', () => {
       device = items.find((d) => d.device_id === Number(b.dataset.device))
@@ -220,7 +238,7 @@ function drawSimple(expr, title, body) {
 function drawScanning() {
   const total = latest.confirm_frames || 5
   const streak = Math.min(latest.streak ?? 0, total)
-  const left = Math.max(0, Math.ceil((latest.timeout_s ?? 8) - (Date.now() - Date.parse(latest.started_at)) / 1000))
+  const left = Math.max(0, Math.ceil((latest.timeout_s ?? 10) - (Date.now() - Date.parse(latest.started_at)) / 1000))
   putMochi('nghi', t('scanning'))
   putRight(`<section class="flex h-full flex-col justify-center gap-[4vh]">
       <p class="font-hand text-[8vh] leading-[1.05] text-balance">${esc(t('scanning'))}</p>

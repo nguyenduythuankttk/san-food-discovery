@@ -28,16 +28,23 @@ func preloadResults(db *gorm.DB) *gorm.DB {
 	})
 }
 
-// visible lọc các scan user được xem:
-//   - scan của chính user (upload từ app, hoặc ESP32 của user chụp)
-//   - scan từ thiết bị được chia sẻ, chỉ tính từ lúc user tham gia
-//
-// Phải tự bọc ngoặc: GORM nối Where bằng AND, thiếu ngoặc thì "A OR B AND scan_id = ?" trả nhầm scan.
+// visible: user chỉ xem scan của chính mình (lượt quét kiosk thì sau khi quét QR nhận về)
 func visible(db *gorm.DB, userID uuid.UUID) *gorm.DB {
-	return db.Where(`(scans.user_id = ? OR EXISTS (
-		SELECT 1 FROM device_members dm
-		WHERE dm.device_id = scans.device_id AND dm.user_id = ? AND dm.created_at <= scans.created_at))`,
-		userID, userID)
+	return db.Where("scans.user_id = ?", userID)
+}
+
+func (r *Repository) FindByClaimCode(code string) (*Scan, error) {
+	var s Scan
+	if err := preloadResults(r.db).Where("claim_code = ?", code).First(&s).Error; err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// Claim gán scan chưa ai nhận cho user; false = người khác vừa nhận trước (không ghi đè)
+func (r *Repository) Claim(id uint, userID uuid.UUID) (bool, error) {
+	res := r.db.Model(&Scan{}).Where("scan_id = ? AND user_id IS NULL", id).Update("user_id", userID)
+	return res.RowsAffected == 1, res.Error
 }
 
 func (r *Repository) FindVisible(id uint, userID uuid.UUID) (*Scan, error) {

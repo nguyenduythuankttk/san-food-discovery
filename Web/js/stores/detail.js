@@ -29,7 +29,7 @@ async function load() {
   if (!id) return showDetailError(pageEl, { ...error, header: pageHeader({ back, title: 'Quán ăn' }) })
   render(pageEl, detailHeroSkeleton('Đang tải quán'))
   try {
-    draw(await api(`/stores/${id}`, { auth: false }))
+    draw(await api(`/admin/stores/${id}`))
   } catch (err) {
     showDetailError(pageEl, { ...error, err, header: pageHeader({ back, title: `Quán #${id}` }) })
   }
@@ -120,7 +120,7 @@ function draw(store) {
   }
 
   // ảnh hoặc đánh giá đổi thì ảnh bìa / điểm đánh giá ở đầu trang cũng đổi (đang sửa thì giữ nguyên form)
-  const refresh = async () => !editing && draw(await api(`/stores/${store.store_id}`, { auth: false }))
+  const refresh = async () => !editing && draw(await api(`/admin/stores/${store.store_id}`))
   sections.append(imageGallery({ owner: 'Quán', ownerName: store.name, basePath: `/stores/${store.store_id}`, onChange: refresh }))
   if (!editing) sections.append(reviewsCard({ kind: 'stores', id: store.store_id, userId: claims.sub, onChange: refresh }))
 }

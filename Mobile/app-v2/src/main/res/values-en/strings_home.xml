@@ -13,6 +13,7 @@
     <string name="cd_sheet_collapse">Close the cart and store card panel</string>
     <string name="cd_my_location">My location</string>
     <string name="cd_map_placeholder">Map of nearby stores</string>
-    <string name="home_filter_all">Tất cả quán</string>
-    <string name="home_filter_near">Trong 5 km</string>
+    <string name="home_map_error">Couldn\'t load the map.</string>
+    <string name="home_filter_all">All places</string>
+    <string name="home_filter_near">Within 5 km</string>
 </resources>

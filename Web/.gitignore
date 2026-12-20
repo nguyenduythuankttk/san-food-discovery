@@ -25,3 +25,6 @@ dist-ssr
 
 # biến môi trường cục bộ
 .env
+
+# Generated browser regression screenshots
+/outputs/browser-smoke/

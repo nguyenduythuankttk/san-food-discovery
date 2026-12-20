@@ -22,12 +22,15 @@ func registerAuth(rg, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config) {
 
 	svc := auth.NewService(auth.NewRepository(db), user.NewRepository(db), cfg.JWT, providers, cfg.SMTP)
 	h := auth.NewHandler(svc, cfg.OAuth.FrontendURL, cfg.OAuth.MobileRedirectURL, cfg.OAuth.CookieSecure)
+	google := auth.NewGoogleSignIn(svc, cfg.OAuth.Google.ClientID)
 
 	a := rg.Group("/auth")
 	{
 		a.POST("/register/otp", h.SendRegisterOTP)
 		a.POST("/register", h.Register)
 		a.POST("/login", h.Login)
+		a.POST("/google/nonce", google.Challenge)
+		a.POST("/google", google.Login)
 		a.POST("/refresh", h.Refresh)
 		a.POST("/logout", h.Logout)
 		a.POST("/password/otp", h.SendResetOTP)

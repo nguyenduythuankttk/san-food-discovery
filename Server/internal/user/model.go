@@ -11,6 +11,7 @@ type User struct {
 	UserID       uuid.UUID `gorm:"type:char(36);primaryKey"`
 	UserName     string    `gorm:"type:varchar(255);not null" validate:"required,max=255"`
 	PasswordHash *string   `gorm:"type:varchar(255)" json:"-"`
+	TokenVersion uint      `gorm:"not null;default:0" json:"-"`
 	Avatar       *string   `gorm:"type:varchar(512)" validate:"omitempty,url"`
 	Email        string    `gorm:"type:varchar(255);not null;uniqueIndex" validate:"required,email"`
 	Phone        *string   `gorm:"type:varchar(20);uniqueIndex" validate:"omitempty,e164"`
@@ -21,8 +22,9 @@ type User struct {
 	// hoặc Google/Facebook xác nhận. NULL = chưa xác thực: đăng nhập Google/Facebook KHÔNG được tự gắn
 	// vào tài khoản này, nếu không người khác đặt sẵn email của nạn nhân rồi chờ nạn nhân đăng nhập.
 	EmailVerifiedAt *time.Time
-	DeletedAt gorm.DeletedAt `gorm:"index"`
+	DeletedAt       gorm.DeletedAt `gorm:"index"`
 }
+
 func (User) TableName() string { return "users" }
 func (u *User) BeforeCreate(tx *gorm.DB) error {
 	if u.UserID == uuid.Nil {

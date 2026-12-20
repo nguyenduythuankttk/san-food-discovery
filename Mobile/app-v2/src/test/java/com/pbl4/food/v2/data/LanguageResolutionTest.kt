@@ -22,6 +22,15 @@ class LanguageResolutionTest {
     }
 
     @Test
+    fun displayKeyDropsRegionOnlyForTheThreeNamedLanguages() {
+        assertEquals("vi", displayLanguageKey("vi-VN")) // chip "Ngôn ngữ hệ thống (Tiếng Việt)", không "(Tiếng Việt (Việt Nam))"
+        assertEquals("en", displayLanguageKey("en-US"))
+        assertEquals("ja", displayLanguageKey("ja"))
+        assertEquals("system", displayLanguageKey("system"))
+        assertEquals("de-DE", displayLanguageKey("de-DE"))
+    }
+
+    @Test
     fun malformedOrEmptyLocaleFallsBackToSourceLanguage() {
         assertEquals("vi", normalizedLanguageTag(""))
         assertEquals("vi", normalizedLanguageTag("???"))

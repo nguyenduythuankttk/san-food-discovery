@@ -1,15 +1,15 @@
 import { ChevronRight, Cpu, EyeOff, KeyRound, Lightbulb, MapPinPlus, Soup, Store, UtensilsCrossed } from 'lucide'
-import { API_ORIGIN, api, errorMessage } from './shared/api.js'
+import { adminClaims, api, errorMessage } from './shared/api.js'
 import { checkHealth, initAdmin } from './shared/layout.js'
 import { badge, formatTime, h, icon, parsePositiveInt, render, showFieldErrors } from './shared/ui.js'
 
-const { claims, me } = initAdmin('home')
+const { me } = initAdmin('home')
 
 const today = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' })
 const greeting = (hour) => (hour < 11 ? 'Chào buổi sáng' : hour < 14 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối')
 
-render('#today', `${today.format(new Date()).replace(/^./, (c) => c.toUpperCase())}. Tình trạng hệ thống và những việc hay làm.`)
-me.then((p) => render('#greeting', h`${greeting(new Date().getHours())}, <span class="text-primary">${p.username}</span>`)).catch(() => {})
+render('#today', today.format(new Date()).replace(/^./, (c) => c.toUpperCase()))
+me.then((p) => render('#greeting', h`${greeting(new Date().getHours())}, <span class="wrap-anywhere text-primary">${p.username}</span>`)).catch(() => {})
 
 // ---------- máy chủ ----------
 const recheck = document.getElementById('server-recheck')
@@ -20,10 +20,10 @@ async function loadServer() {
     const r = await checkHealth()
     const up = r.status === 'ok'
     render('#server-value', h`<span class="flex items-center gap-2.5"><span class="size-2.5 rounded-full ${up ? 'bg-success' : 'bg-danger'}" aria-hidden="true"></span><span class="${up ? '' : 'text-danger'}">${up ? 'Ổn định' : 'Mất kết nối'}</span></span>`)
-    render('#server-sub', `${API_ORIGIN.replace(/^https?:\/\//, '')} phản hồi ${r.latencyMs} ms, lúc ${formatTime(r.at)}`)
+    render('#server-sub', `${r.latencyMs} ms · ${formatTime(r.at)}`)
   } catch (err) {
     render('#server-value', h`<span class="flex items-center gap-2.5"><span class="size-2.5 rounded-full bg-danger" aria-hidden="true"></span><span class="text-danger">Mất kết nối</span></span>`)
-    render('#server-sub', errorMessage(err))
+    render('#server-sub', h`${errorMessage(err)}`)
   }
   recheck.disabled = false
   recheck.textContent = 'Kiểm tra lại'
@@ -33,10 +33,10 @@ loadServer()
 
 // ---------- phiên đăng nhập ----------
 function drawSession() {
-  const exp = claims.exp ? claims.exp * 1000 : null
+  const exp = adminClaims()?.exp * 1000
   const minutesLeft = exp ? Math.max(0, Math.round((exp - Date.now()) / 60_000)) : null
-  render('#session-value', minutesLeft === null ? '—' : minutesLeft > 0 ? `${minutesLeft} phút` : 'Sắp gia hạn')
-  render('#session-sub', exp ? `Token hết hạn lúc ${formatTime(exp)}, sẽ tự gia hạn.` : 'Tự gia hạn khi token hết hạn.')
+  render('#session-value', minutesLeft === null ? '—' : minutesLeft > 0 ? `${minutesLeft} phút` : 'Chờ gia hạn')
+  render('#session-sub', 'Tự gia hạn khi cần')
 }
 drawSession()
 setInterval(drawSession, 30_000)
@@ -53,8 +53,8 @@ for (const [path, key, unit] of [['/stores', 'stores', 'quán'], ['/foods', 'foo
 }
 
 // 1 dòng bấm được: biểu tượng, tiêu đề + mô tả, [phần bên phải], mũi tên
-const row = (a, side = '') => h`<li><a href="${a.href}" class="group flex items-center gap-4 rounded-tile px-3 py-3.5 transition-colors duration-200 hover:bg-subtle/70">
-  <span class="grid size-11 shrink-0 place-items-center rounded-full bg-primary-soft text-primary transition-transform duration-200 ease-soft group-hover:scale-105 motion-reduce:transform-none">${icon(a.icon, 'size-5')}</span>
+const row = (a, side = '') => h`<li><a href="${a.href}" class="group flex items-center gap-2.5 rounded-tile px-3 py-2.5 sm:gap-4 transition-colors duration-200 hover:bg-subtle/70">
+  <span class="grid size-9 shrink-0 place-items-center rounded-full bg-primary-soft text-primary transition-transform duration-200 ease-soft group-hover:scale-105 motion-reduce:transform-none">${icon(a.icon, 'size-5')}</span>
   <span class="min-w-0 flex-1"><span class="block font-display text-base font-bold text-fg">${a.title}</span><span class="block text-[13px] leading-relaxed text-muted" data-text>${a.text}</span></span>
   ${side}
   ${icon(ChevronRight, 'size-4 shrink-0 text-muted transition-transform duration-200 ease-soft group-hover:translate-x-0.5 motion-reduce:transform-none')}
@@ -64,16 +64,16 @@ const row = (a, side = '') => h`<li><a href="${a.href}" class="group flex items-
 const ONLINE_MS = 90_000 // như trang Trạng thái: máy gửi heartbeat 60 giây / lần
 const TODO = [
   // yêu cầu nhận quán / quán đề xuất: duyệt hay từ chối đều xoá khỏi danh sách, nên còn trong danh sách là đang chờ
-  { href: '/stores/#claims', icon: KeyRound, title: 'Yêu cầu nhận quán', text: 'Chủ quán xin nhận quán có sẵn, kèm ảnh và số điện thoại',
+  { href: '/stores/#claims', icon: KeyRound, title: 'Yêu cầu nhận quán',
     count: () => api('/admin/store-claims').then((r) => r.length) },
-  { href: '/stores/#suggestions', icon: MapPinPlus, title: 'Quán người dùng đề xuất', text: 'Quán chưa có trên bản đồ, duyệt thì tạo quán mới',
+  { href: '/stores/#suggestions', icon: MapPinPlus, title: 'Quán đề xuất',
     count: () => api('/admin/store-suggestions').then((r) => r.length) },
-  { href: '/suggestions/', icon: Lightbulb, title: 'Món người dùng đề xuất', text: 'Đề xuất trùng tên đã gom thành 1 món',
+  { href: '/suggestions/', icon: Lightbulb, title: 'Món đề xuất',
     count: () => api('/admin/food-suggestions').then((r) => r.length) },
-  { href: '/stores/?hidden=1', icon: EyeOff, title: 'Quán đang bị ẩn', text: 'Tự ẩn vì điểm thấp, xem có bị đánh giá spam không',
+  { href: '/stores/?hidden=1', icon: EyeOff, title: 'Quán bị ẩn',
     count: () => api('/admin/stores', { query: { hidden: true, page: 1, size: 1 } }).then((r) => r.total) },
   // ponytail: 1 trang tối đa 30 máy (giới hạn của API), như trang Trạng thái; nhiều máy hơn thì thêm phân trang
-  { href: '/status/', icon: Cpu, title: 'Máy quét mất kết nối', text: 'Quá 90 giây không gửi tín hiệu về máy chủ',
+  { href: '/status/', icon: Cpu, title: 'Máy quét mất kết nối', text: 'Không có tín hiệu trong 90 giây',
     count: () => api('/admin/devices', { query: { size: 30 } }).then(
       (r) => r.items.filter((d) => !d.last_seen_at || Date.now() - new Date(d.last_seen_at).getTime() >= ONLINE_MS).length) },
 ]
@@ -92,9 +92,9 @@ TODO.forEach((t, i) => {
 
 // ---------- việc thường làm ----------
 const ACTIONS = [
-  { href: '/foods/new.html', icon: Soup, title: 'Thêm món ăn', text: 'Tên, label nhận diện, từ khoá tìm kiếm và ảnh' },
-  { href: '/stores/new.html', icon: Store, title: 'Thêm quán ăn', text: 'Địa chỉ, toạ độ và giờ mở cửa' },
-  { href: '/stores/', icon: UtensilsCrossed, title: 'Sửa menu của quán', text: 'Giá bán theo size, bật hoặc tắt món đang bán' },
+  { href: '/foods/new.html', icon: Soup, title: 'Thêm món ăn' },
+  { href: '/stores/new.html', icon: Store, title: 'Thêm quán ăn' },
+  { href: '/stores/', icon: UtensilsCrossed, title: 'Sửa menu của quán' },
 ]
 render('#actions', ACTIONS.map((a) => row(a)))
 

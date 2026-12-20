@@ -1,5 +1,5 @@
-// 7 man kiosk SAN. Toa do lay tu mockup design-bump/bump-may-quet-1.png, -2.png
-// (cat khung, keo ve 320x240: giao-dien-lvgl/mockup-320/*-luoi.png, luoi 20 px).
+// 8 man kiosk SAN. Toa do 7 man dau lay tu mockup design-bump/bump-may-quet-1.png, -2.png
+// (cat khung, keo ve 320x240: giao-dien-lvgl/mockup-320/*-luoi.png, luoi 20 px). Man Ma QR (19/11) chua co mockup.
 // Quy tac spec 1.16: hinh da co anh thi dung anh; code chi ve mang mau, vien, chu, thanh %, cham tron, nen.
 #include "giao_dien.h"
 #include <Arduino.h>
@@ -12,7 +12,7 @@
 #include "mon.h"
 #include "sticker.h"
 
-const char *const TEN_MAN[M_SO] = {"khoi-dong", "cho-trong", "cho-co-mon", "dang-quet", "ket-qua", "chua-ro", "mat-ket-noi"};
+const char *const TEN_MAN[M_SO] = {"khoi-dong", "cho-trong", "cho-co-mon", "dang-quet", "ket-qua", "chua-ro", "mat-ket-noi", "ma-qr"};
 
 // 7 mau SAN (spec 1.2)
 #define C_DO_GACH lv_color_hex(0xA03B31)
@@ -39,6 +39,10 @@ static struct {
   int phanTram;
 } hien = {"bun_bo_hue", {"", "", ""}, "", 93};
 static ManId hienTai = M_KHOI_DONG, truocMatKetNoi = M_CHO;
+// QR ma nhan cua luot quet dang hien (server: qr_content). Rong = luot quet khong co ma -> an nut Ma QR.
+// Nguoi dung quet bang app SAN -> luot quet vao lich su tai khoan ho (POST /scans/claim).
+static char maQr[48] = "";
+static const char QR_GIA[] = "san://scan/GIA-LAP-KIOSK";  // gia lap / lenh Serial 7: server tra "ma sai"
 static lv_obj_t *man[M_SO];
 
 // ---- do khung/giay khi chuyen man ----
@@ -254,7 +258,7 @@ struct KhoiMon {
   int32_t yMaxHang;
 };
 static KhoiMon kmCoMon, kmKetQua;
-static lv_obj_t *kqNutChu;
+static lv_obj_t *kqNutChu, *kqNutQr, *kqNutQrChu;
 
 static void tao_khoi_mon(lv_obj_t *s, KhoiMon &k, int32_t yMaxHang, int32_t rongThanh, bool coPhanTram) {
   k.yMaxHang = yMaxHang;
@@ -381,12 +385,45 @@ static void tao_cho_co_mon() {
 }
 
 static void bam_quet_tiep(lv_event_t *) { gd_bam_quet(); }
+static void bam_ma_qr(lv_event_t *) { gd_nhay(M_MA_QR); }
 static void tao_ket_qua() {
   lv_obj_t *s = man[M_KET_QUA] = tao_man();
   tao_khoi_mon(s, kmKetQua, 170 - 8 - 20, 92, true);  // hang thanh % cach nut Quet tiep (y 170) >= 8 px
   lv_obj_t *b = nut(s, 146, 170, 160, 52, C_VANG_NGHE, 8, bam_quet_tiep);  // cao 52: phan vang ~48 nhu mockup (do 17/11)
   kqNutChu = chu(b, &font_r_28b, LV_TEXT_ALIGN_CENTER);
   lv_obj_center(kqNutChu);
+  // Nut Ma QR (19/11): duoi sticker, cung hang nut Quet tiep. Chi hien khi luot quet co ma (sticker day len y 16).
+  kqNutQr = nut(s, 8, 170, 128, 52, C_GIAY, 8, bam_ma_qr);
+  kqNutQrChu = chu(kqNutQr, &font_r_28b, LV_TEXT_ALIGN_CENTER);
+  lv_obj_center(kqNutQrChu);
+  lv_obj_add_flag(kqNutQr, LV_OBJ_FLAG_HIDDEN);
+}
+
+// --- Ma QR (19/11, chua co mockup): QR ma nhan ben trai, chu + nut Xong ben phai ---
+// QR ban 2 (25 o, server: "san://scan/" + 14 ky tu) x 6 px = 150. Le trai 18 px ~ 3 o lam vung trang quanh ma.
+#define QR_CO 150
+#define QR_COT_X 178
+#define QR_NUT_Y 178
+static lv_obj_t *qrMa, *qrTieuDe, *qrPhu, *qrNutChu;
+static void bam_xong_qr(lv_event_t *) { gd_nhay(M_KET_QUA); }
+static void tao_ma_qr() {
+  lv_obj_t *s = man[M_MA_QR] = tao_man();
+  qrMa = lv_qrcode_create(s);
+  lv_qrcode_set_size(qrMa, QR_CO);
+  lv_qrcode_set_dark_color(qrMa, C_MUC);
+  lv_qrcode_set_light_color(qrMa, C_GIAY);
+  lv_obj_set_pos(qrMa, 18, (MAN_CAO + 8 - QR_CO) / 2);  // giua phan duoi header
+  qrTieuDe = chu(s, &font_r_28b, LV_TEXT_ALIGN_LEFT);
+  lv_obj_set_pos(qrTieuDe, QR_COT_X, 36);
+  lv_obj_set_width(qrTieuDe, MEP_PHAI - QR_COT_X);
+  lv_label_set_long_mode(qrTieuDe, LV_LABEL_LONG_WRAP);
+  qrPhu = chu(s, &font_r_16m, LV_TEXT_ALIGN_LEFT);
+  lv_obj_set_x(qrPhu, QR_COT_X);
+  lv_obj_set_width(qrPhu, MEP_PHAI - QR_COT_X);
+  lv_label_set_long_mode(qrPhu, LV_LABEL_LONG_WRAP);
+  lv_obj_t *b = nut(s, QR_COT_X, QR_NUT_Y, MEP_PHAI - QR_COT_X, 44, C_VANG_NGHE, 8, bam_xong_qr);
+  qrNutChu = chu(b, &font_r_24b, LV_TEXT_ALIGN_CENTER);
+  lv_obj_center(qrNutChu);
 }
 
 // --- Dang quet ---
@@ -537,6 +574,17 @@ static void ve_lai_chu() {
   lv_obj_align(dqHuy, dqDangXemCamera ? LV_ALIGN_TOP_LEFT : LV_ALIGN_TOP_MID,
                dqDangXemCamera ? 9 : 0, dqDangXemCamera ? 10 : 191);
   chu_vua_dong(kqNutChu, CHUOI[S_QUET_TIEP][nn], 160 - 4 - 2 * LE_NUT);
+  chu_vua_dong(kqNutQrChu, CHUOI[S_MA_QR][nn], 128 - 4 - 2 * LE_NUT);
+  {  // man Ma QR: tieu de (toi da 2 dong) -> dong phu ngay duoi, khong de len nut Xong (co 16, chat thi 14)
+    const int32_t rong = MEP_PHAI - QR_COT_X;
+    dat_chu_vua(qrTieuDe, CHUOI[S_LUU_DIEN_THOAI][nn], rong, CO_TEN + 1, 3);
+    const int32_t y = 36 + do_cao(CHUOI[S_LUU_DIEN_THOAI][nn], lv_obj_get_style_text_font(qrTieuDe, 0), rong) + 8;
+    const char *phu = CHUOI[S_HUONG_DAN_QR][nn];
+    lv_obj_set_style_text_font(qrPhu, y + do_cao(phu, &font_r_16m, rong) <= QR_NUT_Y - 8 ? &font_r_16m : &font_r_14m, 0);
+    lv_obj_set_y(qrPhu, y);
+    lv_label_set_text(qrPhu, phu);
+    chu_vua_dong(qrNutChu, CHUOI[S_XONG][nn], rong - 4 - 2 * LE_NUT, 1);
+  }
   dat_chu_vua(crTieuDe, CHUOI[S_CHUA_NHAN_RA][nn], 172, CO_TEN + 1, 3);
   lv_label_set_text(crPhu, CHUOI[S_GOI_Y_CHUA_RO][nn]);
   chu_vua_dong(crNutChu, CHUOI[S_THU_LAI][nn], 282 - 4 - 2 * LE_NUT);
@@ -554,6 +602,8 @@ static void kq_nhip(lv_timer_t *) {
   uint32_t im = lv_display_get_inactive_time(nullptr);  // tinh tu lan cham cuoi / luc vao man (trigger_activity)
   // Ket qua: 20 s khong cham -> Cho (co mon)
   if (hienTai == M_KET_QUA && im >= GIAY_KET_QUA_VE_CHO * 1000UL) gd_nhay(M_CHO_CO_MON);
+  // Ma QR: 60 s khong cham -> Cho (co mon); ma van dung duoc tren server toi 10 phut
+  else if (hienTai == M_MA_QR && im >= GIAY_MA_QR_VE_CHO * 1000UL) gd_nhay(M_CHO_CO_MON);
   // Cho (co mon): 60 s khong cham -> Cho (trong), het phien mon vua quet (Claude chat K2, 18/11)
   else if (hienTai == M_CHO_CO_MON && im >= GIAY_CHO_CO_MON_VE_TRONG * 1000UL) {
     daCoMon = false;
@@ -565,7 +615,7 @@ static void kq_nhip(lv_timer_t *) {
 // quet; KHONG quet mon moi (nguoi dung 19/11: luot qua nut "Quet tiep" / sticker tung bi tinh la cham -> quet).
 // wait_release: lan nhac tay cua cu luot khong con thanh CLICKED tren nut ben duoi.
 static void luot_ve_cho(lv_event_t *) {
-  if (hienTai != M_KET_QUA && hienTai != M_CHO_CO_MON && hienTai != M_CHUA_RO) return;
+  if (hienTai != M_KET_QUA && hienTai != M_CHO_CO_MON && hienTai != M_CHUA_RO && hienTai != M_MA_QR) return;
   lv_indev_wait_release(lv_indev_active());
   Serial.println("LUOT -> ve Cho");
   daCoMon = false;
@@ -601,7 +651,11 @@ static void vao_man(ManId m) {
     lv_timer_pause(dqHen);
   }
   if (m == M_KHOI_DONG) vao_khoi_dong();
-  if (m == M_KET_QUA || m == M_CHO_CO_MON) lv_display_trigger_activity(nullptr);  // dem gio tu luc vao man
+  if (m == M_MA_QR) {
+    const char *nd = maQr[0] ? maQr : QR_GIA;
+    if (lv_qrcode_update(qrMa, nd, strlen(nd)) != LV_RESULT_OK) Serial.println("GIAO DIEN: ve QR loi (ma qua dai?)");
+  }
+  if (m == M_KET_QUA || m == M_CHO_CO_MON || m == M_MA_QR) lv_display_trigger_activity(nullptr);  // dem gio tu luc vao man
 }
 
 void gd_nhay(ManId m) {
@@ -617,8 +671,9 @@ void gd_nhay(ManId m) {
   doMs0 = millis();
   doSpi0 = pc_us_day_ra_man();
   dangDo = true;
-  lv_screen_load_anim(man[m], m == M_CHO && cu != M_KHOI_DONG ? LV_SCR_LOAD_ANIM_MOVE_RIGHT : LV_SCR_LOAD_ANIM_MOVE_LEFT,
-                      MS_CHUYEN_MAN, 0, false);
+  // ve Cho / Ma QR -> Ket qua (nut Xong): truot sang phai nhu quay lai
+  const bool lui = (m == M_CHO && cu != M_KHOI_DONG) || (cu == M_MA_QR && m == M_KET_QUA);
+  lv_screen_load_anim(man[m], lui ? LV_SCR_LOAD_ANIM_MOVE_RIGHT : LV_SCR_LOAD_ANIM_MOVE_LEFT, MS_CHUYEN_MAN, 0, false);
 }
 
 void gd_khoi_tao() {
@@ -629,8 +684,9 @@ void gd_khoi_tao() {
   tao_ket_qua();
   tao_chua_ro();
   tao_mat_ket_noi();
+  tao_ma_qr();
   for (int i = 0; i < M_SO; i++) lv_obj_add_event_cb(man[i], da_hien, LV_EVENT_SCREEN_LOADED, (void *)(intptr_t)i);
-  for (ManId m : {M_KET_QUA, M_CHO_CO_MON, M_CHUA_RO}) lv_obj_add_event_cb(man[m], luot_ve_cho, LV_EVENT_GESTURE, nullptr);
+  for (ManId m : {M_KET_QUA, M_CHO_CO_MON, M_CHUA_RO, M_MA_QR}) lv_obj_add_event_cb(man[m], luot_ve_cho, LV_EVENT_GESTURE, nullptr);
   dqHen = lv_timer_create(dq_nhip, 100, nullptr);
   lv_timer_pause(dqHen);
   kqHen = lv_timer_create(kq_nhip, 500, nullptr);
@@ -659,12 +715,17 @@ void gd_bam_quet() {
   if (!giaLap && hamQuet) hamQuet();
 }
 
-static void hien_ket_qua(const char *ma, const char *tenServer, int phanTram) {
+static void hien_ket_qua(const char *ma, const char *tenServer, int phanTram, const char *qr) {
   chon_mon(ma, tenServer, phanTram);
-  Serial.printf("MON %s %d%%\n", hien.ma, hien.phanTram);  // cong-cu/chup_30_mon.py doi dong nay
+  strlcpy(maQr, qr ? qr : "", sizeof(maQr));
+  Serial.printf("MON %s %d%%%s\n", hien.ma, hien.phanTram, maQr[0] ? " (co ma QR)" : "");  // chup_30_mon.py doi dong nay
   daCoMon = true;
   ve_khoi_mon(kmCoMon);
   ve_khoi_mon(kmKetQua);
+  // co ma: sticker day len de cho nut Ma QR ben duoi; khong co: giu bo cuc mockup
+  lv_obj_set_y(kmKetQua.anh, maQr[0] ? 16 : 52);
+  if (maQr[0]) lv_obj_remove_flag(kqNutQr, LV_OBJ_FLAG_HIDDEN);
+  else lv_obj_add_flag(kqNutQr, LV_OBJ_FLAG_HIDDEN);
   gd_nhay(M_KET_QUA);
 }
 
@@ -676,15 +737,15 @@ void gd_co_ket_qua(int mon) {
   for (int j = 0; j < SO_MON; j++)
     if (!strcmp(MON[j].ma, "bun_bo_hue")) bbh = j;
   i = (i + bbh) % SO_MON;  // k lan 1 = bun bo Hue nhu ban cu
-  hien_ket_qua(MON[i].ma, nullptr, PT[mon % 5 < 0 ? 0 : mon % 5]);
+  hien_ket_qua(MON[i].ma, nullptr, PT[mon % 5 < 0 ? 0 : mon % 5], QR_GIA);
 }
 
-void gd_ket_qua(const char *ma, const char *tenServer, int phanTram) {
+void gd_ket_qua(const char *ma, const char *tenServer, int phanTram, const char *qr) {
   if (!giaLap && hienTai != M_DANG_QUET) {  // da Huy / da het gio: bo ket qua den muon
     Serial.printf("GIAO DIEN: ket qua \"%s\" den khi khong o man Dang quet -> bo qua\n", ma ? ma : "");
     return;
   }
-  hien_ket_qua(ma, tenServer, phanTram);
+  hien_ket_qua(ma, tenServer, phanTram, qr);
 }
 
 void gd_chua_ro() {

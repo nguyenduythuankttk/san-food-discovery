@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -103,6 +105,7 @@ import com.pbl4.food.v2.data.LatLng
 import com.pbl4.food.v2.data.LocationReader
 import com.pbl4.food.v2.data.OwnMenuItem
 import com.pbl4.food.v2.data.Store
+import com.pbl4.food.v2.data.StoreClaim
 import com.pbl4.food.v2.ui.app.readJpeg
 import com.pbl4.food.v2.ui.app.toast
 import com.pbl4.food.v2.ui.common.RemoteImage
@@ -129,8 +132,11 @@ import com.pbl4.food.v2.ui.components.scaled
 import com.pbl4.food.v2.ui.home.STYLE_URL
 import com.pbl4.food.v2.ui.home.hasVietmapKey
 import com.pbl4.food.v2.ui.i18n.sourceString
+import com.pbl4.food.v2.ui.i18n.menuSizeNames
 import com.pbl4.food.v2.ui.i18n.stringResource
+import com.pbl4.food.v2.ui.i18n.pluralStringResource
 import com.pbl4.food.v2.ui.theme.BumpTheme
+import com.pbl4.food.v2.ui.components.FittedLabel
 import com.pbl4.food.v2.ui.theme.ScaledDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -151,11 +157,18 @@ import vn.vietmap.vietmapsdk.geometry.LatLng as VmLatLng
 
 /**
  * Quán của tôi (Menu ☰, Sửa hồ sơ): chưa là chủ quán -> nút "Trở thành chủ quán"; chưa có quán -> tranh xe đẩy, "Thêm quán
- * mới", thẻ gợi ý nhận quán; đang chờ duyệt nhận quán -> câu chờ; có quán -> thẻ quán trong khung tem, Sửa quán / Mã QR,
+ * mới", thẻ gợi ý nhận quán; có yêu cầu nhận quán -> [ClaimStatus] (chờ duyệt / bị từ chối); có quán -> thẻ quán trong khung tem, Sửa quán / Mã QR,
  * menu (sticker, giá bấm được để sửa = S1, còn bán / hết món, xoá), Thêm món, Bỏ quán. "Mã QR" mở màn poster (S7).
  */
 @Composable
-fun MyStoreRoute(onBack: () -> Unit, onCreate: () -> Unit, onEdit: () -> Unit, onOpenCard: (Long) -> Unit, onSuggestFood: () -> Unit) {
+fun MyStoreRoute(
+    onBack: () -> Unit,
+    onCreate: () -> Unit,
+    onEdit: () -> Unit,
+    onOpenCard: (Long) -> Unit,
+    onSuggestFood: () -> Unit,
+    onClaim: (storeId: Long, storeName: String) -> Unit,
+) {
     val vm: MyStoreViewModel = viewModel()
     LaunchedEffect(Unit) { vm.load() }
     val s by vm.state.collectAsStateWithLifecycle()
@@ -163,6 +176,7 @@ fun MyStoreRoute(onBack: () -> Unit, onCreate: () -> Unit, onEdit: () -> Unit, o
     LaunchedEffect(s.messageRes) { s.messageRes?.let { toast(context, it); vm.consumeMessage() } }
     var adding by rememberSaveable { mutableStateOf(false) }
     var leaving by rememberSaveable { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<OwnMenuItem?>(null) }
     var editing by remember { mutableStateOf<OwnMenuItem?>(null) }
     val title = stringResource(R.string.mystore_title)
     when {
@@ -176,6 +190,7 @@ fun MyStoreRoute(onBack: () -> Unit, onCreate: () -> Unit, onEdit: () -> Unit, o
         val stickers = s.menu.sortedByDescending { it.available }.mapNotNull { foodStickerRes(it.foodName) }.distinct().take(2)
         return QrPosterScreen(qr, store.name, stickers, onBack = vm::hideQr)
     }
+    val sizeNames = menuSizeNames(s.sizeNames)
     SellerScaffold(title, onBack) { w ->
         val claim = s.mine?.claim
         when {
@@ -190,32 +205,45 @@ fun MyStoreRoute(onBack: () -> Unit, onCreate: () -> Unit, onEdit: () -> Unit, o
                     // app chưa có icon mã QR (khung-con-thieu.md): nút chữ, không vẽ icon bằng code
                     IconOutlineButton(stringResource(R.string.mystore_qr), null, vm::showQr, Modifier.weight(1f), seed = 504)
                 }
-                BumpTextLink(stringResource(R.string.mystore_view_card), { onOpenCard(store.id) }, Modifier.align(Alignment.CenterHorizontally))
+                // quán bị ẩn không có thẻ công khai (GET /stores/:id trả 404)
+                if (!store.hidden) BumpTextLink(stringResource(R.string.mystore_view_card), { onOpenCard(store.id) }, Modifier.align(Alignment.CenterHorizontally))
                 SectionTitle(stringResource(R.string.mystore_menu))
                 if (s.menu.isEmpty()) Note(stringResource(R.string.mystore_menu_empty))
                 Column {
                     s.menu.forEachIndexed { i, item ->
                         if (i > 0) Divider()
-                        MenuRow(item, s.sizeNames, i, w, s.busy, vm::setAvailable, vm::remove, onEditPrice = { editing = item })
+                        MenuRow(item, sizeNames, i, w, s.busy, vm::setAvailable, { removing = it }, onEditPrice = { editing = item })
                     }
                 }
                 BumpButton(stringResource(R.string.mystore_add_dish), { adding = true; vm.searchFoods("") }, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(w * 0.04f))
                 BumpOutlineButton(stringResource(R.string.mystore_leave), { leaving = true }, Modifier.fillMaxWidth(), color = BumpTheme.colors.brick)
             }
-            claim != null -> {
-                ClaimedStoreCard(claim.storeName, null, w)
-                Note(stringResource(R.string.mystore_claim_pending, claim.storeName))
-            }
+            claim != null -> ClaimStatus(claim, w, onDrop = vm::dropClaim, onResend = { onClaim(claim.storeId, claim.storeName) }, onCreate = onCreate)
             else -> EmptyStore(w, onCreate)
         }
     }
     if (adding) {
-        AddDishDialog(s.foods, s.sizeNames, s.busy, vm::searchFoods, onAdd = { food, size, price -> vm.addDish(food, size, price) { adding = false } },
+        AddDishDialog(s.foods, sizeNames, s.busy, vm::searchFoods, onAdd = { food, size, price -> vm.addDish(food, size, price) { adding = false } },
             onSuggest = { adding = false; onSuggestFood() }, onDismiss = { adding = false })
     }
     editing?.let { item ->
-        PriceDialog(item, s.sizeNames, s.busy, onSave = { price, available -> vm.editMenu(item, price, available) { editing = null } }, onDismiss = { editing = null })
+        PriceDialog(item, sizeNames, s.busy, onSave = { price, available -> vm.editMenu(item, price, available) { editing = null } }, onDismiss = { editing = null })
+    }
+    removing?.let { item ->
+        BumpDialog(
+            title = stringResource(R.string.mystore_remove_title),
+            onDismiss = { removing = null },
+            confirmText = stringResource(R.string.mystore_remove),
+            onConfirm = { removing = null; vm.remove(item) },
+            dismissText = stringResource(R.string.common_cancel),
+            destructive = true,
+        ) {
+            Text(
+                "${item.foodName} · ${sizeNames[item.size] ?: item.size} · ${formatPrice(item.price)}",
+                style = scaled(BumpScale.row(), FontWeight.Normal), color = BumpTheme.colors.ink, textAlign = TextAlign.Center,
+            )
+        }
     }
     if (leaving) {
         BumpDialog(
@@ -233,6 +261,52 @@ fun MyStoreRoute(onBack: () -> Unit, onCreate: () -> Unit, onEdit: () -> Unit, o
         }
     }
 }
+
+/**
+ * Yêu cầu nhận quán: đang chờ -> câu chờ + "Huỷ yêu cầu" (hỏi lại trước); bị từ chối -> dải đỏ gạch như dải "đang bị ẩn",
+ * lý do admin ghi (nếu có), "Gửi lại" (mở lại form nhận quán này), "Đã hiểu" (xoá yêu cầu -> màn chưa có quán), link "Thêm quán mới".
+ * [askCancel]: mở sẵn hộp hỏi huỷ (màn debug).
+ */
+@Composable
+private fun ColumnScope.ClaimStatus(claim: StoreClaim, w: Dp, onDrop: () -> Unit, onResend: () -> Unit, onCreate: () -> Unit, askCancel: Boolean = false) {
+    val c = BumpTheme.colors
+    ClaimedStoreCard(claim.storeName, null, w)
+    if (claim.rejected) {
+        Text(
+            stringResource(R.string.mystore_claim_rejected),
+            style = scaled(BumpScale.small(), FontWeight.Bold), color = c.paper,
+            modifier = Modifier.fillMaxWidth().clip(BumpTheme.shapes.small).background(c.brick).padding(w * 0.03f),
+        )
+        if (claim.rejectReason.isNotBlank()) Note(stringResource(R.string.mystore_claim_reason, claim.rejectReason))
+        BumpButton(stringResource(R.string.mystore_claim_resend), onResend, Modifier.fillMaxWidth())
+        BumpOutlineButton(stringResource(R.string.mystore_claim_ok), onDrop, Modifier.fillMaxWidth())
+        BumpTextLink(stringResource(R.string.mystore_create), onCreate, Modifier.align(Alignment.CenterHorizontally))
+        return
+    }
+    var cancelling by rememberSaveable { mutableStateOf(askCancel) }
+    Note(stringResource(R.string.mystore_claim_pending, claim.storeName))
+    BumpOutlineButton(stringResource(R.string.mystore_claim_cancel), { cancelling = true }, Modifier.fillMaxWidth(), color = c.brick)
+    if (cancelling) {
+        BumpDialog(
+            title = stringResource(R.string.mystore_claim_cancel_title),
+            onDismiss = { cancelling = false },
+            confirmText = stringResource(R.string.mystore_claim_cancel),
+            onConfirm = { cancelling = false; onDrop() },
+            dismissText = stringResource(R.string.mystore_claim_keep),
+            destructive = true,
+        ) {
+            Text(
+                stringResource(R.string.mystore_claim_cancel_body, claim.storeName),
+                style = scaled(BumpScale.row(), FontWeight.Normal), color = c.ink, textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** Màn debug: Quán của tôi với 1 yêu cầu nhận quán giả. */
+@Composable
+internal fun MyStoreClaimPreview(claim: StoreClaim, askCancel: Boolean = false) =
+    SellerScaffold(stringResource(R.string.mystore_title), {}) { w -> ClaimStatus(claim, w, {}, {}, {}, askCancel) }
 
 /** Chưa có quán (mockup CQ1 màn 2): tranh xe đẩy illus_cart (không cắt tranh từ mockup), câu dẫn, nút chính, thẻ gợi ý có ghim. */
 @Composable
@@ -274,7 +348,7 @@ private fun StoreSummary(store: Store, w: Dp) {
                 Text(store.name, style = scaled(BumpScale.section(), FontWeight.Bold), color = c.ink, maxLines = 2)
                 Text(store.address, style = scaled(BumpScale.small(), FontWeight.Normal), color = c.ink, maxLines = 2)
                 Text(
-                    (if (store.ratingCount == 0) stringResource(R.string.store_no_rating) else stringResource(R.string.mystore_rating, store.rating, store.ratingCount)) +
+                    (if (store.ratingCount == 0) stringResource(R.string.store_no_rating) else pluralStringResource(R.plurals.mystore_rating, store.ratingCount, store.rating, store.ratingCount)) +
                         " · " + store.openTime + "–" + store.closeTime,
                     style = scaled(BumpScale.small(), FontWeight.SemiBold), color = c.ink,
                 )
@@ -347,30 +421,36 @@ private fun MenuRow(
  * API: PATCH /users/me/store/menu/:food_id/:size {"price", "is_available"}.
  */
 @Composable
-private fun PriceDialog(item: OwnMenuItem, sizeNames: Map<String, String>, busy: Boolean, onSave: (String, Boolean) -> Unit, onDismiss: () -> Unit) {
+internal fun PriceDialog(item: OwnMenuItem, sizeNames: Map<String, String>, busy: Boolean, onSave: (String, Boolean) -> Unit, onDismiss: () -> Unit) {
     val c = BumpTheme.colors
     val shape = BumpTheme.shapes.card
     val w = BumpScale.w().dp
-    var price by rememberSaveable(item) { mutableStateOf(serverPrice(item.price)?.let(::formatThousands).orEmpty()) }
+    var price by rememberSaveable(item) { mutableStateOf(serverPrice(item.price)?.toString().orEmpty()) }
     var available by rememberSaveable(item) { mutableStateOf(item.available) }
-    ScaledDialog(onDismiss) {
+    ScaledDialog(onDismiss, scrollInsideCard = true) {
+        // Ưu tiên ô giá và hàng Hủy / Lưu khi bàn phím số chiếm gần nửa màn hình.
+        val keyboardOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
         Column(
             Modifier.width(w * 0.78f).clip(shape).background(c.paper).paperGrain(c.ink, seed = 82)
                 .handBorder(c.ink, shape, seed = 81, width = 3.dp)
-                .padding(start = w * 0.06f, end = w * 0.06f, top = w * 0.06f, bottom = w * 0.06f),
-            verticalArrangement = Arrangement.spacedBy(w * 0.04f),
+                .padding(vertical = 5.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = w * 0.06f, vertical = if (keyboardOpen) 8.dp else w * 0.06f - 5.dp),
+            verticalArrangement = Arrangement.spacedBy(if (keyboardOpen) 8.dp else w * 0.04f),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            FoodSticker(item.foodName, size = w * 0.3f, food = item.foodName)
+            if (!keyboardOpen) FoodSticker(item.foodName, size = w * 0.3f, food = item.foodName)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(item.foodName, style = dialogTitle(), color = c.ink, textAlign = TextAlign.Center)
-                Text(stringResource(R.string.mystore_price_size, sizeNames[item.size] ?: item.size), style = scaled(BumpScale.row(), FontWeight.Normal), color = c.ink)
+                val nameStyle = if (keyboardOpen) scaled(BumpScale.row(), FontWeight.Bold) else dialogTitle()
+                val sizeStyle = scaled(if (keyboardOpen) BumpScale.small() else BumpScale.row(), FontWeight.Normal)
+                Text(item.foodName, style = nameStyle, color = c.ink, textAlign = TextAlign.Center)
+                Text(stringResource(R.string.mystore_price_size, sizeNames[item.size] ?: item.size), style = sizeStyle, color = c.ink)
             }
             BumpTextField(
-                price, { v -> price = v.filter(Char::isDigit).take(9).toLongOrNull()?.let(::formatThousands).orEmpty() }, Modifier.fillMaxWidth(),
+                price, { price = priceInput(it) }, Modifier.fillMaxWidth(),
                 placeholder = stringResource(R.string.mystore_price),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                visualTransformation = DongSuffix, seed = 533,
+                visualTransformation = DongPrice, seed = 533,
             )
             Pill(stringResource(if (available) R.string.mystore_available else R.string.mystore_sold_out), if (available) c.moss else c.brick, seed = 534, large = true) {
                 available = !available
@@ -383,16 +463,21 @@ private fun PriceDialog(item: OwnMenuItem, sizeNames: Map<String, String>, busy:
     }
 }
 
-/** Ô giá: thêm " đ" sau số khi hiển thị (giá trị trong ô vẫn chỉ có số và dấu chấm). */
-private val DongSuffix = VisualTransformation { text ->
-    if (text.isEmpty()) TransformedText(text, OffsetMapping.Identity)
-    else TransformedText(
-        AnnotatedString(text.text + " đ"),
-        object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) = offset
-            override fun transformedToOriginal(offset: Int) = offset.coerceAtMost(text.length)
-        },
-    )
+/** Chỉ định dạng phần hiển thị. Giữ nguyên chuỗi gốc để bàn phím không phải đặt lại con trỏ. */
+internal val DongPrice = VisualTransformation { text ->
+    if (text.isEmpty() || text.any { it !in '0'..'9' }) TransformedText(text, OffsetMapping.Identity)
+    else {
+        val digits = text.text
+        val grouped = digits.reversed().chunked(3).joinToString(".").reversed()
+        TransformedText(AnnotatedString("$grouped đ"), object : OffsetMapping {
+            // Tại dấu phân nhóm, cả hai phía đều chỉ tới cùng một vị trí trong chuỗi gốc.
+            override fun originalToTransformed(offset: Int): Int =
+                if (offset == 0) 0 else offset + (digits.length - 1) / 3 - (digits.length - offset) / 3
+
+            override fun transformedToOriginal(offset: Int): Int =
+                grouped.take(offset).count { it != '.' }
+        })
+    }
 }
 
 /** "25000" / "25000.00" -> "25.000 đ" */
@@ -407,8 +492,12 @@ internal fun formatThousands(n: Long): String = String.format(Locale.US, "%,d", 
 /** Giá server trả ("35000", "35000.00") -> 35000; sai dạng -> null. */
 internal fun serverPrice(price: String): Long? = price.trim().toBigDecimalOrNull()?.toLong()
 
-/** Giá người dùng gõ ("35.000", "35 000 đ") -> 35000: chỉ giữ chữ số; trống -> null. */
-internal fun parsePrice(text: String): Long? = text.filter(Char::isDigit).take(12).toLongOrNull()
+// Chỉ bỏ định dạng của giá hợp lệ khi dán. Giữ chuỗi sai để báo lỗi thay vì đổi số tiền.
+private val dongPattern = Regex("""(?:[0-9]+|[0-9]{1,3}(?:[. ][0-9]{3})+)(?: ?[đ₫])?""")
+internal fun priceInput(text: String): String = if (dongPattern.matches(text.trim())) text.filter(Char::isDigit) else text
+
+internal fun parsePrice(text: String): Long? =
+    priceInput(text).takeIf { s -> s.all { it in '0'..'9' } }?.toLongOrNull()?.takeIf { it in 1..99_999_999L }
 
 /**
  * Thêm món: ô tìm + tối đa 6 món của danh mục; chọn món -> chọn cỡ (cỡ món đó có) + giá -> "Thêm".
@@ -471,9 +560,10 @@ private fun AddDishDialog(
                 }
             }
             BumpTextField(
-                price, { price = it.filter(Char::isDigit).take(9) }, Modifier.fillMaxWidth(),
+                price, { price = priceInput(it) }, Modifier.fillMaxWidth(),
                 placeholder = stringResource(R.string.mystore_price),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), seed = 532,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                visualTransformation = DongPrice, seed = 532,
             )
         }
     }
@@ -836,7 +926,7 @@ private fun IconOutlineButton(text: String, icon: Int?, onClick: () -> Unit, mod
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) ColorIcon(icon, BumpScale.w().dp * 0.075f, fill = c.turmeric)
-        Text(text, style = buttonText().copy(fontSize = BumpScale.button(), lineHeight = BumpScale.button() * 1.2f), color = c.ink, maxLines = 1)
+        FittedLabel(text, buttonText().copy(color = c.ink), Modifier.weight(1f, fill = false))
     }
 }
 

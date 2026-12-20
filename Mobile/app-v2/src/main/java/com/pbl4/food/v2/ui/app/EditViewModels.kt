@@ -33,7 +33,7 @@ data class WrongDishState(
     val selected: Long? = null,
     val sending: Boolean = false,
     val done: Boolean = false,
-    @StringRes val errorRes: Int? = null,
+    @param:StringRes val errorRes: Int? = null,
 )
 
 class WrongDishViewModel : ViewModel() {
@@ -82,6 +82,8 @@ class WrongDishViewModel : ViewModel() {
  */
 data class ProfileEditState(
     val loading: Boolean = true,
+    /** GET /users/me lỗi: hiện màn lỗi + "Thử lại", không hiện form (Lưu khi chưa có hồ sơ từng báo "Đã lưu" giả) */
+    val loadFailed: Boolean = false,
     val name: String = "",
     val phone: String = "",
     val email: String = "",
@@ -89,10 +91,10 @@ data class ProfileEditState(
     val saving: Boolean = false,
     val uploading: Boolean = false,
     val deleting: Boolean = false,
-    @StringRes val nameError: Int? = null,
-    @StringRes val phoneError: Int? = null,
-    @StringRes val errorRes: Int? = null,
-    @StringRes val messageRes: Int? = null,
+    @param:StringRes val nameError: Int? = null,
+    @param:StringRes val phoneError: Int? = null,
+    @param:StringRes val errorRes: Int? = null,
+    @param:StringRes val messageRes: Int? = null,
     val deleted: Boolean = false,
 )
 
@@ -102,12 +104,12 @@ class ProfileEditViewModel : ViewModel() {
     private var me: Me? = null
 
     fun load() {
-        _state.update { it.copy(loading = true, errorRes = null) }
+        _state.update { it.copy(loading = true, loadFailed = false, errorRes = null) }
         viewModelScope.launch {
             try {
                 show(AppGraph.account.me())
             } catch (e: Exception) {
-                _state.update { it.copy(loading = false, errorRes = ErrorMessages.of(e)) }
+                _state.update { it.copy(loading = false, loadFailed = true, errorRes = ErrorMessages.of(e)) }
             }
         }
     }

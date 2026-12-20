@@ -16,6 +16,7 @@ static const MauDen BANG[M_SO] = {
     /* Ket qua     */ {0x00C040, 0},     // xanh la, sang deu
     /* Chua ro     */ {0xE07020, 0},     // cam
     /* Mat ket noi */ {0xA03B31, 2000},  // do gach, nhay cham 0,5 Hz
+    /* Ma QR       */ {0x00C040, 0},     // nhu Ket qua
 };
 
 void den_cap_nhat(ManId man) {

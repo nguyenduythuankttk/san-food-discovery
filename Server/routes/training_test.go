@@ -9,6 +9,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +21,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/nguyenduythuankttk/PBL4/server/config"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/training"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
@@ -35,18 +38,20 @@ type trainingFixture struct {
 	operator user.User
 	dish     food.Food
 	jwt      map[string]string
+	uploads  string // UPLOAD_DIR: ảnh lưu local, link http://img.test/<tên file>
 }
 
 func newTrainingFixture(t *testing.T, aiURL string) *trainingFixture {
 	t.Helper()
 	f := &trainingFixture{
 		db:       testdb.Open(t),
-		operator: user.User{UserName: "operator", Email: "operator@example.test"},
+		operator: user.User{UserName: "operator", Email: "operator@example.test", Role: "admin"},
 		dish:     food.Food{Name: "Tàu hũ", Label: "Tau-Hu"}, // dòng cũ lưu nguyên văn: Go vẫn gửi AI mã "tau_hu", đọc tên theo mã
 		jwt:      make(map[string]string),
+		uploads:  t.TempDir(),
 	}
 	for range 2 {
-		if err := f.db.AutoMigrate(&user.User{}, &food.Food{}, &training.TrainingJob{}); err != nil {
+		if err := f.db.AutoMigrate(&user.User{}, &food.Food{}, &training.TrainingJob{}, &scan.Scan{}, &scan.ScanResult{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -56,10 +61,18 @@ func newTrainingFixture(t *testing.T, aiURL string) *trainingFixture {
 	if err := f.db.Create(&f.dish).Error; err != nil {
 		t.Fatal(err)
 	}
-	cfg := &config.Config{AIURL: aiURL, JWT: config.JWTConfig{Secert: "test"}}
+	cfg := &config.Config{AIURL: aiURL, JWT: config.JWTConfig{Secert: "test"}, Upload: config.UploadConfig{Dir: f.uploads, PublicURL: "http://img.test"}}
+	ordinary := user.User{UserName: "ordinary", Email: "ordinary@example.test", Role: "user"}
+	if err := f.db.Create(&ordinary).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, role := range []string{"user", "admin"} {
+		subject := f.operator.UserID
+		if role == "user" {
+			subject = ordinary.UserID
+		}
 		claims := middleware.Claims{Role: role, RegisteredClaims: jwt.RegisteredClaims{
-			Subject: f.operator.UserID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+			Subject: subject.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		}}
 		signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(cfg.JWT.Secert))
 		if err != nil {
@@ -224,12 +237,17 @@ func TestTrainingJobs(t *testing.T) {
 	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/train" {
 			var in struct {
-				JobID uint                    `json:"job_id"`
-				Foods []aiclient.TrainingFood `json:"foods"`
+				JobID     uint                    `json:"job_id"`
+				Foods     []aiclient.TrainingFood `json:"foods"`
+				ExpiresAt float64                 `json:"expires_at"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.JobID == 0 || len(in.Foods) != 1 ||
 				in.Foods[0] != (aiclient.TrainingFood{FoodID: uint(foodID.Load()), Label: "tau_hu", Name: "Tàu hũ nước đường"}) {
 				t.Errorf("payload /train: %+v, %v", in, err)
+			}
+			// hạn chót của lệnh (SV-TRAIN-017): sau lúc gửi, trước khi Go hết hạn chờ 15 s
+			if left := time.Until(time.UnixMilli(int64(in.ExpiresAt * 1000))); left < 10*time.Second || left > 15*time.Second {
+				t.Errorf("expires_at còn %v, muốn 10–15 s", left)
 			}
 			switch starts.Add(1) {
 			case 3:
@@ -249,6 +267,10 @@ func TestTrainingJobs(t *testing.T) {
 			polls.Add(1)
 			id := foodID.Load()
 			fmt.Fprintf(w, `{"job_id":1,"status":"Done","version":2,"finished_at":"2026-11-26T11:00:00+07:00","skipped":[{"food_id":%d,"label":"tau_hu","images":10,"groups":1,"reason":"chưa đủ ảnh"}],"metrics":{"base_top1":0.91,"foods":[{"food_id":%d,"top1":0.85},{"food_id":null,"label":"tau_hu","top1":0.84},{"food_id":%d,"top1":0.5}]}}`, id, id, legacyID.Load())
+			return
+		}
+		if r.Method == http.MethodGet && r.URL.Path == "/train/4" {
+			fmt.Fprint(w, `{"job_id":4,"status":"Running","skipped":[]}`)
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/train/2" {
@@ -327,29 +349,137 @@ func TestTrainingJobs(t *testing.T) {
 		jobs[0].FinishedAt == nil || jobs[0].Error == nil || *jobs[0].Error != "AI khởi động lại giữa lượt, bấm Train lại" {
 		t.Fatalf("AI mất job Pending: %+v", jobs)
 	}
-	// AI không nhận lượt (bận / lỗi): không để lại dòng nào, lịch sử giữ nguyên 2 lượt
+	// 4xx từ chối rõ ràng giữ dòng Failed; 5xx giữ Pending và GET cùng job_id đối soát.
 	trainingError(t, create(), 409, "training already running")
-	trainingError(t, create(), 503, "ai service unavailable")
-	if jobs = list(); len(jobs) != 2 || jobs[0].JobID != job.JobID || starts.Load() != 4 {
-		t.Fatalf("AI từ chối train: %+v", jobs)
+	pending := trainingJSON[training.TrainingJob](t, create(), 201)
+	if pending.Status != training.Pending || pending.Error == nil {
+		t.Fatalf("pending: %+v", pending)
+	}
+	if jobs = list(); len(jobs) != 4 || jobs[0].JobID != pending.JobID || jobs[0].Status != training.Running || jobs[1].Status != training.Failed || starts.Load() != 4 {
+		t.Fatalf("doi soat: %+v", jobs)
 	}
 }
+
+// Duyệt ảnh scan đã xác nhận: chỉ scan có món + ảnh + chưa duyệt; Nhận gửi ảnh tới AI /samples (nhóm scan-<id>),
+// AI lỗi thì scan vẫn chờ duyệt; Bỏ chỉ đánh dấu.
+func TestTrainingCandidates(t *testing.T) {
+	jpeg := []byte{0xff, 0xd8, 0xff, 0xd9}
+	var aiFail atomic.Bool
+	var added atomic.Int32
+	var onSample atomic.Pointer[func()] // chạy lúc AI đang nhận ảnh (giả lập admin khác bấm cùng lúc)
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hook := onSample.Load(); hook != nil {
+			(*hook)()
+		}
+		if r.Method != "POST" || !strings.HasPrefix(r.URL.Path, "/samples/") {
+			t.Errorf("route AI ngoài dự kiến: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if aiFail.Load() { // AI thật: ảnh không đọc được vẫn 200, chỉ đếm invalid
+			fmt.Fprint(w, `{"added":0,"duplicate":0,"near_duplicate":0,"invalid":1,"count":0,"groups":0}`)
+			return
+		}
+		file, _, err := r.FormFile("image")
+		if err != nil {
+			t.Errorf("multipart tới AI: %v", err)
+		} else if got, _ := io.ReadAll(file); !bytes.Equal(got, jpeg) {
+			t.Errorf("ảnh tới AI: %v", got)
+		}
+		if q := r.URL.Query(); q.Get("label") != "tau_hu" || !strings.HasPrefix(q.Get("group"), "scan-") {
+			t.Errorf("query tới AI: %v", q)
+		}
+		added.Add(1)
+		fmt.Fprint(w, `{"added":1,"duplicate":0,"near_duplicate":0,"count":1,"groups":1}`)
+	}))
+	defer ai.Close()
+	f := newTrainingFixture(t, ai.URL)
+	if err := os.WriteFile(filepath.Join(f.uploads, "s.jpg"), jpeg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	foodID := f.dish.FoodID
+	scans := []scan.Scan{
+		{ImageURL: "http://img.test/s.jpg", Source: scan.UPLOAD, ConfirmedFoodID: &foodID, ConfirmedAt: &now},                    // ứng viên mới nhất
+		{ImageURL: "http://img.test/s.jpg", Source: scan.ESP32, ConfirmedFoodID: &foodID, ConfirmedAt: ptr(now.Add(-time.Hour))}, // ứng viên
+		{ImageURL: "http://img.test/s.jpg", Source: scan.UPLOAD},                                                                 // chưa xác nhận
+	}
+	for i := range scans {
+		scans[i].UserID = &f.operator.UserID
+		if err := f.db.Create(&scans[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(query string, want ...uint) {
+		t.Helper()
+		got := trainingJSON[struct {
+			Items []training.Candidate `json:"items"`
+			Total int64                `json:"total"`
+		}](t, f.call("admin", "GET", "/training-candidates"+query, nil, ""), 200)
+		ids := []uint{}
+		for _, c := range got.Items {
+			ids = append(ids, c.ScanID)
+			if c.FoodName != f.dish.Name || c.ImageURL == "" {
+				t.Fatalf("ứng viên: %+v", c)
+			}
+		}
+		if fmt.Sprint(ids) != fmt.Sprint(want) {
+			t.Fatalf("ứng viên %s: %v, muốn %v (total %d)", query, ids, want, got.Total)
+		}
+	}
+	judge := func(id uint, approve bool) *httptest.ResponseRecorder {
+		return f.call("admin", "POST", fmt.Sprintf("/training-candidates/%d", id), strings.NewReader(fmt.Sprintf(`{"approve":%v}`, approve)), "application/json")
+	}
+	first, second, unconfirmed := scans[0].ScanID, scans[1].ScanID, scans[2].ScanID
+
+	trainingError(t, f.call("user", "GET", "/training-candidates", nil, ""), 403, "forbidden")
+	list("", first, second)
+	list("?page=2&size=1", second)
+	trainingError(t, judge(unconfirmed, true), 404, "scan not found")
+	trainingError(t, f.call("admin", "POST", fmt.Sprintf("/training-candidates/%d", first), strings.NewReader(`{}`), "application/json"), 400, "Key: 'Approve' Error:Field validation for 'Approve' failed on the 'required' tag")
+
+	aiFail.Store(true)
+	trainingError(t, judge(first, true), 422, "no valid image")
+	list("", first, second) // AI không nhận thì còn chờ duyệt
+	aiFail.Store(false)
+	if res := trainingJSON[map[string]any](t, judge(first, true), 200); res["training_status"] != "approved" || res["scan_id"] != float64(first) {
+		t.Fatalf("nhận: %v", res)
+	}
+	if res := trainingJSON[map[string]any](t, judge(second, false), 200); res["training_status"] != "rejected" {
+		t.Fatalf("bỏ: %v", res)
+	}
+	trainingError(t, judge(first, false), 409, "scan already reviewed")
+	list("")
+	if added.Load() != 1 {
+		t.Fatalf("AI nhận %d ảnh, muốn 1", added.Load())
+	}
+
+	// Nhận và Bỏ cùng lúc (SV-TRAIN-044): Bỏ chen vào lúc AI đang nhận ảnh -> Bỏ 409, scan approved khớp ảnh trong kho
+	race := scan.Scan{UserID: &f.operator.UserID, ImageURL: "http://img.test/s.jpg", Source: scan.UPLOAD, ConfirmedFoodID: &foodID, ConfirmedAt: &now}
+	if err := f.db.Create(&race).Error; err != nil {
+		t.Fatal(err)
+	}
+	rejected := make(chan int, 1)
+	onSample.Store(ptr(func() { onSample.Store(nil); rejected <- judge(race.ScanID, false).Code }))
+	approve := judge(race.ScanID, true)
+	var got scan.Scan
+	f.db.First(&got, race.ScanID)
+	if code := <-rejected; approve.Code != 200 || code != 409 || got.TrainingStatus == nil || *got.TrainingStatus != "approved" || added.Load() != 2 {
+		t.Fatalf("nhận %d, bỏ %d, training_status %v, AI nhận %d ảnh", approve.Code, code, got.TrainingStatus, added.Load())
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
 
 func TestTrainingAIUnavailable(t *testing.T) {
 	ai := httptest.NewServer(http.NotFoundHandler())
 	ai.Close()
 	f := newTrainingFixture(t, ai.URL)
 	trainingError(t, f.call("admin", "GET", "/models", nil, ""), 503, "ai service unavailable")
-	// bấm Train lại khi AI tắt: 503, không tạo dòng "Không đạt — ai service unavailable" nào
-	for range 2 {
-		trainingError(t, f.call("admin", "POST", "/training-jobs", nil, ""), 503, "ai service unavailable")
-	}
-	var rows int64
-	if err := f.db.Model(&training.TrainingJob{}).Count(&rows).Error; err != nil || rows != 0 {
-		t.Fatalf("job khi AI tắt: %d dòng, %v", rows, err)
-	}
-	if jobs := trainingJSON[[]training.TrainingJob](t, f.call("admin", "GET", "/training-jobs", nil, ""), 200); len(jobs) != 0 {
-		t.Fatalf("lịch sử khi AI tắt: %+v", jobs)
+	pending := trainingJSON[training.TrainingJob](t, f.call("admin", "POST", "/training-jobs", nil, ""), 201)
+	trainingError(t, f.call("admin", "POST", "/training-jobs", nil, ""), 409, "training already running")
+	if jobs := trainingJSON[[]training.TrainingJob](t, f.call("admin", "GET", "/training-jobs", nil, ""), 200); len(jobs) != 1 || jobs[0].JobID != pending.JobID || jobs[0].Status != training.Pending {
+		t.Fatalf("giu lich su khi AI tat: %+v", jobs)
 	}
 }
 

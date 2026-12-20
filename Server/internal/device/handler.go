@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -35,14 +36,13 @@ func currentUser(c *gin.Context) (uuid.UUID, bool) {
 
 func respondError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrDeviceNotFound), errors.Is(err, ErrMemberNotFound):
+	case errors.Is(err, ErrDeviceNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrNotOwner):
+	case errors.Is(err, ErrDeviceDisabled):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrInvalidKey):
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrInvalidShareCode), errors.Is(err, ErrOwnerCannotLeave), errors.Is(err, ErrInvalidDetails), errors.Is(err, ErrInvalidLocation),
-		errors.Is(err, ErrInvalidLanIP):
+	case errors.Is(err, ErrInvalidDetails), errors.Is(err, ErrInvalidLocation), errors.Is(err, ErrInvalidLanIP):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	default:
 		log.Printf("device: %v", err)
@@ -51,7 +51,8 @@ func respondError(c *gin.Context, err error) {
 }
 
 // RequireKey xác thực ESP32 bằng header X-Device-Key, rồi gắn chủ thiết bị + device id vào context.
-// Handler phía sau đọc user như request từ app; scan từ ESP32 thuộc về chủ thiết bị.
+// Handler phía sau đọc user như request từ app: scan từ /devices/scans, /devices/recognitions thuộc về chủ thiết bị,
+// scan máy quét kiosk (/devices/frames) không thuộc ai cho tới khi có người quét QR nhận.
 // Nằm ở package device chứ không phải middleware để tránh import vòng.
 func RequireKey(svc *Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -64,6 +65,13 @@ func RequireKey(svc *Service) gin.HandlerFunc {
 		c.Set(middleware.ContextUserID, d.OwnerID)
 		c.Set(ContextDeviceID, d.DeviceID)
 		c.Next()
+		// chỉ tính online khi request qua được requireActiveUser: thiết bị của tài khoản đã xoá bị chặn (401)
+		// thì không ghi last_seen_at, trang Trạng thái hệ thống không hiện online (SV-DEV-044)
+		if !c.IsAborted() {
+			if err := svc.Touch(d.DeviceID); err != nil {
+				log.Printf("device %d: ghi last_seen_at: %v", d.DeviceID, err)
+			}
+		}
 	}
 }
 
@@ -86,6 +94,14 @@ func (h *Handler) Heartbeat(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
+// trimName cắt khoảng trắng 2 đầu trước khi kiểm max=100 (tên 1–100 ký tự sau khi cắt, SV-DEV-005).
+// Tên toàn khoảng trắng giữ nguyên để service trả "device name must contain 1 to 100 characters".
+func trimName(name *string) {
+	if t := strings.TrimSpace(*name); t != "" {
+		*name = t
+	}
+}
+
 // POST /devices
 func (h *Handler) Create(c *gin.Context) {
 	userID, ok := currentUser(c)
@@ -93,8 +109,7 @@ func (h *Handler) Create(c *gin.Context) {
 		return
 	}
 	var req CreateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
+	if !httpx.BindJSONAfter(c, &req, func() { trimName(&req.Name) }) {
 		return
 	}
 	res, err := h.svc.Create(userID, &req)
@@ -170,98 +185,4 @@ func (h *Handler) RotateKey(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, res)
-}
-
-// POST /devices/:id/share  (chủ thiết bị) → tạo QR
-func (h *Handler) Share(c *gin.Context) {
-	userID, ok := currentUser(c)
-	if !ok {
-		return
-	}
-	id, ok := httpx.ParseID(c, "id")
-	if !ok {
-		return
-	}
-	res, err := h.svc.Share(id, userID)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, res)
-}
-
-// DELETE /devices/:id/share  (chủ thiết bị) → huỷ QR
-func (h *Handler) RevokeShare(c *gin.Context) {
-	userID, ok := currentUser(c)
-	if !ok {
-		return
-	}
-	id, ok := httpx.ParseID(c, "id")
-	if !ok {
-		return
-	}
-	if err := h.svc.RevokeShare(id, userID); err != nil {
-		respondError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
-}
-
-// POST /devices/join  → quét QR
-func (h *Handler) Join(c *gin.Context) {
-	userID, ok := currentUser(c)
-	if !ok {
-		return
-	}
-	var req JoinRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
-		return
-	}
-	res, err := h.svc.Join(userID, &req)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, res)
-}
-
-// GET /devices/:id/members
-func (h *Handler) Members(c *gin.Context) {
-	userID, ok := currentUser(c)
-	if !ok {
-		return
-	}
-	id, ok := httpx.ParseID(c, "id")
-	if !ok {
-		return
-	}
-	res, err := h.svc.Members(id, userID)
-	if err != nil {
-		respondError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, res)
-}
-
-// DELETE /devices/:id/members/:user_id  → chủ xoá thành viên, hoặc thành viên tự rời
-func (h *Handler) RemoveMember(c *gin.Context) {
-	userID, ok := currentUser(c)
-	if !ok {
-		return
-	}
-	id, ok := httpx.ParseID(c, "id")
-	if !ok {
-		return
-	}
-	memberID, err := uuid.Parse(c.Param("user_id"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user_id"})
-		return
-	}
-	if err := h.svc.RemoveMember(id, userID, memberID); err != nil {
-		respondError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
 }

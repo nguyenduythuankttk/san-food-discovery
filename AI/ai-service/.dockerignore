@@ -1,4 +1,7 @@
 .venv/
+.env
+.env.*
+*.log
 __pycache__/
 field_test/
 # dữ liệu train thêm món trên máy (máy Docker dùng volume ai_data)

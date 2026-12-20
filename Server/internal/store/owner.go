@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -26,7 +25,7 @@ var (
 	ErrClaimPending = errors.New("store claim already pending")
 )
 
-// MyStoreResponse: GET /users/me/store. Chưa có quán thì store = null; claim = yêu cầu nhận quán đang chờ duyệt.
+// MyStoreResponse: GET /users/me/store. Chưa có quán thì store = null; claim = yêu cầu nhận quán đang chờ hoặc bị từ chối.
 type MyStoreResponse struct {
 	Store        *Response      `json:"store"`
 	OwnerCreated bool           `json:"owner_created"` // true: bỏ quán là xoá hẳn; false: chỉ gỡ chủ
@@ -43,7 +42,7 @@ func (r *Reponsitory) OwnedStoreID(userID uuid.UUID) (uint, error) {
 	return ids[0], nil
 }
 
-// requireFreeSeller: role seller (đọc trong DB, token cũ có thể còn role user), chưa có quán, chưa có yêu cầu nhận quán.
+// requireFreeSeller: role seller (đọc trong DB, token cũ có thể còn role user), chưa có quán, không có yêu cầu nhận quán đang chờ.
 func (svc *Service) requireFreeSeller(userID uuid.UUID) error {
 	var u user.User
 	if err := svc.repo.db.Select("role").Take(&u, "user_id = ?", userID).Error; err != nil {
@@ -58,7 +57,7 @@ func (svc *Service) requireFreeSeller(userID uuid.UUID) error {
 		return ErrAlreadyOwner
 	}
 	var n int64
-	if err := svc.repo.db.Model(&Claim{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
+	if err := svc.repo.db.Model(&Claim{}).Where("user_id = ? AND rejected_at IS NULL", userID).Count(&n).Error; err != nil {
 		return err
 	}
 	if n > 0 {
@@ -95,6 +94,10 @@ func (svc *Service) CreateMyStore(userID uuid.UUID, req *CreateRequest) (*Respon
 	req.PlaceID = nil // place_id là mã quán bên ngoài do admin nhập
 	st := newStore(req, &userID)
 	st.OwnerID, st.OwnerCreated = &userID, true
+	// yêu cầu nhận quán bị từ chối (nếu có) không còn ý nghĩa khi đã có quán
+	if err := svc.repo.db.Where("user_id = ?", userID).Delete(&Claim{}).Error; err != nil {
+		return nil, err
+	}
 	if err := svc.repo.Create(st); err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) { // 2 request tạo quán cùng lúc
 			return nil, ErrAlreadyOwner
@@ -143,14 +146,12 @@ func (h *Handler) MyStore(c *gin.Context) {
 func (h *Handler) CreateMyStore(c *gin.Context) {
 	userID, _ := middleware.UserID(c)
 	var req CreateRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
+	if !bindCreate(c, &req) {
 		return
 	}
 	if !h.images.RequireOwned(c, req.ImageURLs) {
 		return
 	}
-	req.Name, req.Address = strings.TrimSpace(req.Name), strings.TrimSpace(req.Address)
 	res, err := h.svc.CreateMyStore(userID, &req)
 	if err != nil {
 		respondError(c, err)

@@ -1,3 +1,4 @@
+const escapeLabel = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 // Mặt Mochi (linh vật màn kiosk) vẽ bằng SVG, cùng toạ độ và 6 biểu cảm với hàm face() trong
 // Ban-giao/goi-may-B/tai-lieu/mochi_render.py (đơn vị: lưới 128 × ~70, nét 5 đơn vị, bo tròn đầu nét).
 // Màu: kem (nét, mắt), vàng nắng (chữ z, dấu ?, chấm đang chạy), chàm (con ngươi) trên nền màn chàm.
@@ -37,7 +38,7 @@ const FACES = {
 
 /** expr: binh | nghi | vui | ngu | khong | loi. Trả chuỗi HTML: màn chàm bo tròn + mặt (lớp mochi-<expr> để CSS cho thân chuyển động) */
 export function mochi(expr, label) {
-  return `<div class="mochi-screen mochi-${expr}" role="img" aria-label="${label}">
+  return `<div class="mochi-screen mochi-${expr}" role="img" aria-label="${escapeLabel(label)}">
     <svg viewBox="0 -22 128 76" class="mochi-face" aria-hidden="true">${FACES[expr]()}</svg>
   </div>`
 }

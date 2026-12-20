@@ -160,7 +160,7 @@ func TestReset(t *testing.T) {
 		must(t, db.Create(&device.Device{DeviceID: id, Name: "may", OwnerID: that.UserID, KeyHash: uuid.NewString()}).Error)
 	}
 	newScan := func(u user.User, dev *uint) uint {
-		s := scan.Scan{UserID: u.UserID, DeviceID: dev, ImageURL: "http://img/x.jpg", Source: "ESP32"}
+		s := scan.Scan{UserID: &u.UserID, DeviceID: dev, ImageURL: "http://img/x.jpg", Source: "ESP32"}
 		if dev == nil {
 			s.Source = "Phone"
 		}

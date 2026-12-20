@@ -11,7 +11,6 @@
     <string name="login_server">Máy chủ: %1$s</string>
     <string name="detail_title">Chi tiết</string>
     <string name="common_retry">Thử lại</string>
-    <string name="scan_no_camera">Tài khoản này chưa có máy quét nào. Quay lại để quét món bằng camera điện thoại.</string>
 
     <!-- Lỗi API (data/ErrorMessages.kt so khớp nguyên chuỗi lỗi tiếng Anh của server) -->
     <string name="error_network">Không kết nối được máy chủ. Kiểm tra WiFi và địa chỉ máy chủ.</string>
@@ -33,9 +32,12 @@
     <string name="error_too_far">Bạn đang ở xa quán (cần đứng trong 100 m) nên chưa check-in được.</string>
     <string name="error_qr_invalid">Mã QR của quán không đúng hoặc đã cũ.</string>
     <string name="error_scan_session">Phiên quét đã hết, hãy quét lại.</string>
+    <string name="error_claim_invalid">Mã đã hết hạn hoặc không đúng. Quét lại món trên máy quét để có mã mới.</string>
+    <string name="error_claim_taken">Kết quả này đã được lưu vào tài khoản khác.</string>
     <string name="error_location_required">Chưa lấy được vị trí của bạn. Bật vị trí rồi thử lại.</string>
     <string name="error_checkin_scan_missing">Chưa có lượt quét để check-in, hãy quét món lại.</string>
     <string name="error_too_many_requests">Bạn thao tác quá nhanh, thử lại sau ít phút.</string>
     <string name="error_malformed_request">Dữ liệu gửi lên bị lỗi.</string>
     <string name="error_translation_unavailable">Chưa dịch được lúc này, thử lại sau.</string>
+    <string name="common_load_more">Xem thêm</string>
 </resources>

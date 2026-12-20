@@ -2,6 +2,7 @@ package com.pbl4.food.v2.data
 
 import android.app.LocaleManager
 import android.content.Context
+import androidx.core.content.edit
 import android.content.res.Resources
 import android.os.Build
 import android.os.LocaleList
@@ -50,7 +51,7 @@ object AppLanguage {
     /** Works in-app on every supported Android version; never opens the device language settings. */
     fun set(context: Context, code: String): Boolean {
         val selected = if (code == SYSTEM) SYSTEM else normalizedLanguageTag(code)
-        preferences(context).edit().putString("selection", selected).apply()
+        preferences(context).edit { putString("selection", selected) }
         mutableState.value = LanguageState(selected, resolveLanguage(selected, systemTag(context)))
         if (Build.VERSION.SDK_INT >= 33) {
             context.getSystemService(LocaleManager::class.java)?.applicationLocales =

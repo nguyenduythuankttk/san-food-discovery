@@ -21,6 +21,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/post"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/store"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
@@ -49,7 +50,7 @@ func TestMongoDeleteAccount(t *testing.T) {
 	must(post.Migrate(ctx, mdb))
 
 	db := testdb.Open(t)
-	must(db.AutoMigrate(&user.User{}, &store.Store{}, &food.Food{}))
+	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &scan.Scan{}))
 	alice, bob := user.User{UserName: "alice", Email: "a@x.vn"}, user.User{UserName: "bob", Email: "b@x.vn"}
 	must(db.Create(&alice).Error)
 	must(db.Create(&bob).Error)
@@ -107,8 +108,10 @@ func TestMongoDeleteAccount(t *testing.T) {
 	call(200, a, "PUT", "/posts/"+p2+"/reaction", love)
 	call(200, a, "PUT", base+"/reaction", love)
 	call(200, a, "PUT", base+"/replies/"+r2+"/reaction", love)
-	// đánh giá quán: điểm tính lại sau khi xoá
-	call(201, a, "POST", "/stores/1/reviews", map[string]any{"score": 5, "image_urls": []string{file("a4.jpg")}})
+	// đánh giá quán: điểm tính lại sau khi xoá. alice gắn cả ảnh quán q1.jpg (người khác tải): file đó phải còn (SV-SOCIAL-080)
+	q1 := file("q1.jpg")
+	must(db.Create(&store.StoreImage{StoreID: 1, URL: q1, IsCover: true}).Error)
+	call(201, a, "POST", "/stores/1/reviews", map[string]any{"score": 5, "image_urls": []string{file("a4.jpg"), q1}})
 	rb := call(201, b, "POST", "/stores/1/reviews", map[string]any{"score": 3})["review_id"].(string)
 	call(201, a, "POST", "/stores/1/reviews/"+rb+"/replies", map[string]any{"content": "x", "image_urls": []string{file("a5.jpg")}})
 	call(200, a, "PUT", "/stores/1/reviews/"+rb+"/reaction", love)
@@ -143,7 +146,7 @@ func TestMongoDeleteAccount(t *testing.T) {
 		}
 	}
 	for name, kept := range map[string]bool{"a1.jpg": false, "a2.jpg": false, "a3.jpg": false, "a4.jpg": false,
-		"a5.jpg": false, "b1.jpg": false, "b2.jpg": true} {
+		"a5.jpg": false, "b1.jpg": false, "b2.jpg": true, "q1.jpg": true} {
 		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != kept {
 			t.Fatalf("ảnh %s: còn = %v, muốn %v", name, err == nil, kept)
 		}

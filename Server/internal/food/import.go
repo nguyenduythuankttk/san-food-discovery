@@ -19,10 +19,11 @@ import (
 // Cả lần nhập chạy trong 1 giao dịch.
 func (svc *Service) Import(items []ImportItem) (res *ImportResponse, bad *ImportError, err error) {
 	seen := make(map[string]bool, len(items))
+	raws := make([]string, len(items)) // label như trong file, cho lỗi trả về (SV-FOOD-054)
 	for i := range items {
 		it := &items[i]
 		raw := strings.TrimSpace(it.Label)
-		it.Label = raw
+		it.Label, raws[i] = raw, raw
 		fail := func(msg string) *ImportError { return &ImportError{Index: i, Label: raw, Error: msg} }
 		if err := binding.Validator.ValidateStruct(it); err != nil {
 			return nil, fail(httpx.BindMessage(err)), nil
@@ -64,7 +65,7 @@ func (svc *Service) Import(items []ImportItem) (res *ImportResponse, bad *Import
 	}
 	for i := range items {
 		if _, ok := items[i].Translations[LangVI]; !ok && byLabel[items[i].Label] == nil {
-			return nil, &ImportError{Index: i, Label: items[i].Label, Error: ErrNameRequired.Error()}, nil // món mới cần tên vi
+			return nil, &ImportError{Index: i, Label: raws[i], Error: ErrNameRequired.Error()}, nil // món mới cần tên vi
 		}
 	}
 

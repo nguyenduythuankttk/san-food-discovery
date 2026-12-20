@@ -25,7 +25,7 @@ func respondError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, ErrMenuNotFound), errors.Is(err, store.ErrStoreNotFound), errors.Is(err, food.ErrFoodNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrInvalidPrice), errors.Is(err, ErrInvalidSize), errors.Is(err, ErrInvalidFood):
+	case errors.Is(err, ErrInvalidPrice), errors.Is(err, ErrPriceTooHigh), errors.Is(err, ErrInvalidSize), errors.Is(err, ErrInvalidFood):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrAmbiguousFoodName):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})

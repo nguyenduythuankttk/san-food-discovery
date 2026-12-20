@@ -26,7 +26,8 @@ import (
 
 // Luồng camera nhiều cam: ESP32 ở WiFi bất kỳ gửi từng khung JPEG lên POST /devices/frames (X-Device-Key).
 // Go chuyển khung sang AI POST /frames/:device_id (AI giả ở đây), AI chốt sau 6 khung liền cùng món; đúng khung đó
-// Go lưu 1 scan (frames_confirmed = 6, source ESP32) và trả scan_id; các khung khác chỉ trả trạng thái, không lưu gì.
+// Go lưu 1 scan (frames_confirmed = 6, source ESP32, không thuộc ai + mã nhận) và trả scan_id; các khung khác chỉ trả
+// trạng thái, không lưu gì.
 func TestDeviceFramesConfirmOnceViaAI(t *testing.T) {
 	const confirmFrames = 6
 	var mu sync.Mutex
@@ -59,7 +60,7 @@ func TestDeviceFramesConfirmOnceViaAI(t *testing.T) {
 	defer ai.Close()
 
 	db := testdb.Open(t)
-	if err := db.AutoMigrate(&user.User{}, &device.Device{}, &device.DeviceMember{}, &food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}, &scan.Scan{}, &scan.ScanResult{}); err != nil {
+	if err := db.AutoMigrate(&user.User{}, &device.Device{}, &food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}, &scan.Scan{}, &scan.ScanResult{}); err != nil {
 		t.Fatal(err)
 	}
 	owner := &user.User{UserName: "owner", Email: "owner@x.vn"}
@@ -143,7 +144,7 @@ func TestDeviceFramesConfirmOnceViaAI(t *testing.T) {
 	if err := db.Preload("ScanResults").First(&sc, uint(got["scan_id"].(float64))).Error; err != nil {
 		t.Fatal(err)
 	}
-	if sc.Source != scan.ESP32 || sc.DeviceID == nil || *sc.DeviceID != created.DeviceID || sc.UserID != owner.UserID ||
+	if sc.Source != scan.ESP32 || sc.DeviceID == nil || *sc.DeviceID != created.DeviceID || sc.UserID != nil || sc.ClaimCode == nil ||
 		sc.FramesConfirmed == nil || *sc.FramesConfirmed != confirmFrames || len(sc.ScanResults) != 2 || sc.ScanResults[0].Confidence != 0.93 {
 		t.Fatalf("scan da luu: %+v", sc)
 	}

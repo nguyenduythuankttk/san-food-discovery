@@ -151,7 +151,7 @@ paths:
     post:
       tags: ["Quản trị: huấn luyện AI"]
       summary: "Bắt đầu train lại model"
-      description: "Gửi yêu cầu với body rỗng. Go bổ sung danh sách món có label (mã chuẩn, xem `FoodCreate.label`). AI không nhận lượt (409, 503) thì Go không để lại dòng `training_jobs` nào, lịch sử không thêm lượt Failed. Câu Go tự ghi vào `error` của lượt là tiếng Việt; câu do AI gửi giữ nguyên."
+      description: "Gửi yêu cầu với body rỗng. Go bổ sung danh sách món có label (mã chuẩn, xem `FoodCreate.label`). Timeout, mất kết nối hoặc 5xx: giữ job_id ở Pending, trả 201 và GET đối soát; AI trả 4xx rõ ràng: giữ lịch sử Failed. GET gặp lỗi kết nối tạm thời giữ trạng thái gần nhất; Pending chưa được AI xác nhận có khoảng chờ 60 giây trước khi coi 404 là thất bại. Câu Go tự ghi vào `error` của lượt là tiếng Việt; câu do AI gửi giữ nguyên."
       security:
         - bearerAuth: []
       responses:
@@ -165,7 +165,7 @@ paths:
         "403":
           "$ref": "#/components/responses/Forbidden"
         "409":
-          description: "Đã có lượt Pending / Running, hoặc AI đang bận. Không tạo lượt mới.\n\n- `training already running`"
+          description: "Đã có lượt Pending / Running: không tạo lượt mới. Nếu AI từ chối vì bận, dòng vừa tạo được giữ ở Failed.\n\n- `training already running`"
           content:
             application/json:
               schema:
@@ -179,7 +179,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "503":
-          description: "AI tắt, quá giờ, trả lỗi hoặc trả dữ liệu hỏng. Không tạo lượt mới.\n\n- `ai service unavailable`"
+          description: "AI trả lỗi 4xx từ chối rõ ràng (trừ 409); giữ lịch sử Failed. Lỗi kết nối/timeout/5xx trả 201 Pending để đối soát.\n\n- `ai service unavailable`"
           content:
             application/json:
               schema:
@@ -404,6 +404,128 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "503":
           description: "AI không phản hồi hoặc không có model hai khúc. AI không phản hồi trả `ai service unavailable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/v1/admin/training-candidates:
+    get:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Ảnh scan người dùng đã xác nhận món, chờ duyệt làm ảnh huấn luyện"
+      description: "Scan có `confirmed_food_id`, `confirmed_at`, ảnh, và `training_status` còn NULL; xác nhận mới nhất trước."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}
+        - name: size
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 50, default: 12}
+      responses:
+        "200":
+          description: "Một trang ứng viên và tổng số."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [scan_id, food_id, food_name, image_url, source, confirmed_at]
+                      properties:
+                        scan_id: {type: integer}
+                        food_id: {type: integer}
+                        food_name: {type: string}
+                        image_url: {type: string, format: uri}
+                        source: {type: string, enum: [ESP32, Upload, Phone]}
+                        confirmed_at: {type: string, format: date-time}
+                  total: {type: integer}
+        "400":
+          description: "Sai tham số (`httpx.BindError`)."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+  /api/v1/admin/training-candidates/{scan_id}:
+    post:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Nhận / bỏ ảnh scan làm ảnh huấn luyện"
+      description: "`approve: true`: Go đọc ảnh scan đã lưu và gửi AI như `POST /admin/foods/{id}/training-samples` (món đã xác nhận, nhóm `scan-<scan_id>`); chỉ ghi `approved` khi AI nhận, AI lỗi thì trả lỗi đó và scan vẫn chờ duyệt. `approve: false`: ghi `rejected`."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: scan_id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve: {type: boolean}
+      responses:
+        "200":
+          description: "Đã duyệt."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scan_id, training_status]
+                properties:
+                  scan_id: {type: integer}
+                  training_status: {type: string, enum: [approved, rejected]}
+        "400":
+          description: "`invalid scan_id`, `malformed request` hoặc thiếu `approve` (`httpx.BindError`)."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          description: "`scan not found`: không phải ứng viên (chưa xác nhận món, không có ảnh, món đã xoá)."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "`scan already reviewed`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "`no valid image`: AI không đọc được ảnh scan (trả 200 nhưng `added`+`duplicate`+`near_duplicate` = 0); scan vẫn chờ duyệt."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: "`cannot read scan image`: không đọc được ảnh scan từ nơi lưu."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: "AI không phản hồi: `ai service unavailable`. Lỗi khác của AI (4xx) trả nguyên mã và `error` của AI."
           content:
             application/json:
               schema:
@@ -1380,7 +1502,7 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: "Mảng yêu cầu, cũ nhất trước (không phân trang)."
+          description: "Mảng yêu cầu đang chờ (`status: pending`), cũ nhất trước (không phân trang). Yêu cầu đã từ chối không hiện."
           content:
             application/json:
               schema:
@@ -1393,11 +1515,12 @@ paths:
           "$ref": "#/components/responses/Forbidden"
         "500":
           "$ref": "#/components/responses/InternalError"
-  /api/v1/admin/store-claims/{id}:
-    delete:
+  /api/v1/admin/store-claims/{id}/reject:
+    post:
       tags:
         - "Quản trị: quán"
-      summary: "Từ chối (xoá) yêu cầu nhận quán"
+      summary: "Từ chối yêu cầu nhận quán (giữ lại cho chủ quán đọc lý do)"
+      description: "Ghi `rejected_at` = lúc này và `reject_reason`. Yêu cầu không còn trong `GET /admin/store-claims`; chủ quán thấy ở `GET /users/me/store` (`claim.status: rejected`). Ảnh để lại trên R2."
       security:
         - bearerAuth: []
       parameters:
@@ -1408,11 +1531,24 @@ paths:
           schema:
             type: "integer"
             minimum: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              properties:
+                reason:
+                  type: "string"
+                  maxLength: 300
+                  description: "Lý do (không bắt buộc), server bỏ khoảng trắng 2 đầu."
+            example:
+              reason: "Ảnh giấy phép bị mờ"
       responses:
         "204":
           description: "Thành công, không có body."
         "400":
-          description: "Mã sai.\n\n- `invalid id`"
+          description: "Mã / dữ liệu sai.\n\n- `invalid id`\n- Lỗi đọc dữ liệu (`httpx.BindError`): sai luật kiểm thì mỗi trường 1 dòng `Key: '<Trường>' Error:Field validation for '<Trường>' failed on the '<luật>' tag` (web dịch theo mẫu này); JSON hỏng / sai kiểu: `malformed request`."
           content:
             application/json:
               schema:
@@ -1421,12 +1557,13 @@ paths:
                 error: "invalid id"
           x-error-messages:
             - "invalid id"
+            - "malformed request"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
           "$ref": "#/components/responses/Forbidden"
         "404":
-          description: "Không có yêu cầu.\n\n- `claim not found`"
+          description: "Không có yêu cầu đang chờ (không tồn tại hoặc đã từ chối).\n\n- `claim not found`"
           content:
             application/json:
               schema:
@@ -1454,7 +1591,7 @@ paths:
             minimum: 1
       responses:
         "200":
-          description: "Quán đã có chủ. Các yêu cầu khác nhận cùng quán bị xoá."
+          description: "Quán đã có chủ. Các yêu cầu đang chờ khác nhận cùng quán bị xoá (yêu cầu đã từ chối giữ nguyên)."
           content:
             application/json:
               schema:
@@ -1474,7 +1611,7 @@ paths:
         "403":
           "$ref": "#/components/responses/Forbidden"
         "404":
-          description: "Không có yêu cầu.\n\n- `claim not found`"
+          description: "Không có yêu cầu đang chờ (không tồn tại hoặc đã từ chối).\n\n- `claim not found`"
           content:
             application/json:
               schema:
@@ -1736,6 +1873,49 @@ paths:
         "500":
           "$ref": "#/components/responses/InternalError"
   /api/v1/admin/stores/{id}:
+    get:
+      tags:
+        - "Quản trị: quán"
+      summary: "Chi tiết quán, gồm quán bị ẩn (admin)"
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          description: "Mã (số nguyên ≥ 1)."
+          schema:
+            type: "integer"
+            minimum: 1
+      responses:
+        "200":
+          description: "Quán."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AdminStore"
+        "400":
+          description: "Mã sai.\n\n- `invalid id`"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "invalid id"
+          x-error-messages:
+            - "invalid id"
+        "404":
+          description: "Không có quán.\n\n- `store not found`"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "store not found"
+          x-error-messages:
+            - "store not found"
+        "500":
+          "$ref": "#/components/responses/InternalError"
     patch:
       tags:
         - "Quản trị: quán"
@@ -2345,6 +2525,61 @@ paths:
             - "store not found"
         "500":
           "$ref": "#/components/responses/InternalError"
+  /api/v1/auth/google/nonce:
+    post:
+      tags: ["Đăng nhập"]
+      summary: "Bắt đầu đăng nhập Google trên Android"
+      description: "Truyền server_client_id và nonce cho GetSignInWithGoogleOption. Nonce dùng một lần trong 10 phút, lưu trong bộ nhớ của API."
+      security: []
+      responses:
+        "200":
+          description: "Web client ID công khai và nonce"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [server_client_id, nonce]
+                properties:
+                  server_client_id: {type: string}
+                  nonce: {type: string}
+        "429":
+          description: "Quá nhiều phiên đang chờ"
+        "503":
+          description: "Chưa cấu hình GOOGLE_CLIENT_ID"
+  /api/v1/auth/google:
+    post:
+      tags: ["Đăng nhập"]
+      summary: "Đổi ID token của Google lấy phiên đăng nhập SĂN"
+      description: "Gửi qua HTTPS. Server xác minh chữ ký Google, issuer, audience, hạn dùng và nonce. Chỉ áp dụng role khi tạo tài khoản mới."
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_token, nonce]
+              properties:
+                id_token: {type: string, maxLength: 16384, writeOnly: true}
+                nonce: {type: string, maxLength: 128}
+                role: {type: string, enum: [user, seller]}
+      responses:
+        "200":
+          description: "Token của ứng dụng, có is_new khi vừa tạo tài khoản"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/TokenResponse"
+        "400":
+          description: "Thiếu trường hoặc sai định dạng"
+        "401":
+          description: "ID token hoặc nonce không hợp lệ, đã dùng hoặc hết hạn"
+        "403":
+          description: "Tài khoản quản trị hoặc email cần xác minh thêm"
+        "409":
+          description: "Email đã tồn tại và không thể tự liên kết"
+        "503":
+          description: "Chưa cấu hình GOOGLE_CLIENT_ID"
   /api/v1/auth/login:
     post:
       tags:
@@ -2858,7 +3093,7 @@ paths:
     get:
       tags:
         - "Máy quét (app)"
-      summary: "Thiết bị của tôi (chủ + thành viên)"
+      summary: "Thiết bị của tôi"
       description: "**Mảng**, không phân trang."
       security:
         - bearerAuth: []
@@ -2915,7 +3150,7 @@ paths:
       tags:
         - "Máy quét (ESP32, X-Device-Key)"
       summary: "Camera ESP32 gửi từng khung JPEG; Go chuyển sang AI, AI chốt theo camera"
-      description: "Khung vừa làm AI chốt món thì Go lưu lượt quét (`source: \"ESP32\"`) và trả `scan_id`."
+      description: "Khung vừa làm AI chốt món thì Go lưu lượt quét (`source: \"ESP32\"`, chưa thuộc ai, kèm mã nhận) và trả `scan_id`. Lượt quét chỉ vào lịch sử người quét QR mã nhận (`POST /scans/claim`)."
       security:
         - deviceKey: []
       requestBody:
@@ -2927,6 +3162,8 @@ paths:
               format: "binary"
         description: "1 khung JPEG thô, tối đa 5MB."
       responses:
+        "403":
+          "$ref": "#/components/responses/DeviceDisabled"
         "200":
           description: "Kết quả khung."
           content:
@@ -2993,7 +3230,7 @@ paths:
       tags:
         - "Máy quét (ESP32, X-Device-Key)"
       summary: "Báo IP trong mạng LAN (khởi động + mỗi 60 giây)"
-      description: "Chỉ nhận IPv4 nội bộ. App (chủ + thành viên, cùng WiFi) mở `http://<lan_ip>:81/stream`."
+      description: "Chỉ nhận IPv4 nội bộ, lưu vào `lan_ip` của thiết bị."
       security:
         - deviceKey: []
       requestBody:
@@ -3003,6 +3240,8 @@ paths:
             schema:
               "$ref": "#/components/schemas/HeartbeatRequest"
       responses:
+        "403":
+          "$ref": "#/components/responses/DeviceDisabled"
         "204":
           description: "Thành công, không có body."
         "400":
@@ -3020,60 +3259,17 @@ paths:
           "$ref": "#/components/responses/DeviceUnauthorized"
         "500":
           "$ref": "#/components/responses/InternalError"
-  /api/v1/devices/join:
-    post:
-      tags:
-        - "Máy quét (app)"
-      summary: "Tham gia thiết bị bằng mã chia sẻ"
-      description: "`code` lấy từ QR `pbl4://devices/join?code=…` (gửi nguyên nội dung QR cũng được)."
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              "$ref": "#/components/schemas/JoinRequest"
-      responses:
-        "200":
-          description: "Thiết bị vừa tham gia."
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Device"
-        "400":
-          description: "Mã sai / hết hạn.\n\n- `invalid or expired share code`\n- Lỗi đọc dữ liệu (`httpx.BindError`): sai luật kiểm thì mỗi trường 1 dòng `Key: '<Trường>' Error:Field validation for '<Trường>' failed on the '<luật>' tag` (web dịch theo mẫu này); JSON hỏng / sai kiểu / thiếu body: `malformed request`."
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "invalid or expired share code"
-          x-error-messages:
-            - "invalid or expired share code"
-            - "malformed request"
-        "401":
-          "$ref": "#/components/responses/Unauthorized"
-        "404":
-          description: "Không có thiết bị, hoặc mình không phải chủ / thành viên.\n\n- `device not found`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "device not found"
-          x-error-messages:
-            - "device not found"
-        "500":
-          "$ref": "#/components/responses/InternalError"
   /api/v1/devices/me/latest:
     get:
       tags:
         - "Máy quét (ESP32, X-Device-Key)"
       summary: "Firmware / demo_web.py hỏi trạng thái (khoảng 1 lần/giây)"
+      description: "Lượt quét đã chốt mà chưa ai nhận có thêm `qr_content` (`san://scan/<mã>`): kiosk vẽ thành QR để người dùng quét bằng app (`POST /scans/claim`)."
       security:
         - deviceKey: []
       responses:
+        "403":
+          "$ref": "#/components/responses/DeviceDisabled"
         "200":
           description: "Trạng thái."
           content:
@@ -3125,6 +3321,8 @@ paths:
                   minimum: -180
                   maximum: 180
       responses:
+        "403":
+          "$ref": "#/components/responses/DeviceDisabled"
         "201":
           description: "Lượt quét vừa lưu."
           content:
@@ -3190,11 +3388,13 @@ paths:
     post:
       tags:
         - "Máy quét (ESP32, X-Device-Key)"
-      summary: "Máy quét bấm nút Quét: mở phiên chờ 8 giây"
+      summary: "Máy quét bấm nút Quét: mở phiên chờ 10 giây"
       description: "Server nhớ thời điểm bắt đầu trong bộ nhớ (mất khi khởi động lại). Trong `timeout_s` có lượt quét của thiết bị → `confirmed`, không có → `not_recognized`. Mỗi lần bấm, server bảo AI xoá chuỗi khung cũ của máy (`POST /frames/<device_id>/reset` phía AI) nên quét lại cùng món vẫn chốt được; AI lỗi thì vẫn trả 200."
       security:
         - deviceKey: []
       responses:
+        "403":
+          "$ref": "#/components/responses/DeviceDisabled"
         "200":
           description: "Phiên đã mở."
           content:
@@ -3203,7 +3403,7 @@ paths:
                 "$ref": "#/components/schemas/ScanStart"
               example:
                 status: "scanning"
-                timeout_s: 8
+                timeout_s: 10
                 started_at: "2026-11-18T08:00:00Z"
         "401":
           "$ref": "#/components/responses/DeviceUnauthorized"
@@ -3240,6 +3440,8 @@ paths:
               format: "binary"
         description: "Ảnh JPEG thô, tối đa 5MB."
       responses:
+        "403":
+          "$ref": "#/components/responses/DeviceDisabled"
         "201":
           description: "Lượt quét vừa lưu (`source: \"ESP32\"`)."
           content:
@@ -3336,7 +3538,7 @@ paths:
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "404":
-          description: "Không có thiết bị, hoặc mình không phải chủ / thành viên.\n\n- `device not found`"
+          description: "Không có thiết bị, hoặc không phải của mình.\n\n- `device not found`"
           content:
             application/json:
               schema:
@@ -3376,18 +3578,8 @@ paths:
             - "invalid id"
         "401":
           "$ref": "#/components/responses/Unauthorized"
-        "403":
-          description: "Chỉ chủ thiết bị làm được.\n\n- `only the device owner can do this`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "only the device owner can do this"
-          x-error-messages:
-            - "only the device owner can do this"
         "404":
-          description: "Không có thiết bị, hoặc mình không phải chủ / thành viên.\n\n- `device not found`"
+          description: "Không có thiết bị, hoặc không phải của mình.\n\n- `device not found`"
           content:
             application/json:
               schema:
@@ -3402,8 +3594,8 @@ paths:
     get:
       tags:
         - "Máy quét (app)"
-      summary: "Trạng thái lượt quét mới nhất của máy quét (app hỏi ở Trang 4)"
-      description: "Chủ hoặc thành viên xem được; admin xem được mọi thiết bị (màn kiosk lớn trên web, N7). Xem `DeviceLatest`."
+      summary: "Trạng thái lượt quét mới nhất của máy quét (màn kiosk lớn trên web)"
+      description: "Chủ thiết bị xem được; admin xem được mọi thiết bị (màn kiosk lớn trên web, N7). Không có `qr_content`: mã nhận chỉ trả cho máy quét. Xem `DeviceLatest`."
       security:
         - bearerAuth: []
       parameters:
@@ -3445,125 +3637,6 @@ paths:
             - "device not found"
         "500":
           "$ref": "#/components/responses/InternalError"
-  /api/v1/devices/{id}/members:
-    get:
-      tags:
-        - "Máy quét (app)"
-      summary: "Thành viên của thiết bị"
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: "id"
-          in: "path"
-          required: true
-          description: "Mã (số nguyên ≥ 1)."
-          schema:
-            type: "integer"
-            minimum: 1
-      responses:
-        "200":
-          description: "Mảng thành viên."
-          content:
-            application/json:
-              schema:
-                type: "array"
-                items:
-                  "$ref": "#/components/schemas/Member"
-        "400":
-          description: "Mã sai.\n\n- `invalid id`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "invalid id"
-          x-error-messages:
-            - "invalid id"
-        "401":
-          "$ref": "#/components/responses/Unauthorized"
-        "403":
-          description: "Chỉ chủ thiết bị làm được.\n\n- `only the device owner can do this`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "only the device owner can do this"
-          x-error-messages:
-            - "only the device owner can do this"
-        "404":
-          description: "Không có thiết bị, hoặc mình không phải chủ / thành viên.\n\n- `device not found`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "device not found"
-          x-error-messages:
-            - "device not found"
-        "500":
-          "$ref": "#/components/responses/InternalError"
-  /api/v1/devices/{id}/members/{user_id}:
-    delete:
-      tags:
-        - "Máy quét (app)"
-      summary: "Chủ xoá thành viên, hoặc thành viên tự rời"
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: "id"
-          in: "path"
-          required: true
-          description: "Mã (số nguyên ≥ 1)."
-          schema:
-            type: "integer"
-            minimum: 1
-        - name: "user_id"
-          in: "path"
-          required: true
-          description: "UUID thành viên."
-          schema:
-            type: "string"
-      responses:
-        "204":
-          description: "Thành công, không có body."
-        "400":
-          description: "Mã sai / chủ không rời được.\n\n- `invalid id`\n- `invalid user_id`\n- `owner cannot leave the device, delete it instead`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "invalid id"
-          x-error-messages:
-            - "invalid id"
-            - "invalid user_id"
-            - "owner cannot leave the device, delete it instead"
-        "401":
-          "$ref": "#/components/responses/Unauthorized"
-        "403":
-          description: "Chỉ chủ thiết bị làm được.\n\n- `only the device owner can do this`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "only the device owner can do this"
-          x-error-messages:
-            - "only the device owner can do this"
-        "404":
-          description: "Không có thiết bị / thành viên.\n\n- `device not found`\n- `member not found`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "device not found"
-          x-error-messages:
-            - "device not found"
-            - "member not found"
-        "500":
-          "$ref": "#/components/responses/InternalError"
   /api/v1/devices/{id}/rotate-key:
     post:
       tags:
@@ -3598,125 +3671,8 @@ paths:
             - "invalid id"
         "401":
           "$ref": "#/components/responses/Unauthorized"
-        "403":
-          description: "Chỉ chủ thiết bị làm được.\n\n- `only the device owner can do this`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "only the device owner can do this"
-          x-error-messages:
-            - "only the device owner can do this"
         "404":
-          description: "Không có thiết bị, hoặc mình không phải chủ / thành viên.\n\n- `device not found`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "device not found"
-          x-error-messages:
-            - "device not found"
-        "500":
-          "$ref": "#/components/responses/InternalError"
-  /api/v1/devices/{id}/share:
-    post:
-      tags:
-        - "Máy quét (app)"
-      summary: "Tạo mã chia sẻ (chủ) để người khác quét QR tham gia"
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: "id"
-          in: "path"
-          required: true
-          description: "Mã (số nguyên ≥ 1)."
-          schema:
-            type: "integer"
-            minimum: 1
-      responses:
-        "200":
-          description: "Mã + nội dung QR + hạn."
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Share"
-        "400":
-          description: "Mã sai.\n\n- `invalid id`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "invalid id"
-          x-error-messages:
-            - "invalid id"
-        "401":
-          "$ref": "#/components/responses/Unauthorized"
-        "403":
-          description: "Chỉ chủ thiết bị làm được.\n\n- `only the device owner can do this`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "only the device owner can do this"
-          x-error-messages:
-            - "only the device owner can do this"
-        "404":
-          description: "Không có thiết bị, hoặc mình không phải chủ / thành viên.\n\n- `device not found`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "device not found"
-          x-error-messages:
-            - "device not found"
-        "500":
-          "$ref": "#/components/responses/InternalError"
-    delete:
-      tags:
-        - "Máy quét (app)"
-      summary: "Huỷ mã chia sẻ (chủ)"
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: "id"
-          in: "path"
-          required: true
-          description: "Mã (số nguyên ≥ 1)."
-          schema:
-            type: "integer"
-            minimum: 1
-      responses:
-        "204":
-          description: "Thành công, không có body."
-        "400":
-          description: "Mã sai.\n\n- `invalid id`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "invalid id"
-          x-error-messages:
-            - "invalid id"
-        "401":
-          "$ref": "#/components/responses/Unauthorized"
-        "403":
-          description: "Chỉ chủ thiết bị làm được.\n\n- `only the device owner can do this`"
-          content:
-            application/json:
-              schema:
-                "$ref": "#/components/schemas/Error"
-              example:
-                error: "only the device owner can do this"
-          x-error-messages:
-            - "only the device owner can do this"
-        "404":
-          description: "Không có thiết bị, hoặc mình không phải chủ / thành viên.\n\n- `device not found`"
+          description: "Không có thiết bị, hoặc không phải của mình.\n\n- `device not found`"
           content:
             application/json:
               schema:
@@ -4092,7 +4048,7 @@ paths:
       tags:
         - "Đánh giá món"
       summary: "Danh sách đánh giá của 1 món"
-      description: "Gửi token thì có `my_reaction` của đánh giá và trả lời."
+      description: "Gửi token thì có `my_reaction` của đánh giá và trả lời, và `mine` = đánh giá của chính mình. `rating`, `rating_count`, `score_counts` tính trên mọi đánh giá, không theo trang."
       security:
         - {}
         - bearerAuth: []
@@ -4830,6 +4786,12 @@ paths:
         - {}
         - bearerAuth: []
       parameters:
+        - name: "user_id"
+          in: "query"
+          description: "Lọc bài theo UUID tác giả."
+          schema:
+            type: "string"
+            format: "uuid"
         - name: "page"
           in: "query"
           required: false
@@ -5830,7 +5792,7 @@ paths:
                 fps: 2
                 confirm_frames: 5
                 threshold: 0.6
-                timeout_s: 8
+                timeout_s: 10
                 expires_at: "2026-11-18T08:00:30Z"
         "401":
           "$ref": "#/components/responses/Unauthorized"
@@ -6093,6 +6055,61 @@ paths:
                 error: "image upload is not configured"
           x-error-messages:
             - "image upload is not configured"
+  /api/v1/scans/claim:
+    post:
+      tags:
+        - "Lượt quét"
+      summary: "Nhận lượt quét của máy quét kiosk bằng mã QR trên màn kiosk"
+      description: "Lượt quét kiosk không thuộc ai cho tới khi có người quét QR `san://scan/<mã>` (`qr_content` của `GET /devices/me/latest`). Người nhận đầu tiên thành chủ lượt quét (vào lịch sử, `GET /scans`); chính người đó quét lại vẫn nhận 200. Mã hết hạn 10 phút sau lúc chốt món."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/ClaimRequest"
+      responses:
+        "200":
+          description: "Lượt quét, đã thuộc mình."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Scan"
+        "400":
+          description: "Thiếu mã.\n\n- Lỗi đọc dữ liệu (`httpx.BindError`): sai luật kiểm thì mỗi trường 1 dòng `Key: '<Trường>' Error:Field validation for '<Trường>' failed on the '<luật>' tag` (web dịch theo mẫu này); JSON hỏng / sai kiểu / thiếu body: `malformed request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "malformed request"
+          x-error-messages:
+            - "malformed request"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "404":
+          description: "Mã sai / hết hạn.\n\n- `invalid or expired claim code`"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "invalid or expired claim code"
+          x-error-messages:
+            - "invalid or expired claim code"
+        "409":
+          description: "Người khác đã quét mã này trước.\n\n- `scan already claimed`"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "scan already claimed"
+          x-error-messages:
+            - "scan already claimed"
+        "500":
+          "$ref": "#/components/responses/InternalError"
   /api/v1/scans/{id}:
     get:
       tags:
@@ -6254,6 +6271,12 @@ paths:
       description: "Không trả `qr_token` (mã QR chỉ admin xem)."
       security: []
       parameters:
+        - name: "food_id"
+          in: "query"
+          description: "Chỉ quán có món trong menu; không lặp quán khi có nhiều cỡ."
+          schema:
+            type: "integer"
+            minimum: 1
         - name: "page"
           in: "query"
           required: false
@@ -6437,7 +6460,7 @@ paths:
         description: "Ảnh phải tải qua `POST /uploads`."
       responses:
         "201":
-          description: "Yêu cầu vừa gửi."
+          description: "Yêu cầu vừa gửi (`status: pending`). Yêu cầu cũ đã bị từ chối (nếu có) bị thay bằng yêu cầu này."
           content:
             application/json:
               schema:
@@ -6477,7 +6500,7 @@ paths:
           x-error-messages:
             - "store not found"
         "409":
-          description: "Đã có quán / đang chờ duyệt / quán đã có chủ.\n\n- `you already have a store`\n- `store claim already pending`\n- `store already has an owner`"
+          description: "Đã có quán / có yêu cầu đang chờ duyệt / quán đã có chủ.\n\n- `you already have a store`\n- `store claim already pending`\n- `store already has an owner`"
           content:
             application/json:
               schema:
@@ -6645,7 +6668,7 @@ paths:
       tags:
         - "Đánh giá quán"
       summary: "Danh sách đánh giá của 1 quán"
-      description: "Gửi token thì có `my_reaction` của đánh giá và trả lời."
+      description: "Gửi token thì có `my_reaction` của đánh giá và trả lời, và `mine` = đánh giá của chính mình. `rating`, `rating_count`, `score_counts` tính trên mọi đánh giá, không theo trang."
       security:
         - {}
         - bearerAuth: []
@@ -7986,7 +8009,7 @@ paths:
       tags:
         - "Đăng nhập"
       summary: "Đổi mật khẩu (OTP email hiện tại)"
-      description: "Tài khoản Google chưa có mật khẩu thì đây là đặt lần đầu. Dùng hết mã."
+      description: "Thu hồi mọi refresh và access token cũ ngay sau khi đổi thành công; phải đăng nhập lại. Tài khoản Google chưa có mật khẩu thì đây là đặt lần đầu. Dùng hết mã."
       security:
         - bearerAuth: []
       requestBody:
@@ -8108,7 +8131,7 @@ paths:
         - bearerAuth: []
       responses:
         "200":
-          description: "`store` = null khi chưa có quán; `claim` = yêu cầu nhận quán đang chờ."
+          description: "`store` = null khi chưa có quán; `claim` = yêu cầu nhận quán đang chờ (`status: pending`) hoặc bị từ chối (`status: rejected`, kèm `reject_reason`, `rejected_at`), null khi không có hoặc đã có quán."
           content:
             application/json:
               schema:
@@ -8250,6 +8273,31 @@ paths:
                 error: "you have no store"
           x-error-messages:
             - "you have no store"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+  /api/v1/users/me/store/claim:
+    delete:
+      tags:
+        - "Chủ quán"
+      summary: "Huỷ yêu cầu nhận quán đang chờ / bỏ thông báo bị từ chối"
+      description: "App: nút \"Huỷ yêu cầu\" (đang chờ) và \"Đã hiểu\" (bị từ chối). Ảnh để lại trên R2."
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: "Đã xoá yêu cầu của mình."
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "404":
+          description: "Không có yêu cầu.\n\n- `claim not found`"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "claim not found"
+          x-error-messages:
+            - "claim not found"
         "500":
           "$ref": "#/components/responses/InternalError"
   /api/v1/users/me/store/images:
@@ -9392,7 +9440,7 @@ components:
       type: "http"
       scheme: "bearer"
       bearerFormat: "JWT"
-      description: "Access token từ `/auth/login`, `/auth/register`, `/auth/refresh`, `/auth/oauth/exchange`."
+      description: "Access token từ `/auth/login`, `/auth/google`, `/auth/register`, `/auth/refresh`, `/auth/oauth/exchange`."
     deviceKey:
       type: "apiKey"
       in: "header"
@@ -9437,6 +9485,14 @@ components:
             error: "forbidden"
       x-error-messages:
         - "forbidden"
+    DeviceDisabled:
+      description: "Thiết bị bị admin tạm khóa. Mở lại bằng PATCH /admin/devices/{id} với enabled=true."
+      content:
+        application/json:
+          schema:
+            "$ref": "#/components/schemas/Error"
+          example:
+            error: "device disabled"
     DeviceUnauthorized:
       description: "Thiếu / sai `X-Device-Key`, hoặc chủ thiết bị đã xoá tài khoản.\n\n- `invalid device key`\n- `user no longer exists`"
       content:
@@ -10571,6 +10627,16 @@ components:
         created_at:
           type: "string"
           format: "date-time"
+        status:
+          type: "string"
+          enum: ["pending", "rejected"]
+        reject_reason:
+          type: "string"
+          description: "Lý do admin ghi khi từ chối, \"\" khi không có."
+        rejected_at:
+          type: "string"
+          format: "date-time"
+          nullable: true
       required:
         - "claim_id"
         - "store_id"
@@ -10583,6 +10649,9 @@ components:
         - "note"
         - "images"
         - "created_at"
+        - "status"
+        - "reject_reason"
+        - "rejected_at"
     MyStore:
       type: "object"
       properties:
@@ -10996,11 +11065,33 @@ components:
           type: "integer"
         size:
           type: "integer"
+        rating:
+          type: "number"
+          description: "Điểm trung bình trên mọi đánh giá (không theo trang), 0 khi chưa có."
+        rating_count:
+          type: "integer"
+          description: "Số đánh giá (bằng `total`)."
+        score_counts:
+          type: "array"
+          minItems: 5
+          maxItems: 5
+          items:
+            type: "integer"
+          description: "Số đánh giá theo số sao, phần tử 0 = 1 sao … phần tử 4 = 5 sao."
+        mine:
+          allOf:
+            - "$ref": "#/components/schemas/Review"
+          nullable: true
+          description: "Đánh giá của người gọi (cùng dạng `items`), null với khách hoặc khi chưa viết."
       required:
         - "items"
         - "total"
         - "page"
         - "size"
+        - "rating"
+        - "rating_count"
+        - "score_counts"
+        - "mine"
     ReviewCreate:
       type: "object"
       properties:
@@ -11116,6 +11207,9 @@ components:
     Device:
       type: "object"
       properties:
+        enabled:
+          type: "boolean"
+          description: "false: khóa device key ngay; true: mở lại với cùng key. Chỉ admin được sửa."
         device_id:
           type: "integer"
         name:
@@ -11133,7 +11227,6 @@ components:
           type: "string"
           enum:
             - "owner"
-            - "member"
             - "admin"
           description: "`admin` chỉ ở API quản trị"
         last_seen_at:
@@ -11143,7 +11236,7 @@ components:
         lan_ip:
           type: "string"
           nullable: true
-          description: "IPv4 LAN từ heartbeat; chỉ chủ / thành viên thấy"
+          description: "IPv4 LAN từ heartbeat; chỉ chủ (và admin) thấy"
         created_at:
           type: "string"
           format: "date-time"
@@ -11267,6 +11360,9 @@ components:
     DeviceUpdate:
       type: "object"
       properties:
+        enabled:
+          type: "boolean"
+          description: "false: khóa device key ngay; true: mở lại với cùng key. Chỉ admin được sửa."
         name:
           type: "string"
           minLength: 1
@@ -11279,13 +11375,6 @@ components:
           type: "number"
           minimum: -180
           maximum: 180
-    JoinRequest:
-      type: "object"
-      properties:
-        code:
-          type: "string"
-      required:
-        - "code"
     HeartbeatRequest:
       type: "object"
       properties:
@@ -11294,42 +11383,6 @@ components:
           example: "192.168.1.50"
       required:
         - "ip"
-    Share:
-      type: "object"
-      properties:
-        code:
-          type: "string"
-        qr_content:
-          type: "string"
-          example: "pbl4://devices/join?code=AbC123"
-        expires_at:
-          type: "string"
-          format: "date-time"
-          description: "RFC 3339"
-      required:
-        - "code"
-        - "qr_content"
-        - "expires_at"
-    Member:
-      type: "object"
-      properties:
-        user_id:
-          type: "string"
-          format: "uuid"
-        user_name:
-          type: "string"
-        avatar:
-          type: "string"
-          nullable: true
-        joined_at:
-          type: "string"
-          format: "date-time"
-          description: "RFC 3339"
-      required:
-        - "user_id"
-        - "user_name"
-        - "avatar"
-        - "joined_at"
     ScanResult:
       type: "object"
       properties:
@@ -11352,11 +11405,16 @@ components:
     Scan:
       type: "object"
       properties:
+        catalog_mismatch:
+          type: "boolean"
+          description: "Có label AI chưa khớp danh mục. Giữ hạng dự đoán gốc; thiếu hạng 1 thì recognized=false. Admin kiểm label món/model."
         scan_id:
           type: "integer"
         user_id:
           type: "string"
           format: "uuid"
+          nullable: true
+          description: "Chủ lượt quét. null = lượt quét máy quét kiosk chưa ai nhận (chỉ thấy ở API admin)"
         device_id:
           type: "integer"
           nullable: true
@@ -11451,6 +11509,16 @@ components:
           minimum: 1
       required:
         - "food_id"
+    ClaimRequest:
+      type: "object"
+      properties:
+        code:
+          type: "string"
+          maxLength: 64
+          example: "san://scan/q3Vx9_LmTe2bQa"
+          description: "Mã trong QR kiosk; gửi nguyên nội dung QR cũng được"
+      required:
+        - "code"
     ScanSession:
       type: "object"
       properties:
@@ -11470,7 +11538,7 @@ components:
           description: "Ngưỡng của model AI đang chạy: Go nhớ theo lần dự đoán gần nhất; chưa biết (server vừa chạy, admin vừa đổi version, lượt train vừa Done) thì hỏi AI `GET /models`; AI lỗi hoặc không có ngưỡng thì `AI_MIN_CONFIDENCE`. Mỗi khung trả lại ngưỡng phiên đang dùng (`ScanSessionFrame.threshold`)."
         timeout_s:
           type: "integer"
-          example: 8
+          example: 10
         expires_at:
           type: "string"
           format: "date-time"
@@ -11569,7 +11637,11 @@ components:
           allOf:
             - "$ref": "#/components/schemas/Scan"
           nullable: true
-          description: "Lượt quét đầu tiên của thiết bị trong 8 giây sau `scan-start`; null khi chưa `confirmed`"
+          description: "Lượt quét đầu tiên của thiết bị trong 10 giây sau `scan-start`; null khi chưa `confirmed`"
+        qr_content:
+          type: "string"
+          example: "san://scan/q3Vx9_LmTe2bQa"
+          description: "Chỉ ở `GET /devices/me/latest`, khi `confirmed` và lượt quét chưa ai nhận: nội dung QR mã nhận (`POST /scans/claim`)"
       required:
         - "status"
         - "started_at"
@@ -11820,6 +11892,9 @@ components:
     ScanStats:
       type: "object"
       properties:
+        catalog_mismatches:
+          type: "integer"
+          description: "Số lượt có nhãn AI chưa khớp danh mục."
         from:
           type: "string"
           format: "date"

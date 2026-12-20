@@ -64,6 +64,7 @@ type UploadConfig struct {
 
 // SMTP gửi mã OTP xác thực email. SMTP_HOST trống thì mã chỉ in ra log (dùng khi dev).
 type SMTPConfig struct {
+	RequireTLS bool
 	Host     string
 	Port     string
 	User     string
@@ -89,6 +90,7 @@ type TranslationConfig struct {
 }
 
 type Config struct{
+	Production bool
 	Port string
 	Admin AdminSeed
 	DB DBConfig
@@ -199,7 +201,7 @@ func Load() *Config{
 	if err := godotenv.Load(); err!=nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Fatalf("Can't read .env")
 	}
-	return &Config{
+	cfg := &Config{
 		Port: getENV("PORT", "8080"),
 		DB: DBConfig{
 			Host: getENV("DB_HOST","localhost"),
@@ -280,6 +282,10 @@ func Load() *Config{
 			From:     getENV("SMTP_FROM", getENV("SMTP_USER", "")),
 		},
 	}
+	if err := cfg.applyEnvironment(getENV("PBL4_ENV", "development")); err != nil {
+		log.Fatal(err)
+	}
+	return cfg
 }
 func (d DBConfig) DSN() string {
 	return fmt.Sprintf(

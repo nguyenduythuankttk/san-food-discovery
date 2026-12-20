@@ -97,7 +97,7 @@ function draw(food) {
       info.querySelector('[data-body]'),
       h`<dl class="grid gap-x-8 gap-y-5 sm:grid-cols-2">
         ${infoItem('Tên món', food.name)}
-        ${infoItem('Label', h`<code class="rounded-full bg-subtle px-2.5 py-0.5 font-mono text-[13px]">${food.label}</code>`)}
+        ${infoItem('Nhãn AI', h`<code class="rounded-full bg-subtle px-2.5 py-0.5 font-mono text-[13px]">${food.label}</code>`)}
         ${infoItem('Kích cỡ', food.sizes?.join(', ') || 'Chưa có')}
         ${infoItem('Từ khoá tìm kiếm', food.search_key?.length ? h`<div class="flex flex-wrap gap-1.5">${food.search_key.map((k) => badge(k))}</div>` : h`<span class="text-muted">Chưa có</span>`, true)}
         ${infoItem('Mô tả', food.description?.trim() ? h`<p class="whitespace-pre-line">${food.description}</p>` : h`<span class="text-muted">Chưa có mô tả</span>`, true)}

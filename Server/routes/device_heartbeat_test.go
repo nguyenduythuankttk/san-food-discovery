@@ -2,9 +2,11 @@ package routes
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,13 +24,12 @@ import (
 // mở thẳng http://<lan_ip>:81/stream và http://<lan_ip>/scan. Chỉ nhận IPv4 nội bộ.
 func TestDeviceHeartbeatStoresLanIP(t *testing.T) {
 	db := testdb.Open(t)
-	if err := db.AutoMigrate(&user.User{}, &device.Device{}, &device.DeviceMember{}); err != nil {
+	if err := db.AutoMigrate(&user.User{}, &device.Device{}); err != nil {
 		t.Fatal(err)
 	}
 	owner := &user.User{UserName: "owner", Email: "owner@x.vn"}
-	member := &user.User{UserName: "member", Email: "member@x.vn"}
 	outsider := &user.User{UserName: "outsider", Email: "outsider@x.vn"}
-	for _, u := range []*user.User{owner, member, outsider} {
+	for _, u := range []*user.User{owner, outsider} {
 		if err := db.Create(u).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -77,16 +78,6 @@ func TestDeviceHeartbeatStoresLanIP(t *testing.T) {
 	decode(w, &created)
 	esp := map[string]string{device.KeyHeader: created.DeviceKey}
 
-	// thành viên tham gia qua QR
-	w = call("POST", fmt.Sprintf("/devices/%d/share", created.DeviceID), "", asUser(owner))
-	var share struct {
-		QRContent string `json:"qr_content"`
-	}
-	decode(w, &share)
-	if w = call("POST", "/devices/join", `{"code":"`+share.QRContent+`"}`, asUser(member)); w.Code != 200 {
-		t.Fatalf("join: %d %s", w.Code, w.Body)
-	}
-
 	// ESP báo IP hợp lệ
 	if w = call("POST", "/devices/heartbeat", `{"ip":"10.206.16.168"}`, esp); w.Code != 204 {
 		t.Fatalf("heartbeat: %d %s", w.Code, w.Body)
@@ -100,15 +91,17 @@ func TestDeviceHeartbeatStoresLanIP(t *testing.T) {
 		t.Fatalf("owner GET: lan_ip=%v last_seen_at=%v, want 10.206.16.168 and a time", got["lan_ip"], got["last_seen_at"])
 	}
 
-	// thành viên thấy lan_ip trong danh sách
-	w = call("GET", "/devices", "", asUser(member))
+	// chủ thấy lan_ip trong danh sách; người ngoài: danh sách trống, GET 404
+	w = call("GET", "/devices", "", asUser(owner))
 	var list []map[string]any
 	decode(w, &list)
-	if len(list) != 1 || list[0]["lan_ip"] != "10.206.16.168" {
-		t.Fatalf("member GET /devices: %s", w.Body)
+	if len(list) != 1 || list[0]["lan_ip"] != "10.206.16.168" || list[0]["role"] != "owner" {
+		t.Fatalf("owner GET /devices: %s", w.Body)
 	}
-
-	// người ngoài vẫn 404
+	w = call("GET", "/devices", "", asUser(outsider))
+	if decode(w, &list); len(list) != 0 {
+		t.Fatalf("outsider GET /devices: %s", w.Body)
+	}
 	if w = call("GET", fmt.Sprintf("/devices/%d", created.DeviceID), "", asUser(outsider)); w.Code != 404 {
 		t.Fatalf("outsider GET: %d, want 404", w.Code)
 	}
@@ -131,5 +124,37 @@ func TestDeviceHeartbeatStoresLanIP(t *testing.T) {
 	}
 	if w = call("POST", "/devices/heartbeat", `{"ip":"10.0.0.2"}`, nil); w.Code != 401 {
 		t.Errorf("missing key: %d, want 401", w.Code)
+	}
+
+	// tên 100 ký tự kèm khoảng trắng 2 đầu: cắt rồi mới kiểm max (SV-DEV-005); 101 ký tự hay toàn khoảng trắng vẫn 400
+	name100 := strings.Repeat("ệ", 100)
+	w = call("POST", "/devices", `{"name":" `+name100+` "}`, asUser(outsider))
+	var other struct {
+		DeviceID  uint   `json:"device_id"`
+		Name      string `json:"name"`
+		DeviceKey string `json:"device_key"`
+	}
+	if decode(w, &other); w.Code != 201 || other.Name != name100 {
+		t.Fatalf("ten 100 ky tu kem khoang trang: %d %s", w.Code, w.Body)
+	}
+	if w = call("POST", "/devices", `{"name":"`+name100+`ệ"}`, asUser(outsider)); w.Code != 400 {
+		t.Errorf("ten 101 ky tu: %d, want 400", w.Code)
+	}
+	if w = call("POST", "/devices", `{"name":"    "}`, asUser(outsider)); w.Code != 400 || !strings.Contains(w.Body.String(), "device name must contain") {
+		t.Errorf("ten toan khoang trang: %d %s", w.Code, w.Body)
+	}
+	// thiết bị của tài khoản đã xoá: 401 và không được tính online, last_seen_at giữ nguyên (SV-DEV-044)
+	if err := db.Delete(outsider).Error; err != nil {
+		t.Fatal(err)
+	}
+	if w = call("POST", "/devices/heartbeat", `{"ip":"10.0.0.3"}`, map[string]string{device.KeyHeader: other.DeviceKey}); w.Code != 401 {
+		t.Fatalf("thiet bi cua tai khoan da xoa: %d %s", w.Code, w.Body)
+	}
+	var seen sql.NullTime
+	if err := db.Raw("SELECT last_seen_at FROM devices WHERE device_id = ?", other.DeviceID).Row().Scan(&seen); err != nil {
+		t.Fatal(err)
+	}
+	if seen.Valid {
+		t.Fatalf("thiet bi bi chan van duoc ghi last_seen_at = %v", seen.Time)
 	}
 }

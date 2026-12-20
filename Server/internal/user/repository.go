@@ -54,7 +54,9 @@ func (r *Repository) PhoneTaken(phone string, exceptID uuid.UUID) (bool, error) 
 	return n > 0, err
 }
 func (r *Repository) Update(u *User) error {
-	return r.db.Save(u).Error
+	// Profile edits must not overwrite a concurrent password/token/role change.
+	return r.db.Model(&User{}).Where("user_id = ?", u.UserID).
+		Updates(map[string]any{"user_name": u.UserName, "avatar": u.Avatar}).Error
 }
 
 // SetEmail đổi email sau khi chủ tài khoản đã nhập đúng OTP gửi tới email mới (verifiedAt = lúc nhập đúng).
@@ -71,13 +73,9 @@ func (r *Repository) SetEmail(id uuid.UUID, email string, verifiedAt time.Time) 
 	return nil
 }
 
-// SetPhone / SetPassword: chỉ ghi 1 cột (như SetEmail), gọi sau khi chủ tài khoản đã nhập đúng OTP.
+// SetPhone: chỉ ghi 1 cột (như SetEmail), gọi sau khi chủ tài khoản đã nhập đúng OTP.
 func (r *Repository) SetPhone(id uuid.UUID, phone string) error {
 	return r.setColumn(id, "phone", phone)
-}
-
-func (r *Repository) SetPassword(id uuid.UUID, hash string) error {
-	return r.setColumn(id, "password_hash", hash)
 }
 
 func (r *Repository) SetRole(id uuid.UUID, role string) error {

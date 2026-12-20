@@ -14,19 +14,17 @@
     <string name="settings_new_email">Email mới</string>
     <string name="settings_send_code">Gửi mã</string>
     <string name="settings_email_changed">Đã đổi email.</string>
-    <string name="settings_password_changed">Đã đổi mật khẩu.</string>
+    <string name="settings_password_changed">Đã đổi mật khẩu. Vui lòng đăng nhập lại.</string>
     <string name="settings_rotate_title">Tạo lại khóa?</string>
     <string name="settings_rotate_body">Khóa cũ sẽ ngừng hoạt động ngay.</string>
     <string name="settings_rotate_confirm">Tạo lại</string>
     <string name="settings_new_key_title">Khóa mới</string>
     <string name="settings_new_key_body">Khóa chỉ hiện 1 lần. Chép vào DEVICE_KEY trong Firmware/esp32-cam/secrets.h rồi nạp lại camera.</string>
-    <string name="settings_language_system">Máy này chưa đổi ngôn ngữ riêng cho app được, đã mở Cài đặt ngôn ngữ của máy.</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="cd_settings_language">Đổi ngôn ngữ</string>
     <string name="cd_rotate_key">Tạo lại khóa camera</string>
     <string name="settings_email_hint">Mã xác nhận sẽ gửi tới email mới</string>
     <string name="settings_save">Lưu</string>
-    <string name="settings_password_current">Mật khẩu hiện tại</string>
     <string name="settings_password_new">Mật khẩu mới</string>
     <string name="settings_password_repeat">Nhập lại mật khẩu mới</string>
     <string name="settings_password_mismatch">Mật khẩu mới không khớp.</string>

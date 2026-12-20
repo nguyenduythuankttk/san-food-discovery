@@ -1,9 +1,9 @@
 // Quản trị viên (chỉ superadmin): xem tài khoản quản trị và thêm admin (GET / POST /admin/admins).
 // Admin mới đăng nhập trang quản trị bằng email + mật khẩu superadmin đặt, rồi tự đổi mật khẩu ở Hồ sơ.
 import { Save } from 'lucide'
-import { api, errorMessage } from '../shared/api.js'
+import { api, errorMessage, isApiError } from '../shared/api.js'
 import { initAdmin } from '../shared/layout.js'
-import { EMAIL_RE, alertBox, badge, btn, field, formValues, formatDateTime, h, icon, loadingBlock, openModal, render, setBusy, showError, showFieldErrors, toast } from '../shared/ui.js'
+import { EMAIL_RE, alertBox, badge, btn, emptyState, field, formValues, formatDateTime, h, icon, loadingBlock, openModal, render, setBusy, showError, showFieldErrors, toast } from '../shared/ui.js'
 
 const { claims } = initAdmin('admins')
 const list = document.getElementById('list')
@@ -15,7 +15,11 @@ async function load() {
   try {
     items = await api('/admin/admins')
   } catch (err) {
-    return showError(list, err, load) // admin thường mở thẳng link: server trả 403, báo không có quyền
+    // admin thường mở thẳng link: server trả 403, thử lại cũng vậy nên không có nút Thử lại
+    if (isApiError(err, 403)) {
+      return render(list, emptyState({ art: 'search', title: 'Cần quyền quản trị viên cấp cao', action: h`<a href="/" class="${btn('primary')}">Về Tổng quan</a>` }))
+    }
+    return showError(list, err, load)
   }
   render('#count', items.length)
   render(
@@ -41,7 +45,7 @@ create.addEventListener('click', addDialog)
 function addDialog() {
   const m = openModal({
     title: 'Thêm admin',
-    description: 'Người này đăng nhập trang quản trị bằng email và mật khẩu dưới đây (không dùng Google/Facebook). Báo mật khẩu cho họ, họ tự đổi ở Hồ sơ.',
+    description: 'Tài khoản mới đăng nhập bằng email và có thể đổi mật khẩu trong Hồ sơ.',
     body: h`<form id="admin-form" novalidate class="space-y-5 pb-2">
       <div data-form-error></div>
       ${field('admin-username', 'username', 'Tên hiển thị', true, h`<input id="admin-username" name="username" maxlength="255" autocomplete="off" class="input">`)}

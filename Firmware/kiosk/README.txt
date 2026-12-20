@@ -54,18 +54,28 @@ Không có `CDC=cdc` thì Serial đi qua cổng UART (COM6, chỉ có khi cắm 
 Ở COM7 **không dùng `--reset`** của `lenh.py` (reset làm cổng USB biến mất tạm thời).
 Lưu ý: với `custom`, arduino-cli không cảnh báo khi chương trình vượt vùng app 4 MB — hiện 2,04 MB.
 
+## Mã QR nhận kết quả (19/11)
+
+Kiosk chốt món xong, màn Kết quả có nút **Mã QR** (chỉ hiện khi server trả `qr_content` trong `me/latest`) → màn Mã QR
+vẽ `san://scan/<mã>` bằng `lv_qrcode` của LVGL. Người dùng mở app SAN (Quét món → thẻ camera → "Máy quét", hoặc Tìm
+kiếm → Quét mã), quét mã → lượt quét vào lịch sử tài khoản họ (`POST /scans/claim`, 1 mã 1 người, hạn 10 phút).
+Lượt quét không ai nhận vẫn lưu trên server nhưng không thuộc tài khoản nào. Màn Mã QR: 60 s không chạm → Chờ có món;
+nút Xong → Kết quả; lướt → Chờ.
+**`lv_conf.h` đã bật `LV_USE_QRCODE 1`: chép lại `kiosk_fw/lv_conf.h` vào thư mục libraries** (cạnh `lvgl`) trước khi
+biên dịch, không thì lỗi `lv_qrcode_create` chưa khai báo. Chữ EN/JA của màn này chưa có (đang hiện tiếng Việt).
+
 ## Chế độ
 
 | Chế độ | Khi nào | Hành vi |
 |---|---|---|
 | **THẬT** | Có `kiosk_fw\secrets.h` | Thanh tải theo bước thật (WiFi → server → bảng món); quét = `scan-start` + hỏi `me/latest` mỗi 1 s; mất mạng → màn Mất kết nối |
-| **GIẢ LẬP** | Chưa có `secrets.h` | Thanh tải giả, quét tự đếm 8 s → Chưa rõ; lệnh Serial điều khiển màn. Task mạng vẫn chạy (bỏ qua sự kiện) |
+| **GIẢ LẬP** | Chưa có `secrets.h` | Thanh tải giả, quét tự đếm 10 s (GIAY_CHUA_RO) → Chưa rõ; lệnh Serial điều khiển màn. Task mạng vẫn chạy (bỏ qua sự kiện) |
 
 Lệnh `o` đổi qua lại 2 chế độ lúc đang chạy.
 
 ## Lệnh Serial (115200, gõ 1 ký tự)
 
-`0`–`6` nhảy màn (0 Khởi động, 1 Chờ, 2 Chờ có món, 3 Đang quét, 4 Kết quả, 5 Chưa rõ, 6 Mất kết nối) · `l` đổi ngôn ngữ vòng · `v`/`e`/`j` chọn VI/EN/JA · `m` giả mất / có lại kết nối · `k` giả kết quả (lần lượt 30 món) · `K` kết quả bún bò Huế 93% · `q` bấm Quét · `o` đổi GIẢ LẬP ↔ THẬT · `p` chụp màn · `r` in bộ nhớ · `n` trạng thái mạng (**không in mật khẩu / key**) · `b` mốc thời gian khởi động · `s` thử 3 tiếng báo (chỉ kêu khi loa đã bật).
+`0`–`7` nhảy màn (0 Khởi động, 1 Chờ, 2 Chờ có món, 3 Đang quét, 4 Kết quả, 5 Chưa rõ, 6 Mất kết nối, 7 Mã QR) · `l` đổi ngôn ngữ vòng · `v`/`e`/`j` chọn VI/EN/JA · `m` giả mất / có lại kết nối · `k` giả kết quả (lần lượt 30 món) · `K` kết quả bún bò Huế 93% · `q` bấm Quét · `o` đổi GIẢ LẬP ↔ THẬT · `p` chụp màn · `r` in bộ nhớ · `n` trạng thái mạng (**không in mật khẩu / key**) · `b` mốc thời gian khởi động · `s` thử 3 tiếng báo (chỉ kêu khi loa đã bật).
 
 ## Đổi WiFi / server tại chỗ (không cần nạp lại) — lệnh cả dòng, lưu NVS
 

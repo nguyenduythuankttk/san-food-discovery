@@ -178,7 +178,7 @@ func (e *sessionEnv) open(user uuid.UUID) string {
 	e.t.Helper()
 	code, got := e.do("POST", "/scan-sessions", user, 0, nil, "")
 	if code != 201 || got["status"] != "scanning" || got["fps"] != 2.0 || got["confirm_frames"] != 5.0 ||
-		got["threshold"] != 0.6 || got["timeout_s"] != 8.0 || got["expires_at"] == nil {
+		got["threshold"] != 0.6 || got["timeout_s"] != 10.0 || got["expires_at"] == nil {
 		e.t.Fatalf("mo phien: %d %v", code, got)
 	}
 	return got["session_id"].(string)
@@ -299,7 +299,7 @@ func TestDeviceRescanSameFood(t *testing.T) {
 	var ids []any
 	for luot := 1; luot <= 2; luot++ {
 		time.Sleep(5 * time.Millisecond) // scan lượt trước nằm hẳn trước lúc bấm "Quét" lượt này
-		if code, got := env.do("POST", "/devices/scan-start", uuid.Nil, dev, nil, ""); code != 200 || got["timeout_s"] != 8.0 {
+		if code, got := env.do("POST", "/devices/scan-start", uuid.Nil, dev, nil, ""); code != 200 || got["timeout_s"] != 10.0 {
 			t.Fatalf("luot %d scan-start: %d %v", luot, code, got)
 		}
 		var got map[string]any
@@ -318,6 +318,72 @@ func TestDeviceRescanSameFood(t *testing.T) {
 	}
 }
 
+// Người dùng 19/11: lượt quét kiosk không vào lịch sử ai (kể cả chủ máy). Kiosk hiện QR "san://scan/<mã>" (me/latest
+// trả qr_content, chỉ cho máy); ai quét bằng app thì scan vào lịch sử người đó, 1 mã 1 người, mã hết hạn sau 10 phút.
+func TestKioskScanClaimedByQR(t *testing.T) {
+	env, devices := newSessionEnv(t)
+	env.s.now = time.Now // scan lưu created_at theo giờ thật
+	owner, alice, bob := uuid.New(), uuid.New(), uuid.New()
+	created, err := devices.Create(owner, &device.CreateRequest{Name: "Kiosk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := created.DeviceID
+	env.r.POST("/devices/frames", env.s.h.UploadFrame)
+	env.r.GET("/scans", env.s.h.List)
+	env.r.POST("/scans/claim", env.s.h.Claim)
+	jpeg := append([]byte{0xFF, 0xD8, 0xFF}, bytes.Repeat([]byte{0}, 32)...)
+	env.do("POST", "/devices/scan-start", uuid.Nil, dev, nil, "")
+	var frame map[string]any
+	for i := 0; i < 5; i++ {
+		_, frame = env.do("POST", "/devices/frames", owner, dev, bytes.NewBuffer(jpeg), "image/jpeg")
+	}
+	_, latest := env.do("GET", "/devices/me/latest", uuid.Nil, dev, nil, "")
+	qr, _ := latest["qr_content"].(string)
+	if sc, _ := latest["scan"].(map[string]any); latest["status"] != "confirmed" || sc == nil || sc["scan_id"] != frame["scan_id"] ||
+		sc["user_id"] != nil || !strings.HasPrefix(qr, ClaimQRPrefix) || len(qr) != len(ClaimQRPrefix)+14 {
+		t.Fatalf("me/latest sau khi chot: %v", latest)
+	}
+	// chủ máy / admin xem trên web thấy kết quả nhưng không nhận được mã
+	if _, got := env.do("GET", fmt.Sprintf("/devices/%d/latest", dev), owner, 0, nil, ""); got["status"] != "confirmed" || got["qr_content"] != nil {
+		t.Fatalf("chu may xem: %v", got)
+	}
+	history := func(u uuid.UUID) any { _, got := env.do("GET", "/scans", u, 0, nil, ""); return got["total"] }
+	if history(owner) != 0.0 || history(alice) != 0.0 {
+		t.Fatalf("chua ai nhan ma da vao lich su: chu %v, alice %v", history(owner), history(alice))
+	}
+	claim := func(u uuid.UUID, code string) (int, map[string]any) {
+		return env.do("POST", "/scans/claim", u, 0, bytes.NewBufferString(`{"code":"`+code+`"}`), "application/json")
+	}
+	if code, got := claim(alice, qr); code != 200 || got["scan_id"] != frame["scan_id"] || got["user_id"] != alice.String() ||
+		got["recognized"] != true || history(alice) != 1.0 {
+		t.Fatalf("alice nhan: %d %v", code, got)
+	}
+	if code, _ := claim(alice, strings.TrimPrefix(qr, ClaimQRPrefix)); code != 200 { // quét lại / chỉ gửi mã: vẫn của mình
+		t.Fatalf("alice quet lai: %d", code)
+	}
+	if code, got := claim(bob, qr); code != 409 || got["error"] != "scan already claimed" || history(bob) != 0.0 || history(owner) != 0.0 {
+		t.Fatalf("bob quet ma da co nguoi nhan: %d %v", code, got)
+	}
+	if _, got := env.do("GET", "/devices/me/latest", uuid.Nil, dev, nil, ""); got["status"] != "confirmed" || got["qr_content"] != nil {
+		t.Fatalf("me/latest sau khi da co nguoi nhan van tra ma: %v", got)
+	}
+	// mã sai, mã quá 10 phút: 404; thiếu mã: 400
+	old := "MaCu_123456789"
+	if err := env.s.h.svc.repo.db.Create(&Scan{DeviceID: &dev, ImageURL: "http://img/2.jpg", Source: ESP32, ClaimCode: &old,
+		CreatedAt: time.Now().Add(-11 * time.Minute)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"khong-co-ma", old} {
+		if got, res := claim(bob, code); got != 404 || res["error"] != "invalid or expired claim code" {
+			t.Fatalf("ma %q: %d %v", code, got, res)
+		}
+	}
+	if code, _ := env.do("POST", "/scans/claim", bob, 0, bytes.NewBufferString(`{}`), "application/json"); code != 400 {
+		t.Fatalf("thieu ma: %d", code)
+	}
+}
+
 // Quá timeout_s chưa chốt -> not_recognized, không lưu scan; sau expires_at -> 404.
 func TestPhoneSessionTimesOut(t *testing.T) {
 	env, _ := newSessionEnv(t)
@@ -330,7 +396,7 @@ func TestPhoneSessionTimesOut(t *testing.T) {
 			t.Fatalf("khung %d: %d %v", i, code, got)
 		}
 	}
-	env.clock = start.Add(9 * time.Second)
+	env.clock = start.Add(sessionTimeout + time.Second)
 	calls := env.aiCalls.Load()
 	if code, got := env.frame(id, me, phoHigh); code != 200 || got["status"] != "not_recognized" || got["scan"] != nil || got["threshold"] != 0.6 || env.aiCalls.Load() != calls {
 		t.Fatalf("het gio: %d %v", code, got)
@@ -365,7 +431,7 @@ func TestDeviceScanStartAndLatest(t *testing.T) {
 		t.Fatalf("chua bam: %d %v", code, got)
 	}
 	start := env.clock
-	if code, got := env.do("POST", "/devices/scan-start", uuid.Nil, dev, nil, ""); code != 200 || got["status"] != "scanning" || got["timeout_s"] != 8.0 {
+	if code, got := env.do("POST", "/devices/scan-start", uuid.Nil, dev, nil, ""); code != 200 || got["status"] != "scanning" || got["timeout_s"] != 10.0 {
 		t.Fatalf("scan-start: %d %v", code, got)
 	}
 	env.clock = start.Add(time.Second)
@@ -374,7 +440,7 @@ func TestDeviceScanStartAndLatest(t *testing.T) {
 	}
 	// N7: streak của lần quét này (khung gửi trước lúc bấm "Quét" không tính), kèm timeout_s, confirm_frames
 	env.s.h.streaks.Store(dev, frameStreak{n: 4, at: start.Add(-time.Second)})
-	if _, got := latest(); got["streak"] != 0.0 || got["confirm_frames"] != 5.0 || got["timeout_s"] != 8.0 {
+	if _, got := latest(); got["streak"] != 0.0 || got["confirm_frames"] != 5.0 || got["timeout_s"] != 10.0 {
 		t.Fatalf("streak cu: %v", got)
 	}
 	env.s.h.streaks.Store(dev, frameStreak{n: 3, at: start.Add(500 * time.Millisecond)})
@@ -382,12 +448,12 @@ func TestDeviceScanStartAndLatest(t *testing.T) {
 		t.Fatalf("streak: %v", got)
 	}
 	db := env.s.h.svc.repo.db
-	sc := Scan{UserID: owner, DeviceID: &dev, ImageURL: "http://img/1.jpg", Source: ESP32, CreatedAt: start.Add(2 * time.Second),
+	sc := Scan{UserID: &owner, DeviceID: &dev, ImageURL: "http://img/1.jpg", Source: ESP32, CreatedAt: start.Add(2 * time.Second),
 		ScanResults: []ScanResult{{Rank: 1, FoodID: 1, Confidence: 0.93}}}
 	if err := db.Create(&sc).Error; err != nil {
 		t.Fatal(err)
 	}
-	env.clock = start.Add(20 * time.Second) // đã quá 8 giây nhưng scan tới trong hạn -> vẫn confirmed
+	env.clock = start.Add(20 * time.Second) // đã quá sessionTimeout nhưng scan tới trong hạn -> vẫn confirmed
 	code, got := latest()
 	if s, _ := got["scan"].(map[string]any); code != 200 || got["status"] != "confirmed" || s == nil || s["scan_id"] != float64(sc.ScanID) ||
 		s["recognized"] != true || s["results"].([]any)[0].(map[string]any)["food_name"] != "Phở" {
@@ -416,13 +482,43 @@ func TestDeviceScanStartAndLatest(t *testing.T) {
 		t.Fatalf("admin, may khong co: %d", code)
 	}
 
-	// bấm lại: scan cũ không tính; quá 8 giây không có scan mới -> not_recognized
+	// bấm lại: scan cũ không tính; quá sessionTimeout không có scan mới -> not_recognized
 	env.do("POST", "/devices/scan-start", uuid.Nil, dev, nil, "")
 	if _, got := latest(); got["status"] != "scanning" {
 		t.Fatalf("bam lai: %v", got)
 	}
-	env.clock = env.clock.Add(9 * time.Second)
+	env.clock = env.clock.Add(sessionTimeout + time.Second)
 	if _, got := latest(); got["status"] != "not_recognized" || got["scan"] != nil {
 		t.Fatalf("het gio: %v", got)
+	}
+}
+
+// Khung không phải ảnh: 415 như POST /scans, không gửi AI, phiên còn nguyên (SV-SCAN-073).
+// Body vượt 5MB + phần multipart: 413 như ảnh vừa quá 5MB, ở cả khung phiên quét lẫn POST /scans (SV-SCAN-006).
+func TestFrameAndUploadRejectNonImageAndHugeBody(t *testing.T) {
+	env, _ := newSessionEnv(t)
+	env.r.POST("/scans", env.s.h.Upload)
+	me := uuid.New()
+	id := env.open(me)
+	send := func(path, field string, data []byte) (int, map[string]any) {
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		part, _ := w.CreateFormFile(field, "anh.jpg")
+		part.Write(data)
+		w.Close()
+		return env.do("POST", path, me, 0, &body, w.FormDataContentType())
+	}
+	calls := env.aiCalls.Load()
+	if code, got := send("/scan-sessions/"+id+"/frames", "file", []byte("hello")); code != 415 || got["error"] != "only jpeg, png, webp are allowed" || env.aiCalls.Load() != calls {
+		t.Fatalf("khung gia: %d %v", code, got)
+	}
+	huge := make([]byte, MaxImageSize+128<<10)
+	for _, tc := range []struct{ path, field string }{{"/scan-sessions/" + id + "/frames", "file"}, {"/scans", "image"}} {
+		if code, got := send(tc.path, tc.field, huge); code != 413 || got["error"] != "image too large (max 5MB)" {
+			t.Fatalf("%s qua lon: %d %v", tc.path, code, got)
+		}
+	}
+	if code, got := env.frame(id, me, phoHigh); code != 200 || got["status"] != "scanning" || got["streak"] != 1.0 {
+		t.Fatalf("khung that sau do: %d %v", code, got)
 	}
 }

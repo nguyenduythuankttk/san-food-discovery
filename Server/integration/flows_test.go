@@ -367,7 +367,7 @@ func TestFlows(t *testing.T) {
 			t.Fatalf("chua bam: %v", s)
 		}
 		e.want(e.do("POST", "/devices/scan-start", "", nil, "X-Device-Key", key), 200, "bam Quet")
-		if s := latest(); s["status"] != "scanning" || s["timeout_s"] != 8.0 {
+		if s := latest(); s["status"] != "scanning" || s["timeout_s"] != 10.0 {
 			t.Fatalf("dang quet: %v", s)
 		}
 		for i := 1; i <= 5; i++ {
@@ -381,9 +381,9 @@ func TestFlows(t *testing.T) {
 		if sc, _ := s["scan"].(map[string]any); s["status"] != "confirmed" || sc == nil || sc["food"].(map[string]any)["label"] != "pho" {
 			t.Fatalf("da chot: %v", s)
 		}
-		// bấm lại, không gửi khung: hết 8 giây -> not_recognized
+		// Bấm lại, đợi theo timeout do API trả về.
 		e.want(e.do("POST", "/devices/scan-start", "", nil, "X-Device-Key", key), 200, "bam lai")
-		time.Sleep(8500 * time.Millisecond)
+		time.Sleep(time.Duration(latest()["timeout_s"].(float64)*1000+500) * time.Millisecond)
 		if s := latest(); s["status"] != "not_recognized" {
 			t.Fatalf("het gio: %v", s)
 		}

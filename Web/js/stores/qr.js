@@ -53,6 +53,8 @@ async function loadStores() {
   } catch (err) {
     return showError(storesEl, err, loadStores)
   }
+  const available = new Set(stores.map((s) => s.store_id))
+  for (const id of selected) if (!available.has(id)) selected.delete(id)
   drawPicker()
   drawCards()
 }
@@ -70,12 +72,10 @@ function syncUrl() {
   if (selected.size) url.searchParams.set('ids', [...selected].join(','))
   else url.searchParams.delete('ids')
   history.replaceState(null, '', url)
-  printBtn.disabled = !selected.size
-  printAllBtn.disabled = !stores.length
 }
 
 function drawPicker() {
-  const shown = stores.filter((s) => !filter || fold(`${s.name} ${s.address}`).includes(fold(filter)))
+  printAllBtn.disabled = !stores.length || printAllBtn.hasAttribute('aria-busy')
   render(
     storesEl,
     h`<div class="flex flex-col gap-3 border-b border-line p-4 sm:flex-row sm:items-center sm:px-6">
@@ -83,11 +83,12 @@ function drawPicker() {
         ${icon(Search, 'pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted')}
         <input type="search" class="input pl-10" placeholder="Lọc theo tên, địa chỉ…" aria-label="Lọc quán" value="${filter}" data-filter>
       </div>
-      <p class="text-sm text-muted tabular sm:ml-auto">Đã chọn <strong class="text-fg">${selected.size}</strong> / ${stores.length} quán</p>
+      <p class="text-sm text-muted tabular sm:ml-auto">Đã chọn <strong class="text-fg" data-count>${selected.size}</strong> / ${stores.length} quán</p>
       <button type="button" class="${btn('secondary', 'sm')}" data-all>Chọn tất cả</button>
       <button type="button" class="${btn('ghost', 'sm')}" data-none>Bỏ chọn</button>
     </div>
-    <ul class="grid max-h-80 gap-1 overflow-y-auto p-3 sm:grid-cols-2 sm:px-5">${shown.map(
+    <p hidden role="status" data-empty class="p-4 text-sm text-muted">Không tìm thấy quán.</p>
+    <ul class="grid max-h-80 gap-1 overflow-y-auto p-3 sm:grid-cols-2 sm:px-5">${stores.map(
       (s) => h`<li><label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-tile px-3 py-2 hover:bg-subtle">
         <input type="checkbox" class="mt-1 size-4 shrink-0" value="${s.store_id}" ${selected.has(s.store_id) ? h`checked` : ''}>
         <span class="min-w-0"><span class="block font-semibold text-fg">${s.name}</span><span class="block truncate text-xs text-muted">#${s.store_id} · ${s.address}</span></span>
@@ -95,30 +96,44 @@ function drawPicker() {
     )}</ul>`,
   )
   const input = storesEl.querySelector('[data-filter]')
-  input.addEventListener('input', () => {
-    filter = input.value.trim().toLowerCase()
-    drawPicker()
-    const again = storesEl.querySelector('[data-filter]')
-    again.focus()
-    again.setSelectionRange(again.value.length, again.value.length)
-  })
-  const setAll = (on) => {
-    for (const s of shown) {
-      if (on) selected.add(s.store_id)
-      else selected.delete(s.store_id)
-    }
-    drawPicker()
+  // Giữ nguyên ô nhập khi gõ dấu, khoảng trắng hoặc sửa giữa từ.
+  const rows = [...storesEl.querySelectorAll('li')]
+  const options = [...storesEl.querySelectorAll('input[type=checkbox]')]
+  const keys = stores.map((s) => fold(`${s.name} ${s.address}`))
+  const applyFilter = () => {
+    filter = input.value
+    const keyword = fold(filter.trim())
+    rows.forEach((row, i) => { row.hidden = !keys[i].includes(keyword) })
+    const empty = rows.every((row) => row.hidden)
+    storesEl.querySelector('[data-empty]').hidden = !empty
+    storesEl.querySelector('ul').hidden = empty
+    storesEl.querySelector('[data-all]').disabled = empty
+    storesEl.querySelector('[data-none]').disabled = empty
+  }
+  input.addEventListener('input', applyFilter)
+  applyFilter()
+  const updateSelection = () => {
+    storesEl.querySelector('[data-count]').textContent = selected.size
+    syncUrl()
     drawCards()
+  }
+  const setAll = (on) => {
+    options.forEach((option, i) => {
+      if (rows[i].hidden) return
+      option.checked = on
+      if (on) selected.add(stores[i].store_id)
+      else selected.delete(stores[i].store_id)
+    })
+    updateSelection()
   }
   storesEl.querySelector('[data-all]').addEventListener('click', () => setAll(true))
   storesEl.querySelector('[data-none]').addEventListener('click', () => setAll(false))
-  storesEl.querySelectorAll('input[type=checkbox]').forEach((c) =>
+  options.forEach((c) =>
     c.addEventListener('change', () => {
       const id = Number(c.value)
       if (c.checked) selected.add(id)
       else selected.delete(id)
-      drawPicker()
-      drawCards()
+      updateSelection()
     }),
   )
   syncUrl()
@@ -136,18 +151,22 @@ async function qrImage(storeId) {
 let drawSeq = 0
 async function drawCards() {
   const mine = ++drawSeq // chọn nhanh liên tục: chỉ lần vẽ cuối được ghi ra
+  printBtn.disabled = true
   const chosen = stores.filter((s) => selected.has(s.store_id))
   if (!chosen.length) {
-    return render(
+    render(
       cardsEl,
       h`<div class="col-span-full flex flex-col items-center py-10 text-center text-muted">
         <img src="/san/illus_qr_card.webp" alt="" class="mb-4 h-auto w-40" decoding="async">
-        <p class="text-sm">Chọn quán ở trên để xem trước thẻ QR.</p>
+        <p class="text-sm">Chọn quán để xem thẻ QR.</p>
       </div>`,
     )
+    return false
   }
+  render(cardsEl, loadingBlock('Đang tạo thẻ QR…'))
   const cards = []
   for (const s of chosen) {
+    if (mine !== drawSeq) return false
     try {
       cards.push(card(s, await qrImage(s.store_id)))
     } catch (err) {
@@ -155,8 +174,11 @@ async function drawCards() {
     }
   }
   if (mine !== drawSeq) return false
-  render(cardsEl, h`${cards}`)
-  return cards.length > 0
+  const complete = cards.length === chosen.length
+  render(cardsEl, h`${cards}${!complete && h`<button type="button" class="${btn()}" data-retry>Tải lại thẻ bị lỗi</button>`}`)
+  cardsEl.querySelector('[data-retry]')?.addEventListener('click', drawCards)
+  printBtn.disabled = !complete
+  return complete
 }
 
 // Chữ đo theo bề ngang thẻ (cqi) nên xem trước và bản in A6 cùng tỉ lệ
@@ -177,5 +199,5 @@ const card = (s, qr) => h`
     </div>
   </article>`
 
-syncUrl()
+printBtn.disabled = true
 loadStores()

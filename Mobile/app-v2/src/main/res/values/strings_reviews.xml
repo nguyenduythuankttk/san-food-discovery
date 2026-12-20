@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<!-- Chuỗi màn Đánh giá quán / món (27/11, chưa có mockup, làm theo thành phần sẵn có). Bản gốc tiếng Việt. -->
+<resources>
+    <string name="reviews_title">Đánh giá</string>
+    <string name="reviews_write">Viết đánh giá</string>
+    <string name="reviews_write_first">Viết đánh giá đầu tiên</string>
+    <string name="reviews_edit_title">Sửa đánh giá</string>
+    <string name="reviews_send">Gửi đánh giá</string>
+    <string name="reviews_mine">Của bạn</string>
+    <plurals name="reviews_count">
+        <item quantity="other">%1$d đánh giá</item>
+    </plurals>
+    <plurals name="reviews_summary">
+        <item quantity="other">%1$.1f · %2$d đánh giá</item>
+    </plurals>
+    <!-- Màn Viết đánh giá: chữ dưới 5 sao -->
+    <string name="reviews_tap_stars">Chạm để chấm sao</string>
+    <string name="reviews_score_1">Rất tệ</string>
+    <string name="reviews_score_2">Tệ</string>
+    <string name="reviews_score_3">Bình thường</string>
+    <string name="reviews_score_4">Tốt</string>
+    <string name="reviews_score_5">Tuyệt vời</string>
+    <string name="reviews_need_stars">Chọn số sao trước khi gửi.</string>
+    <string name="reviews_photos">Ảnh (tối đa 5)</string>
+    <string name="reviews_length">%1$d/%2$d</string>
+    <string name="reviews_sent">Đã gửi đánh giá.</string>
+    <string name="reviews_saved">Đã lưu đánh giá.</string>
+    <string name="reviews_deleted">Đã xoá đánh giá.</string>
+    <string name="reviews_delete_title">Xoá đánh giá?</string>
+    <string name="reviews_delete_body">Đánh giá của bạn sẽ bị xoá hẳn.</string>
+    <string name="error_review_exists">Bạn đã đánh giá rồi.</string>
+    <!-- Mô tả cho trình đọc màn hình -->
+    <string name="reviews_average">Trung bình %1$s sao</string>
+    <plurals name="reviews_bar">
+        <item quantity="other">%1$d sao: %2$s</item>
+    </plurals>
+    <string name="cd_reviews_store">Đánh giá quán</string>
+    <string name="cd_review_more">Tuỳ chọn đánh giá</string>
+    <string name="cd_add_photo">Thêm ảnh</string>
+    <string name="cd_remove_photo">Bỏ ảnh</string>
+</resources>

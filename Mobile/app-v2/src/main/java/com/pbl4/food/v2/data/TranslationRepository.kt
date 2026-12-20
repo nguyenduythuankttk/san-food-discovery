@@ -1,6 +1,7 @@
 package com.pbl4.food.v2.data
 
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -163,17 +164,18 @@ private class PreferencesTranslationCache(context: Context) : TranslationCache {
     }
 
     override fun putAll(values: Map<TranslationKey, String>) {
-        val editor = preferences.edit()
-        // Bound disk storage without a cliff: drop a random quarter instead of the whole cache.
-        // Hashing the source text invalidates stale app copy automatically.
         val stored = preferences.all.keys
-        if (stored.size + values.size > TranslationRepository.MAX_CACHE) {
-            stored.shuffled().take(stored.size + values.size - TranslationRepository.MAX_CACHE * 3 / 4).forEach { editor.remove(it) }
+        preferences.edit {
+            // Bound disk storage without a cliff: drop a random quarter instead of the whole cache.
+            if (stored.size + values.size > TranslationRepository.MAX_CACHE) {
+                val count = stored.size + values.size - TranslationRepository.MAX_CACHE * 3 / 4
+                stored.shuffled().take(count).forEach { remove(it) }
+            }
+            values.forEach { (key, value) ->
+                val id = cacheId(key)
+                if (value == key.text) putLong(UNCHANGED + id, today()) else putString(id, value)
+            }
         }
-        values.forEach { (key, value) ->
-            if (value == key.text) editor.putLong(UNCHANGED + cacheId(key), today()) else editor.putString(cacheId(key), value)
-        }
-        editor.apply()
     }
 
     private fun today() = System.currentTimeMillis() / 86_400_000

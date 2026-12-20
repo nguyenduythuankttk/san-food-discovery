@@ -70,7 +70,10 @@ class ScreenMappingTest {
     @Test
     fun qrParsing() {
         assertEquals(QrTarget.Store(12), parseQr("pbl4://stores/12"))
-        assertEquals(QrTarget.DeviceJoin("AbC_9-x"), parseQr(" pbl4://devices/join?code=AbC_9-x "))
+        assertEquals(QrTarget.ScanClaim("q3Vx9_LmTe2bQa"), parseQr(" san://scan/q3Vx9_LmTe2bQa "))
+        assertNull(parseQr("san://scan/"))
+        assertNull(parseQr("san://scan/ma co dau cach"))
+        assertNull(parseQr("pbl4://devices/join?code=AbC_9-x")) // QR tham gia camera cũ: đã bỏ
         assertNull(parseQr("https://example.com"))
         assertNull(parseQr("pbl4://stores/abc"))
     }

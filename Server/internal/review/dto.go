@@ -47,9 +47,15 @@ type Response struct {
 	UpdatedAt            time.Time               `json:"updated_at" bson:"updated_at"`
 }
 
+// Rating, RatingCount, ScoreCounts tính trên mọi đánh giá của quán/món (không theo trang);
+// ScoreCounts[0] = số đánh giá 1 sao. Mine: đánh giá của người xem, null với khách hoặc khi chưa viết.
 type ListResponse struct {
-	Items []Response `json:"items"`
-	Total int64      `json:"total"`
-	Page  int        `json:"page"`
-	Size  int        `json:"size"`
+	Items       []Response `json:"items"`
+	Total       int64      `json:"total"`
+	Page        int        `json:"page"`
+	Size        int        `json:"size"`
+	Rating      float64    `json:"rating"`
+	RatingCount int64      `json:"rating_count"`
+	ScoreCounts [5]int64   `json:"score_counts"`
+	Mine        *Response  `json:"mine"`
 }

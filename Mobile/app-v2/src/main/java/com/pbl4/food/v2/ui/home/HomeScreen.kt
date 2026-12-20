@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -122,7 +124,7 @@ data class HomeUiState(
     val meLatLng: LatLng? = null,
     /** Chưa lấy được vị trí: hiện câu nhắc + nút bật vị trí trên bản đồ (Q6 mục 1) */
     val locationMissing: Boolean = false,
-    /** Cần gạt "Trong 5 km" đang bật; chưa có vị trí thì chưa lọc ghim, vị trí về mới lọc */
+    /** Chỉ bật "Trong 5 km" sau khi đã có vị trí và lọc ghim. */
     val nearbyOnly: Boolean = false,
     /** Tăng khi bấm nút vị trí và khi vị trí mới của lần bấm đó về: bản đồ Vietmap đưa camera về [meLatLng] */
     val located: Int = 0,
@@ -185,10 +187,26 @@ fun HomeScreen(
                     .padding(innerPadding)
                     .fillMaxSize(),
             ) {
-                if (useVietmap) HomeVietmap(state, pinSize, onPin, Modifier.fillMaxSize())
-                else MapPlaceholder(state, pinSize, onPin, Modifier.fillMaxSize())
-                if (state.locationMissing) {
-                    LocationHint(onEnableLocation, Modifier.align(Alignment.TopCenter).padding(horizontal = side, vertical = 12.dp))
+                var mapFailed by remember(useVietmap) { mutableStateOf(false) }
+                var reload by remember(useVietmap) { mutableIntStateOf(0) }
+                if (useVietmap) {
+                    HomeVietmap(state, pinSize, onPin, Modifier.fillMaxSize(), reload, onLoadFailure = { mapFailed = it })
+                } else MapPlaceholder(state, pinSize, onPin, Modifier.fillMaxSize())
+                if (mapFailed || state.locationMissing) {
+                    Column(
+                        Modifier.align(Alignment.TopCenter).padding(horizontal = side, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (mapFailed) {
+                            MapHint(stringResource(R.string.home_map_error), stringResource(R.string.common_retry)) {
+                                mapFailed = false
+                                reload++
+                            }
+                        }
+                        if (state.locationMissing) {
+                            MapHint(stringResource(R.string.error_location_required), stringResource(R.string.location_allow), onEnableLocation)
+                        }
+                    }
                 }
                 HomeSheet(
                     expanded = expanded,
@@ -241,24 +259,24 @@ private fun SearchField(onClick: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** Câu nhắc chưa có vị trí (Q6 mục 1): thanh tối như thông báo check-in, nút chính thu nhỏ "Cho phép". */
+/** Lỗi tải bản đồ và thiếu quyền vị trí có cách xử lý riêng. */
 @Composable
-private fun LocationHint(onEnable: () -> Unit, modifier: Modifier = Modifier) {
+private fun MapHint(message: String, action: String, onClick: () -> Unit) {
     val c = BumpTheme.colors
     Row(
-        modifier
+        Modifier
             .fillMaxWidth()
             .background(c.ink.copy(alpha = 0.92f), RoundedCornerShape(14.dp))
             .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(R.string.error_location_required),
+            message,
             style = scaled(BumpScale.sp(0.042f, 14f, 18f), FontWeight.Normal),
             color = c.paper,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
-        BumpButton(stringResource(R.string.location_allow), onEnable, Modifier.height(44.dp), textSize = 16.sp, horizontalPadding = 12.dp)
+        BumpButton(action, onClick, Modifier.height(44.dp), textSize = 16.sp, horizontalPadding = 12.dp)
     }
 }
 
@@ -317,7 +335,7 @@ private fun NearbySwitch(on: Boolean, onChange: (Boolean) -> Unit) {
                 .background(if (on) c.turmeric else c.ink.copy(alpha = 0.92f))
                 .handBorder(if (on) c.ink else c.paper, pill, seed = 261, width = 2.dp),
         ) {
-            Box(Modifier.offset(x = thumbX, y = 2.dp).size(24.dp).background(if (on) c.ink else c.paper, CircleShape))
+            Box(Modifier.offset { IntOffset(thumbX.roundToPx(), 2.dp.roundToPx()) }.size(24.dp).background(if (on) c.ink else c.paper, CircleShape))
         }
         Text(
             stringResource(if (on) R.string.home_filter_near else R.string.home_filter_all),
@@ -361,12 +379,21 @@ internal fun DrawScope.drawTrail(center: Offset, r: Float, color: Color, seed: I
  * vệt "đã đi qua", ghim quán, ghim "S" vị trí của tôi, đặt theo vị trí tương đối x, y.
  */
 @Composable
-private fun MapPlaceholder(state: HomeUiState, pinSize: Dp, onPin: (MapPin) -> Unit, modifier: Modifier) {
+private fun MapPlaceholder(state: HomeUiState, maxPinSize: Dp, onPin: (MapPin) -> Unit, modifier: Modifier) {
     val c = BumpTheme.colors
     val description = stringResource(R.string.cd_map_placeholder)
     BoxWithConstraints(modifier.clipToBounds().semantics { contentDescription = description }) {
         val mapW = maxWidth
         val mapH = maxHeight
+        // Trên bản đồ thấp, thu ghim theo chiều cao để các hàng trên cùng không che nhau.
+        val pinSize = minOf(maxPinSize, mapH * 0.125f)
+        // Khung ghim có đỉnh cao hơn điểm neo 1,6 lần kích thước danh nghĩa.
+        fun pinOffset(x: Float, y: Float, size: Dp): Modifier {
+            val half = size * 0.64f
+            val left = (mapW * x).coerceIn(half, max(half, mapW - half))
+            val bottom = (mapH * y).coerceIn(size * 1.6f, max(size * 1.6f, mapH))
+            return Modifier.offset(x = left - size / 2, y = bottom - size)
+        }
         Canvas(Modifier.fillMaxSize()) {
             // đường phố: nét kem 12% độ đặc, dày mỏng khác nhau, cố định theo seed
             val random = Random(17)
@@ -391,7 +418,7 @@ private fun MapPlaceholder(state: HomeUiState, pinSize: Dp, onPin: (MapPin) -> U
                 size = pinSize,
                 onClick = { onPin(pin) },
                 description = translatedText(pin.foodName),
-                modifier = Modifier.offset(x = mapW * pin.x - pinSize / 2, y = mapH * pin.y - pinSize),
+                modifier = pinOffset(pin.x, pin.y, pinSize),
             ) { hole -> FoodSticker(contentDescription = "", size = hole, food = pin.foodName) }
         }
         state.me?.let { me ->
@@ -399,7 +426,7 @@ private fun MapPlaceholder(state: HomeUiState, pinSize: Dp, onPin: (MapPin) -> U
                 size = pinSize * 0.8f,
                 onClick = {},
                 description = stringResource(R.string.cd_my_location),
-                modifier = Modifier.offset(x = mapW * me.x - pinSize * 0.4f, y = mapH * me.y - pinSize * 0.8f),
+                modifier = pinOffset(me.x, me.y, pinSize * 0.8f),
             ) { hole -> LogoS(hole) }
         }
     }

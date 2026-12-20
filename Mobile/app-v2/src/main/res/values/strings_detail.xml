@@ -13,7 +13,6 @@
     <string name="lang_short_ja" translatable="false">JA</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="detail_allergy_unknown">Chưa có thông tin dị ứng</string>
-    <string name="detail_no_translation">Chưa có bản dịch</string>
     <string name="cd_save_food">Lưu món</string>
     <string name="cd_unsave_food">Bỏ lưu món</string>
     <string name="cd_ingredients">Thành phần: %1$s</string>

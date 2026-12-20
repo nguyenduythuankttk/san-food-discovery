@@ -2,6 +2,8 @@ package com.pbl4.food.v2.ui.stores
 
 import com.pbl4.food.v2.data.LatLng
 import com.pbl4.food.v2.data.MenuItem
+import com.pbl4.food.v2.data.RecommendReason
+import com.pbl4.food.v2.data.RecommendedStore
 import com.pbl4.food.v2.data.Store
 import com.pbl4.food.v2.data.distanceMeters
 import com.pbl4.food.v2.data.hourLabel
@@ -105,5 +107,45 @@ class StoreMappingTest {
         )
         val card = buildStoreCard(store(9, 16.0, 108.0, 4f), menu, isFavorite = false, isCollected = false) { a, b -> "$a – $b" }
         assertEquals(listOf(1L to true, 2L to false), card.dishes.map { it.foodId to it.available })
+    }
+
+    @Test
+    fun recommendedRowsKeepServerOrderAndMissingDistance() {
+        fun rec(id: Long, distance: Int?, open: Boolean) =
+            RecommendedStore(id, "Quán $id", "Địa chỉ $id", 16.0, 108.0, distance, open, 4.5, 12, 0.8, RecommendReason.TopRated)
+        val rows = recommendedRows(listOf(rec(22, 1200, true), rec(21, null, true), rec(24, 5000, false)))
+        assertEquals(listOf(22L, 21L, 24L), rows.map { it.id }) // không tự xếp lại
+        assertEquals(listOf(1200, null, 5000), rows.map { it.distanceMeters }) // null -> thẻ hiện địa chỉ
+        assertEquals(listOf(true, true, false), rows.map { it.isOpen })
+        assertEquals(4.5f, rows[0].rating, 0f)
+        assertEquals(12, rows[0].ratingCount)
+        assertEquals("Địa chỉ 21", rows[1].address)
+    }
+
+    @Test
+    fun soldOutComesLastEvenIfCloserAndHigherRated() {
+        val near = store(1, me.latitude, me.longitude, 5f).copy(foodAvailable = false)
+        val far = store(2, 16.0, 108.0, 3f).copy(foodAvailable = true)
+        for (filter in StoreFilter.entries) {
+            val result = buildNearbyStores(listOf(near, far), me, filter, "Phở")
+            assertEquals(listOf(2L, 1L), result.stores.map { it.id })
+            assertEquals(listOf(false, true), result.stores.map { it.soldOut })
+        }
+    }
+
+    @Test
+    fun fullMenuRetainsSizesPricesAndIndividualAvailability() {
+        val menu = listOf(
+            MenuItem(1, "Phở", false, "M", "35990"),
+            MenuItem(1, "Phở", true, "L", "39000.00"),
+            MenuItem(2, "Nem", true), MenuItem(3, "Chè", true), MenuItem(4, "Kem", true),
+        )
+        val card = buildStoreCard(store(9, 16.0, 108.0, 4f), menu, false, true, mapOf("M" to "Vừa")) { _, _ -> "" }
+        assertEquals(3, card.dishes.size)
+        assertEquals(5, card.menu.size)
+        assertEquals(listOf("Vừa", "L"), card.menu.take(2).map { it.size })
+        assertEquals(menu.map { it.price }, card.menu.map { it.price })
+        assertEquals(menu.map { it.isAvailable }, card.menu.map { it.dish.available })
+        assertTrue(card.dishes.first { it.foodId == 1L }.available)
     }
 }

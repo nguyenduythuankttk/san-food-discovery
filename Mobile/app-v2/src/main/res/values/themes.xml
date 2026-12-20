@@ -1,16 +1,10 @@
 <resources>
     <!-- Theme cửa sổ trước khi Compose vẽ: nền kem giấy dó, không thanh tiêu đề.
-         Màu ở đây phải trùng ui/theme/Color.kt (chỉ 7 màu, spec 1.2). -->
+         Màu giấy trùng ui/theme/Color.kt. -->
     <style name="Theme.Bump" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>
     </style>
-    <color name="brick">#A03B31</color>
-    <color name="turmeric">#DC9C2B</color>
-    <color name="sun">#ECBA3D</color>
-    <color name="moss">#3F6150</color>
     <color name="paper">#F3EEE0</color>
-    <color name="indigo">#1A2526</color>
-    <color name="ink">#141A1B</color>
     <!-- nền icon app = Giấy (SUA-LAN-2 mục 6) -->
     <color name="ic_launcher_background">#F3EEE0</color>
 </resources>

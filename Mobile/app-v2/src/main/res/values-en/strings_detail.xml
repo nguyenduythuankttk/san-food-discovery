@@ -9,7 +9,6 @@
     <!-- Nhãn ngắn trên nút chọn ngôn ngữ (spec 1.5), không dịch -->
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="detail_allergy_unknown">No allergen info yet</string>
-    <string name="detail_no_translation">Not translated yet</string>
     <string name="cd_save_food">Save dish</string>
     <string name="cd_unsave_food">Unsave dish</string>
     <string name="cd_ingredients">Ingredients: %1$s</string>

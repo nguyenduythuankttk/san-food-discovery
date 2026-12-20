@@ -4,6 +4,7 @@ tra JSON giong Server/internal/scan/session.go va food/dto.go (origin/main 18/11
   POST /api/v1/devices/heartbeat     -> 204
   POST /api/v1/devices/scan-start    -> {"status":"scanning","timeout_s":8,"started_at":...}
   GET  /api/v1/devices/me/latest     -> {"status": idle|scanning|confirmed|not_recognized, "started_at", "scan"}
+                                        (+ "qr_content" khi confirmed: QR ma nhan, server that chi co khi chua ai nhan)
   POST /api/v1/devices/recognitions  -> 201 scan (multipart: image, predictions, frames_confirmed)
   GET  /api/v1/foods?page=&size=     -> {"items":[{food_id,name,label,...}],"total":30,"page","size"} (size toi da 30)
   POST /api/v1/devices/frames        -> than = 1 khung JPEG. Dem khung tu lan scan-start; du --chot-sau khung thi
@@ -84,8 +85,9 @@ class H(BaseHTTPRequestHandler):
                 if st is None:
                     return self.tra(200, {"status": "idle", "started_at": None, "scan": None})
                 sc = next((s for t, s in trang_thai["scans"] if st <= t <= st + TIMEOUT), None)
-            if sc:
-                return self.tra(200, {"status": "confirmed", "started_at": iso(st), "scan": sc})
+            if sc:  # ma gia: app quet se nhan 404 "invalid or expired claim code" (server gia khong co /scans/claim)
+                return self.tra(200, {"status": "confirmed", "started_at": iso(st), "scan": sc,
+                                      "qr_content": f"san://scan/GIA{sc['scan_id']:011d}"})
             return self.tra(200, {"status": "not_recognized" if time.time() - st > TIMEOUT else "scanning",
                                   "started_at": iso(st), "scan": None})
         self.tra(404, {"error": "not found"})

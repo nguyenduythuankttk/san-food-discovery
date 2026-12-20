@@ -804,7 +804,8 @@
 #define LV_USE_RLE 0
 
 /*QR code library*/
-#define LV_USE_QRCODE 0
+/* 19/11: man Ma QR (giao_dien.cpp) ve QR ma nhan luot quet. Doi dong nay thi chep lai lv_conf.h vao thu muc libraries */
+#define LV_USE_QRCODE 1
 
 /*Barcode code library*/
 #define LV_USE_BARCODE 0

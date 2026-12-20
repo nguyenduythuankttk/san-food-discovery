@@ -24,7 +24,7 @@ import java.util.TimeZone
  * Mã món "đã thử", mới nhất trước: món hạng 1 của các scan recognized (người dùng chốt 13/11).
  * Thêm 18/11 (Q10): lượt quét người dùng đã XÁC NHẬN món (POST /scans/:id/confirm, "Báo sai món" / chọn món ở Trang 7)
  * cũng tính, và món xác nhận thắng món AI đoán: người dùng đã khẳng định mình ăn món đó.
- * HẠN CHẾ (ghi báo cáo): tính MỌI scan tài khoản xem được, kể cả lượt quét của khách khác ở camera kiosk mình sở hữu.
+ * Lượt quét máy quét kiosk chỉ vào lịch sử người quét QR nhận về (19/11), nên chủ kiosk không còn bị tính món của khách.
  * Scan chỉ có food_id nên cần [foods] để đổi sang mã món. [scans] phải xếp mới nhất trước (như GET /scans).
  */
 fun triedLabelsNewestFirst(scans: List<Scan>, foods: List<FoodBrief>): List<String> {
@@ -113,13 +113,24 @@ fun buildPostcards(checkins: List<CheckinItem>, scans: List<Scan>, foods: List<F
 fun buildFootprints(checkins: List<CheckinItem>, zone: TimeZone = TimeZone.getDefault()): List<Footprint> =
     checkins.newestFirst().map { c -> Footprint(c.storeId, c.storeName, dayText(c.createdAt, "dd/MM", zone), c.storeId.toInt()) }
 
-fun Scan.toItem(): ScanItem {
+/**
+ * 1 dòng tab Lịch sử quét. Món người dùng đã xác nhận ("Báo sai món" / chọn món ở Trang 7) thắng món AI đoán, như
+ * [triedLabelsNewestFirst]; vòng % = độ tin cậy AI cho đúng món đó (0 khi ngoài top-k). Lượt chưa rõ món (dưới ngưỡng,
+ * chưa xác nhận) không có foodId: bấm không mở Trang 6 của món AI đoán.
+ */
+fun Scan.toItem(foods: List<FoodBrief>): ScanItem {
+    val mine = confirmedFoodId?.let { fid -> foods.firstOrNull { it.id == fid } }
+    if (mine != null) {
+        return ScanItem(id, mine.name, mine.id, createdAtMillis, results.firstOrNull { it.foodId == mine.id }?.confidence ?: 0f, true, mine.lang)
+    }
     val top = results.firstOrNull()
-    return ScanItem(
-        id, top?.name.orEmpty(), top?.foodId?.takeIf { it > 0 }, createdAtMillis, top?.confidence ?: 0f, recognized && top != null,
-        top?.lang ?: "vi",
-    )
+    val ok = recognized && top != null
+    return ScanItem(id, top?.name.orEmpty(), top?.foodId?.takeIf { ok && it > 0 }, createdAtMillis, top?.confidence ?: 0f, ok, top?.lang ?: "vi")
 }
+
+/** Lượt quét đã chốt -> Trang 5 khi nhận ra món, còn lại Trang 7 (server có thể chốt nhãn chưa có trong bảng foods: results rỗng). */
+fun scanRoute(scan: Scan, fromPhone: Boolean = false): Route =
+    if (scan.recognized && scan.results.isNotEmpty()) Route.Result(scan) else Route.Unknown(scan, fromPhone)
 
 /** [myId] = người đang đăng nhập: bài của mình có nút ⋯ Sửa / Xoá (A4). */
 fun Post.toFeed(myId: String? = null): FeedPost = FeedPost(

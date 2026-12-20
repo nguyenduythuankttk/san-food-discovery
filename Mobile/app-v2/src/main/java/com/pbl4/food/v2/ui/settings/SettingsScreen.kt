@@ -56,7 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
+import com.pbl4.food.v2.ui.components.FittedLabel
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.sp
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.data.AppLanguage
+import com.pbl4.food.v2.data.displayLanguageKey
 import com.pbl4.food.v2.ui.i18n.currentAppLanguage
 import java.util.Locale
 import com.pbl4.food.v2.ui.components.BumpBottomNav
@@ -165,7 +166,7 @@ fun SettingsScreen(
                         } else {
                             val status = stringResource(if (camera.online) R.string.cd_camera_online else R.string.cd_camera_offline, camera.name)
                             Row(Modifier.weight(1f).semantics(mergeDescendants = true) { contentDescription = status }, verticalAlignment = Alignment.CenterVertically) {
-                                Text(camera.name, style = rowText(), color = c.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                FittedLabel(camera.name, rowText().copy(color = c.ink), Modifier.weight(1f, fill = false), align = TextAlign.Start)
                                 Box(Modifier.padding(start = 8.dp).size(12.dp).background(if (camera.online) c.moss else c.brick, CircleShape))
                             }
                             // chỉ chủ camera mới tạo lại khóa được
@@ -254,7 +255,7 @@ private fun rowText() = scaled(BumpScale.row(), FontWeight.SemiBold)
 
 /** Tên ngôn ngữ viết bằng chính ngôn ngữ đó (spec 1.5 LanguageChips). */
 @Composable
-fun languageName(code: String): String = when (code) {
+fun languageName(code: String): String = when (displayLanguageKey(code)) {
     AppLanguage.SYSTEM -> stringResource(R.string.lang_system)
     "vi" -> stringResource(R.string.lang_vi)
     "en" -> stringResource(R.string.lang_en)

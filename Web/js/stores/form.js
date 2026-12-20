@@ -58,18 +58,18 @@ export function storeForm(container, { store, submitLabel, onSubmit, onCancel })
         ${field('store-address', 'address', 'Địa chỉ', true, h`<input id="store-address" name="address" maxlength="255" placeholder="13 Lò Đúc, Hai Bà Trưng, Hà Nội" class="input">`)}
         <div class="grid gap-5 sm:grid-cols-2">
           ${field('store-phone', 'phone', 'Số điện thoại', false, h`<input id="store-phone" name="phone" type="tel" inputmode="tel" maxlength="20" placeholder="0901 234 567" class="input">`)}
-          ${field('store-place-id', 'place_id', 'Google Place ID', false, h`<input id="store-place-id" name="place_id" maxlength="255" placeholder="ChIJ…" spellcheck="false" class="input font-mono">`, 'Không bắt buộc. Mỗi Place ID chỉ gắn với một quán.')}
+          ${field('store-place-id', 'place_id', 'Google Place ID', false, h`<input id="store-place-id" name="place_id" maxlength="255" placeholder="ChIJ…" spellcheck="false" class="input font-mono">`, 'Mỗi Place ID chỉ dùng cho một quán.')}
         </div>`)}
-      ${section(MapPin, 'Vị trí', 'Toạ độ dùng để tìm quán gần người dùng.', h`
+      ${section(MapPin, 'Vị trí', 'Giúp khách tìm quán gần đây.', h`
         <div class="grid gap-5 sm:grid-cols-2">
-          ${field('store-lat', 'latitude', 'Vĩ độ (latitude)', true, h`<input id="store-lat" name="latitude" inputmode="decimal" placeholder="21.028511" class="input tabular">`)}
-          ${field('store-lng', 'longitude', 'Kinh độ (longitude)', true, h`<input id="store-lng" name="longitude" inputmode="decimal" placeholder="105.804817" class="input tabular">`)}
+          ${field('store-lat', 'latitude', 'Vĩ độ', true, h`<input id="store-lat" name="latitude" inputmode="decimal" placeholder="21.028511" class="input tabular">`)}
+          ${field('store-lng', 'longitude', 'Kinh độ', true, h`<input id="store-lng" name="longitude" inputmode="decimal" placeholder="105.804817" class="input tabular">`)}
         </div>
         <div class="flex flex-wrap gap-2">
           <button type="button" class="${btn('secondary', 'sm')}" data-locate>${icon(LocateFixed)}Dùng vị trí hiện tại</button>
           <a target="_blank" rel="noreferrer noopener" hidden data-map class="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-sm font-medium text-primary transition-colors duration-200 hover:bg-primary-soft">${icon(ExternalLink)}Kiểm tra trên Google Maps</a>
         </div>`)}
-      ${section(Clock, 'Giờ mở cửa', 'Giờ đóng cửa sớm hơn giờ mở cửa nghĩa là quán mở qua đêm.', h`
+      ${section(Clock, 'Giờ mở cửa', 'Giờ đóng sớm hơn giờ mở được tính sang hôm sau.', h`
         <div class="grid gap-5 sm:grid-cols-2">
           ${field('store-open', 'open_time', 'Giờ mở cửa', true, h`<input id="store-open" name="open_time" type="time" step="60" class="input tabular">`)}
           ${field('store-close', 'close_time', 'Giờ đóng cửa', true, h`<input id="store-close" name="close_time" type="time" step="60" class="input tabular">`)}

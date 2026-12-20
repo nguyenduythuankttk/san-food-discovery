@@ -5,7 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MC_HET_GIO_MS 3000  // het gio moi lan goi (ket noi + doc)
+#define MC_KET_NOI_MS 2000 // ngan sach ket noi
+#define MC_HET_GIO_MS 8000 // cho Go -> AI (toi da 5 s) va truyen ket qua
 
 // Ma tra ve: >= 100 la ma HTTP; < 0 la loi mang (HTTPC_ERROR_*: -1 tu choi ket noi, -11 het gio doc...)
 int mc_heartbeat(const char *ip);                  // POST /api/v1/devices/heartbeat {"ip":...}
@@ -19,6 +20,7 @@ struct KetQuaLatest {
   int foodId;         // scan.results[rank 1].food_id (0 = khong co)
   float conf;         // scan.results[rank 1].confidence (0..1)
   char ten[64];       // scan.results[rank 1].food_name (ten trong DB, tieng Viet)
+  char qr[48];        // qr_content "san://scan/<ma>": luot quet chua ai nhan -> man Ma QR (rong = khong co)
 };
 int mc_me_latest(KetQuaLatest &kq);                // GET /api/v1/devices/me/latest
 

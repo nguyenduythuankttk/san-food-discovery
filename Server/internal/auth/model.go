@@ -7,12 +7,13 @@ import (
 )
 
 type RefreshToken struct {
-	TokenID   uint      `gorm:"primaryKey"`
-	UserID    uuid.UUID `gorm:"type:char(36);not null;index"`
-	TokenHash string    `gorm:"type:char(64);not null;uniqueIndex"`
-	ExpiresAt time.Time `gorm:"not null"`
-	RevokedAt *time.Time
-	CreatedAt time.Time
+	TokenID      uint      `gorm:"primaryKey"`
+	UserID       uuid.UUID `gorm:"type:char(36);not null;index"`
+	TokenVersion uint      `gorm:"not null;default:0"`
+	TokenHash    string    `gorm:"type:char(64);not null;uniqueIndex"`
+	ExpiresAt    time.Time `gorm:"not null"`
+	RevokedAt    *time.Time
+	CreatedAt    time.Time
 }
 
 type OAuthAccount struct {

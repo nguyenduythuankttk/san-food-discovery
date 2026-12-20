@@ -19,29 +19,29 @@
         </header>
 
         <section class="card relative mx-2 -mt-16 overflow-hidden shadow-float sm:mx-4 sm:-mt-20">
-          <div class="grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
-            <div class="flex min-w-0 flex-col bg-surface px-5 py-5 sm:px-6">
+          <div class="grid grid-cols-2 gap-px bg-line xl:grid-cols-4">
+            <div class="flex min-w-0 flex-col bg-surface px-3 py-4 sm:px-6 sm:py-5">
               <p class="text-[13px] font-medium text-muted">Máy chủ API</p>
-              <div id="server-value" class="mt-2.5 font-display text-[1.9rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]"><div class="skeleton h-8 w-28"></div></div>
+              <div id="server-value" class="mt-2.5 font-display text-[1.45rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]"><div class="skeleton h-8 w-28"></div></div>
               <div id="server-sub" class="mt-2 text-xs leading-relaxed text-muted empty:hidden"></div>
               <div class="mt-auto pt-4 text-[13px]"><button type="button" id="server-recheck" class="link disabled:opacity-50">Kiểm tra lại</button></div>
             </div>
-            <div class="flex min-w-0 flex-col bg-surface px-5 py-5 sm:px-6">
+            <div class="flex min-w-0 flex-col bg-surface px-3 py-4 sm:px-6 sm:py-5">
               <p class="text-[13px] font-medium text-muted">Phiên đăng nhập</p>
-              <div id="session-value" class="mt-2.5 font-display text-[1.9rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]">—</div>
+              <div id="session-value" class="mt-2.5 font-display text-[1.45rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]">—</div>
               <div id="session-sub" class="mt-2 text-xs leading-relaxed text-muted"></div>
             </div>
-            <div class="flex min-w-0 flex-col bg-surface px-5 py-5 sm:px-6">
+            <div class="flex min-w-0 flex-col bg-surface px-3 py-4 sm:px-6 sm:py-5">
               <p class="text-[13px] font-medium text-muted">Quán ăn</p>
-              <div id="stores-value" class="mt-2.5 font-display text-[1.9rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]"><div class="skeleton h-8 w-16"></div></div>
-              <div id="stores-sub" class="mt-2 text-xs leading-relaxed text-muted">Đang có trong hệ thống</div>
-              <div class="mt-auto pt-4 text-[13px]"><a href="/stores/" class="link">Xem danh sách quán</a></div>
+              <div id="stores-value" class="mt-2.5 font-display text-[1.45rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]"><div class="skeleton h-8 w-16"></div></div>
+              <div id="stores-sub" class="mt-2 text-xs leading-relaxed text-muted empty:hidden"></div>
+              <div class="mt-auto pt-4 text-[13px]"><a href="/stores/" class="link">Danh sách quán</a></div>
             </div>
-            <div class="flex min-w-0 flex-col bg-surface px-5 py-5 sm:px-6">
+            <div class="flex min-w-0 flex-col bg-surface px-3 py-4 sm:px-6 sm:py-5">
               <p class="text-[13px] font-medium text-muted">Món ăn</p>
-              <div id="foods-value" class="mt-2.5 font-display text-[1.9rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]"><div class="skeleton h-8 w-16"></div></div>
-              <div id="foods-sub" class="mt-2 text-xs leading-relaxed text-muted">Đang có trong hệ thống</div>
-              <div class="mt-auto pt-4 text-[13px]"><a href="/foods/" class="link">Mở danh sách món</a></div>
+              <div id="foods-value" class="mt-2.5 font-display text-[1.45rem] leading-none font-extrabold tracking-[-0.015em] text-fg tabular sm:text-[2.15rem]"><div class="skeleton h-8 w-16"></div></div>
+              <div id="foods-sub" class="mt-2 text-xs leading-relaxed text-muted empty:hidden"></div>
+              <div class="mt-auto pt-4 text-[13px]"><a href="/foods/" class="link">Danh sách món</a></div>
             </div>
           </div>
         </section>
@@ -55,7 +55,7 @@
 
         <section class="card mt-8">
           <div class="px-5 pt-5 sm:px-6 sm:pt-6">
-            <h2 class="text-[1.375rem] leading-tight text-fg">Việc thường làm</h2>
+            <h2 class="text-[1.375rem] leading-tight text-fg">Thao tác nhanh</h2>
           </div>
           <ul id="actions" class="px-2 pt-2 sm:px-3"></ul>
           <div class="mx-5 mt-3 grid gap-5 border-t border-line pt-5 pb-6 sm:mx-6 sm:grid-cols-2">

@@ -11,6 +11,7 @@
     <string name="menu_community">Cộng đồng</string>
     <string name="menu_settings">Cài đặt</string>
     <string name="menu_about">Giới thiệu</string>
+    <string name="about_san">SAN · Phiên bản %1$s\n\nQuét món ăn để tìm hiểu ẩm thực Việt Nam, xem thực đơn các quán gần bạn và lưu lại những nơi đã ghé.</string>
     <string name="forgot_title">Quên mật khẩu</string>
     <string name="forgot_body">Nhập email để nhận mã</string>
     <string name="forgot_back_login">Quay lại đăng nhập</string>
@@ -31,6 +32,9 @@
     <string name="phone_scan_camera">Camera điện thoại</string>
     <string name="phone_scan_denied">Cần quyền camera để quét món bằng điện thoại. Bật quyền camera cho SAN trong Cài đặt.</string>
     <string name="phone_scan_open_settings">Mở Cài đặt</string>
+    <string name="kiosk_claim_title">Máy quét</string>
+    <string name="kiosk_claim_card">Mã QR</string>
+    <string name="kiosk_claim_hint">Trên máy quét, bấm “Mã QR” rồi chạm vào khung để quét. Món sẽ được lưu vào lịch sử của bạn.</string>
     <string name="checkin_ask_one">Có phải bạn đang ở</string>
     <string name="checkin_ask_store">%1$s?</string>
     <string name="checkin_ask_many">Bạn đang ở quán nào?</string>

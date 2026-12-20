@@ -56,8 +56,10 @@ func currentUser(c *gin.Context) (uuid.UUID, bool) {
 
 func respondError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrScanNotFound), errors.Is(err, food.ErrFoodNotFound):
+	case errors.Is(err, ErrScanNotFound), errors.Is(err, food.ErrFoodNotFound), errors.Is(err, ErrInvalidClaimCode):
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+	case errors.Is(err, ErrScanClaimed):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrAIUnavailable):
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 	default:
@@ -68,6 +70,17 @@ func respondError(c *gin.Context, err error) {
 
 func tooLarge(c *gin.Context) {
 	c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": "image too large (max 5MB)"})
+}
+
+// bodyTooLarge: body vượt hạn MaxBytesReader (ảnh lớn hơn 5MB + phần multipart) làm đọc form lỗi giữa chừng;
+// trả 413 như ảnh vừa quá 5MB thay vì 400 của lỗi đọc form (SV-SCAN-006). false = lỗi khác, caller tự trả.
+func bodyTooLarge(c *gin.Context, err error) bool {
+	var big *http.MaxBytesError
+	if !errors.As(err, &big) {
+		return false
+	}
+	tooLarge(c)
+	return true
 }
 
 // create tải ảnh lên R2 rồi nhận diện + lưu; lưu lỗi thì xoá ảnh vừa tải để không mồ côi trên R2
@@ -96,7 +109,9 @@ func (h *Handler) Upload(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxImageSize+64<<10)
 	var form UploadForm
 	if err := c.ShouldBind(&form); err != nil {
-		httpx.BindError(c, err)
+		if !bodyTooLarge(c, err) {
+			httpx.BindError(c, err)
+		}
 		return
 	}
 	data, ok := readFormImage(c, form.Image)
@@ -104,7 +119,7 @@ func (h *Handler) Upload(c *gin.Context) {
 		return
 	}
 	h.create(c, CreateInput{
-		UserID:    userID,
+		UserID:    &userID,
 		Source:    UPLOAD,
 		Image:     data,
 		Latitude:  form.Lat,
@@ -143,7 +158,9 @@ func (h *Handler) UploadRecognition(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxImageSize+64<<10)
 	var form RecognitionForm
 	if err := c.ShouldBind(&form); err != nil {
-		httpx.BindError(c, err)
+		if !bodyTooLarge(c, err) {
+			httpx.BindError(c, err)
+		}
 		return
 	}
 	preds, err := ParsePredictions(form.Predictions)
@@ -157,7 +174,7 @@ func (h *Handler) UploadRecognition(c *gin.Context) {
 	}
 	deviceID := device.CurrentDeviceID(c)
 	h.create(c, CreateInput{
-		UserID:          userID,
+		UserID:          &userID,
 		DeviceID:        &deviceID,
 		Source:          ESP32, // app/web đang hiện "Camera" theo đúng giá trị này; phân biệt stream bằng frames_confirmed
 		Image:           data,
@@ -173,13 +190,10 @@ func (h *Handler) UploadRecognition(c *gin.Context) {
 // POST /devices/frames  (ESP32, header X-Device-Key, body = 1 khung JPEG thô)
 // Camera ở WiFi bất kỳ gửi khung liên tục lên đây (không phát video cho ai xem, không cần cùng LAN với server).
 // Go chuyển khung sang AI /frames/:device_id, AI giữ logic chốt nhiều khung riêng cho từng camera; đúng khung vừa chốt
-// Go lưu scan (y như /devices/recognitions) và trả scan_id. Response gọn để ESP đọc: status quyết định tốc độ gửi.
+// Go lưu scan KHÔNG thuộc ai (kèm mã nhận, kiosk hiện QR để người dùng app nhận về) và trả scan_id.
+// Response gọn để ESP đọc: status quyết định tốc độ gửi.
 // ponytail: mỗi khung = 1 SELECT + 1 UPDATE last_seen_at trong RequireKey; vài chục camera trở lên thì giãn Touch.
 func (h *Handler) UploadFrame(c *gin.Context) {
-	userID, ok := currentUser(c) // chủ thiết bị, do device.RequireKey gắn vào
-	if !ok {
-		return
-	}
 	data, err := io.ReadAll(io.LimitReader(c.Request.Body, MaxImageSize+1))
 	if err != nil {
 		respondError(c, err)
@@ -216,7 +230,7 @@ func (h *Handler) UploadFrame(c *gin.Context) {
 		}
 		frames := uint(fr.Streak)
 		res, err := h.svc.Create(c.Request.Context(), CreateInput{
-			UserID: userID, DeviceID: &deviceID, Source: ESP32, Image: data, ImageURL: url,
+			DeviceID: &deviceID, Source: ESP32, Image: data, ImageURL: url,
 			ModelMetadata: fr.ModelMetadata, Predictions: fr.Result, FramesConfirmed: &frames, StartedAt: h.startedAt(deviceID),
 		})
 		if err != nil {
@@ -253,13 +267,32 @@ func (h *Handler) UploadFromDevice(c *gin.Context) {
 	}
 	deviceID := device.CurrentDeviceID(c)
 	h.create(c, CreateInput{
-		UserID:    userID,
+		UserID:    &userID,
 		DeviceID:  &deviceID,
 		Source:    ESP32,
 		Image:     data,
 		Latitude:  q.Lat,
 		Longitude: q.Lng,
 	})
+}
+
+// POST /scans/claim {"code"}: quét QR trên màn kiosk -> lượt quét vào lịch sử của mình
+func (h *Handler) Claim(c *gin.Context) {
+	userID, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	var req ClaimRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	res, err := h.svc.Claim(req.Code, userID)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
 }
 
 // GET /scans?page=&size=&device_id=

@@ -12,12 +12,14 @@ import (
 )
 
 const (
-	ContextUserID = "userID"
-	ContextRole   = "role"
+	ContextUserID       = "userID"
+	ContextRole         = "role"
+	ContextTokenVersion = "tokenVersion"
 )
 
 type Claims struct {
-	Role                 string `json:"role"`
+	Role         string `json:"role"`
+	TokenVersion uint   `json:"ver,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -43,6 +45,7 @@ func RequireAuth(cfg *config.Config) gin.HandlerFunc {
 
 		c.Set(ContextUserID, userID)
 		c.Set(ContextRole, claims.Role)
+		c.Set(ContextTokenVersion, claims.TokenVersion)
 		c.Next()
 	}
 }

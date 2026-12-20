@@ -310,10 +310,15 @@ func (c *Client) DeleteSample(ctx context.Context, foodID uint, sha1 string) err
 
 func (c *Client) Train(ctx context.Context, jobID uint, foods []TrainingFood) (TrainingStatus, error) {
 	var out TrainingStatus
+	// expires_at: AI bị treo (docker pause) rồi mới đọc lệnh này thì Go đã báo 503 và xoá lượt -> AI phải bỏ lệnh, không
+	// chạy lượt ngoài lịch sử (SV-TRAIN-017). Chừa 1 s để AI kịp trả lời trước khi Go hết hạn.
+	// ponytail: so đồng hồ 2 bên, đúng khi Go và AI cùng máy (docker-compose); khác máy thì cần đồng bộ giờ (NTP).
+	expires := float64(time.Now().Add(trainingTimeout-time.Second).UnixMilli()) / 1000
 	body, err := json.Marshal(struct {
-		JobID uint           `json:"job_id"`
-		Foods []TrainingFood `json:"foods"`
-	}{jobID, foods})
+		JobID     uint           `json:"job_id"`
+		Foods     []TrainingFood `json:"foods"`
+		ExpiresAt float64        `json:"expires_at"`
+	}{jobID, foods, expires})
 	if err != nil {
 		return out, err
 	}

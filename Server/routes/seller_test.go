@@ -98,6 +98,14 @@ func TestSellerStoreFlow(t *testing.T) {
 	}
 	do(root, "POST", "/users/me/seller", "", 403) // admin không làm chủ quán
 	do(ann, "POST", "/users/me/store", `{"name":"x","address":"y","latitude":16,"longitude":108,"open_time":"06:00","close_time":"20:00","image_urls":["https://ngoai.vn/a.jpg"]}`, 400)
+	// tên chỉ có khoảng trắng coi như trống, kể cả đề nghị quán (SV-STORE-052)
+	blank := `{"name":"   ","address":"2 Hùng Vương","latitude":16.06,"longitude":108.21,"open_time":"06:00","close_time":"20:00"}`
+	nameRequired := "Key: 'Name' Error:Field validation for 'Name' failed on the 'required' tag"
+	for _, path := range []string{"/users/me/store", "/store-suggestions"} {
+		if got := do(ann, "POST", path, blank, 400); got["error"] != nameRequired {
+			t.Fatalf("POST %s ten toan khoang trang: %v", path, got)
+		}
+	}
 	st := do(ann, "POST", "/users/me/store", newStore, 201)
 	annStore := fmt.Sprint(st["store_id"])
 	if st["has_owner"] != true || st["hidden"] != false {
@@ -111,7 +119,17 @@ func TestSellerStoreFlow(t *testing.T) {
 
 	// sửa quán, menu, QR của mình; ben chưa có quán thì không đụng được gì
 	do(ann, "PATCH", "/users/me/store", `{"name":"Bánh mì Ann 2"}`, 200)
+	// place_id là mã quán bên ngoài do admin nhập, chủ quán không đặt được (SV-STORE-064)
+	do(ann, "PATCH", "/users/me/store", `{"place_id":"PLACE-HIJACK"}`, 200)
+	var pid *string
+	db.Model(&store.Store{}).Where("store_id = ?", annStore).Select("place_id").Scan(&pid)
+	if pid != nil {
+		t.Fatalf("chu quan dat duoc place_id = %q", *pid)
+	}
+	// giá quá cột decimal(10,2) là lỗi người gửi, không phải 500 (SV-MENU-011)
+	do(ann, "POST", "/users/me/store/menu", fmt.Sprintf(`{"food_id":%d,"size":"M","price":100000000}`, pho.FoodID), 400)
 	do(ann, "POST", "/users/me/store/menu", fmt.Sprintf(`{"food_id":%d,"size":"M","price":25000}`, pho.FoodID), 201)
+	do(ann, "PATCH", "/users/me/store/menu/"+fmt.Sprint(pho.FoodID)+"/M", `{"price":100000000}`, 400)
 	do(ann, "PATCH", "/users/me/store/menu/"+fmt.Sprint(pho.FoodID)+"/M", `{"is_available":false}`, 200)
 	if qr := do(ann, "GET", "/users/me/store/qr-token", "", 200); qr["qr_content"] == "" || fmt.Sprint(qr["store_id"]) != annStore {
 		t.Fatalf("QR: %v", qr)
@@ -147,6 +165,31 @@ func TestSellerStoreFlow(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &claims); err != nil || len(claims) != 1 || claims[0]["email"] != "ben@x.vn" || claims[0]["phone"] != "0905123456" {
 		t.Fatalf("GET /admin/store-claims: %s", w.Body)
 	}
+	// từ chối: giữ yêu cầu cho chủ quán đọc lý do, admin không còn thấy; gửi lại thì thay yêu cầu cũ
+	clPath := "/admin/store-claims/" + fmt.Sprint(cl["claim_id"])
+	do(root, "DELETE", clPath, "", 404) // route cũ đã bỏ
+	do(root, "POST", clPath+"/reject", `{"reason":"  ảnh mờ  "}`, 204)
+	do(root, "POST", clPath+"/reject", "", 404)
+	do(root, "POST", clPath+"/approve", "", 404)
+	if me := do(ben, "GET", "/users/me/store", "", 200); me["claim"].(map[string]any)["status"] != "rejected" ||
+		me["claim"].(map[string]any)["reject_reason"] != "ảnh mờ" || me["claim"].(map[string]any)["rejected_at"] == nil {
+		t.Fatalf("GET /users/me/store khi bi tu choi: %v", me)
+	}
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Body.String() != "[]" {
+		t.Fatalf("admin van thay yeu cau bi tu choi: %s", w.Body)
+	}
+	cl = do(ben, "POST", seededPath, claim, 201)
+	if cl["status"] != "pending" || cl["rejected_at"] != nil {
+		t.Fatalf("gui lai sau khi bi tu choi: %v", cl)
+	}
+	do(ben, "DELETE", "/users/me/store/claim", "", 204) // huỷ yêu cầu đang chờ
+	do(ben, "DELETE", "/users/me/store/claim", "", 404)
+	if me := do(ben, "GET", "/users/me/store", "", 200); me["claim"] != nil {
+		t.Fatalf("sau khi huy yeu cau: %v", me)
+	}
+	cl = do(ben, "POST", seededPath, claim, 201)
 	do(root, "POST", "/admin/store-claims/"+fmt.Sprint(cl["claim_id"])+"/approve", "", 200)
 	if me := do(ben, "GET", "/users/me/store", "", 200); fmt.Sprint(me["store"].(map[string]any)["store_id"]) != fmt.Sprint(seeded.StoreID) || me["owner_created"] != false || me["claim"] != nil {
 		t.Fatalf("sau khi duyet: %v", me)
@@ -171,12 +214,20 @@ func TestSellerStoreFlow(t *testing.T) {
 	if me := do(ann, "GET", "/users/me/store", "", 200); me["store"].(map[string]any)["hidden"] != true {
 		t.Fatalf("chu quan phai thay quan bi an: %v", me)
 	}
+	// quán bị ẩn không xem được qua id công khai (QR pbl4://stores/<id>, MOB-EXP-046), admin vẫn xem được
+	do(nil, "GET", "/stores/"+annStore, "", 404)
+	do(cus, "GET", "/stores/"+annStore, "", 404)
+	do(cus, "GET", "/admin/stores/"+annStore, "", 403)
+	if got := do(root, "GET", "/admin/stores/"+annStore, "", 200); got["hidden"] != true {
+		t.Fatalf("GET /admin/stores/:id quan bi an: %v", got)
+	}
 	hidden := do(root, "GET", "/admin/stores?hidden=true", "", 200)
 	items := hidden["items"].([]any)
 	if len(items) != 1 || items[0].(map[string]any)["owner"].(map[string]any)["email"] != "ann@x.vn" {
 		t.Fatalf("GET /admin/stores?hidden=true: %v", hidden)
 	}
 	do(root, "POST", "/admin/stores/"+annStore+"/unhide", "", 200)
+	do(nil, "GET", "/stores/"+annStore, "", 200)
 	if res := do(root, "POST", "/admin/stores/hide-low-rated", "", 200); res["hidden"] != float64(0) {
 		t.Fatalf("quan vua mo lai bi an lai: %v", res)
 	}

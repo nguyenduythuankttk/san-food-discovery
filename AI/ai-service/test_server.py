@@ -3,7 +3,7 @@ import json
 import tempfile
 import threading
 import urllib.request
-from http.server import ThreadingHTTPServer
+from http_util import ExclusiveHTTPServer
 from pathlib import Path
 
 import cv2
@@ -65,7 +65,7 @@ if __name__ == "__main__":
     assert server.read_image("image/jpeg", jpg) == jpg
 
     server.prep, server.clf = (lambda frame: frame), FakeClassifier()
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    httpd = ExclusiveHTTPServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_port}/predict"
 
@@ -75,6 +75,53 @@ if __name__ == "__main__":
     assert out["threshold"] == config.CONF_THRESHOLD and out["model_version"] == 1, out
     assert post(url, "image/jpeg", jpg)[0] == 200
     assert post(url, "image/jpeg", b"not an image")[0] == 400
+
+    assert post(url, "multipart/form-data; boundary=bad", b"broken")[0] == 400
+    import http.client
+    for length in ("-1", "abc", "9" * 21, str(server.MAX_BODY + 1)):
+        conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=2)
+        conn.request("POST", "/predict", body=b"", headers={"Content-Length": length})
+        response = conn.getresponse()
+        assert response.status == (413 if length.isdigit() and len(length) <= 20 else 400), response.status
+        response.read()
+        conn.close()
+    assert post(url, "image/jpeg", jpg)[0] == 200
+    # A slow body releases its worker after timeout; saturation is rejected, not unbounded threads.
+    class ShortServer(ExclusiveHTTPServer):
+        max_workers = 1
+        connection_timeout = 0.2
+    short = ShortServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=short.serve_forever, daemon=True).start()
+    slow = http.client.HTTPConnection("127.0.0.1", short.server_port, timeout=2)
+    slow.request("POST", "/predict", body=b"x", headers={"Content-Length": "100"})
+    import time
+    deadline = time.monotonic() + 1
+    while short._slots._value and time.monotonic() < deadline:
+        time.sleep(0.005)
+    busy = http.client.HTTPConnection("127.0.0.1", short.server_port, timeout=2)
+    busy.request("GET", "/health")
+    response = busy.getresponse()
+    assert response.status == 503, response.status
+    response.read()
+    busy.close()
+    response = slow.getresponse()
+    assert response.status == 408, response.status
+    response.read()
+    slow.close()
+    short.shutdown()
+    short.server_close()
+
+    # TTL và giới hạn số camera: ID mới không làm bộ nhớ tăng vô hạn.
+    meta = {"threshold": 0.6, "model_version": 1}
+    server.deciders.clear()
+    for i in range(server.MAX_DECIDERS + 2):
+        server.decide(f"bounded-{i}", [("pho", 0.1)], meta)
+    assert len(server.deciders) == server.MAX_DECIDERS
+    server.decider_seen["bounded-2"] = 0
+    server.decide("fresh", [("pho", 0.1)], meta)
+    assert "bounded-2" not in server.deciders
+    server.deciders.clear()
+    server.decider_seen.clear()
 
     # camera: 1 khung/lần vào /frames/<device_id>; chốt đúng 1 lần sau CONFIRM_FRAMES khung liền cùng món; mỗi camera đếm riêng
     frames = f"http://127.0.0.1:{httpd.server_port}/frames/7"

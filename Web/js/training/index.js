@@ -1,5 +1,5 @@
-// Trang Huấn luyện AI: thu ảnh cho món, duyệt ảnh từ scan, train lại lớp cuối, chọn version model.
-// Kho ảnh, lượt train và version model dùng API Go. Thu ảnh kiosk và duyệt ảnh scan đang chờ nối: ngoài ?demo=1 thì ẩn.
+// Trang Huấn luyện AI: thu ảnh, duyệt ảnh quét, huấn luyện lại lớp cuối và chọn phiên bản mô hình.
+// Chỉ chế độ mẫu hỗ trợ thu ảnh trực tiếp từ kiosk.
 // Hợp đồng JSON + cách nối: docs/huong-dan-noi-endpoint-retrain.txt. Xem thử với dữ liệu mẫu: /training/?demo=1
 import { Camera, Check, CirclePlay, Film, FolderOpen, ImagePlus, Plus, RotateCcw, Trash2, X } from 'lucide'
 import { api as realApi, apiBlob as realBlob, errorMessage, isApiError } from '../shared/api.js'
@@ -60,7 +60,7 @@ function failed(el, err, endpoint, retry) {
   )
 }
 
-const MODEL_SOURCE = { factory: 'Model gốc', kaggle: 'Kaggle (cả model)', system: 'Hệ thống (lớp cuối)' }
+const MODEL_SOURCE = { factory: 'Mô hình gốc', kaggle: 'Kaggle', system: 'Hệ thống (lớp cuối)' }
 const percent = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`)
 
 // ================= model đang dùng + nút Train lại =================
@@ -68,7 +68,7 @@ const percent = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`)
 const trainEl = document.getElementById('train')
 const STATUS = {
   Pending: ['Đang chờ', 'neutral'],
-  Running: ['Đang train', 'info'],
+  Running: ['Đang huấn luyện', 'info'],
   Done: ['Xong', 'success'],
   Failed: ['Không đạt', 'danger'],
 }
@@ -87,6 +87,7 @@ async function loadModels() {
   }
   drawTrain()
   drawVersions()
+  return models.base_labels
 }
 
 async function loadJobs() {
@@ -118,31 +119,31 @@ const running = () => (Array.isArray(jobs) ? jobs.find((j) => j.status === 'Pend
 
 function drawTrain() {
   const body = (() => {
-    if (!models) return loadingBlock('Đang tải model…', 'py-8')
+    if (!models) return loadingBlock('Đang tải mô hình…', 'py-8')
     if (models.error) return h`<div data-error></div>`
     const cur = models.versions.find((v) => v.version === models.current)
     const job = running()
     return h`<div class="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
       <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <div><dt class="text-xs text-muted">Version</dt><dd class="font-display text-3xl font-black text-fg tabular">v${models.current}</dd></div>
+        <div><dt class="text-xs text-muted">Phiên bản</dt><dd class="font-display text-3xl font-black text-fg tabular">v${models.current}</dd></div>
         <div><dt class="text-xs text-muted">Nguồn</dt><dd class="mt-1.5 text-sm font-semibold text-fg">${MODEL_SOURCE[cur?.source] ?? '—'}</dd></div>
         <div><dt class="text-xs text-muted">Top-1 trên 30 món gốc</dt><dd class="mt-1.5 text-sm font-semibold text-fg tabular">${percent(cur?.base_top1)}</dd></div>
         <div><dt class="text-xs text-muted">Món mới đã học</dt><dd class="mt-1.5 text-sm font-semibold text-fg tabular">${cur?.foods.length ?? 0}</dd></div>
       </dl>
       <div class="flex flex-col items-start gap-2 lg:items-end">
-        <button type="button" class="${btn('primary')}" data-train ${job ? h`disabled` : ''}>${icon(CirclePlay)}${job ? 'Đang train…' : 'Train lại'}</button>
-        <p class="text-xs text-muted" role="status">${job ? h`Lượt #${job.job_id}: ${statusBadge(job.status)}` : 'Gửi mọi món đang có + ảnh đã thu, chạy vài giây.'}</p>
+        <button type="button" class="${btn('primary')}" data-train ${job ? h`disabled` : ''}>${icon(CirclePlay)}${job ? 'Đang huấn luyện…' : 'Huấn luyện lại'}</button>
+        <p class="text-xs text-muted" role="status">${job ? h`Lượt #${job.job_id}: ${statusBadge(job.status)}` : 'Dùng tất cả món đủ điều kiện.'}</p>
       </div>
     </div>`
   })()
-  section(trainEl, 'Model đang dùng', 'Train lại chỉ học lại lớp cuối (backbone giữ nguyên). Mục Ảnh huấn luyện hiển thị số ảnh và số nhóm cần có cho món đã chọn.', body)
+  section(trainEl, 'Mô hình đang dùng', 'Chỉ huấn luyện lại lớp cuối. Nếu không đạt, hệ thống giữ bản cũ.', body)
   if (models?.error) failed(trainEl.querySelector('[data-error]'), models.error, 'GET /admin/models', loadModels)
   trainEl.querySelector('[data-train]')?.addEventListener('click', async (e) => {
     const b = e.currentTarget
     setBusy(b, true)
     try {
       const job = await api('/admin/training-jobs', { method: 'POST' })
-      toast(`Đã bắt đầu lượt train #${job.job_id}`)
+      toast(`Đã bắt đầu lượt huấn luyện #${job.job_id}`)
       watching = true // lần hỏi ngay sau đó có lỗi thì vẫn hỏi tiếp
       loadJobs()
     } catch (err) {
@@ -158,6 +159,7 @@ function drawTrain() {
 const jobsEl = document.getElementById('jobs')
 
 function jobResult(j) {
+  if (j.status === 'Pending' && j.error) return h`<p class="text-warning">${j.error}</p>`
   if (j.status === 'Failed') return h`<p class="text-danger">${j.error ?? 'Không rõ lý do'}</p>`
   if (j.status !== 'Done') return h`<p class="text-muted">—</p>`
   return h`<p class="text-fg">Lên <strong>v${j.version}</strong> · 30 món gốc ${percent(j.metrics?.base_top1)}</p>
@@ -165,17 +167,17 @@ function jobResult(j) {
 }
 
 function drawJobs() {
-  if (!jobs) return section(jobsEl, 'Lượt train', '', loadingBlock('Đang tải…', 'py-8'))
+  if (!jobs) return section(jobsEl, 'Lịch sử huấn luyện', '', loadingBlock('Đang tải…', 'py-8'))
   if (jobs.error) {
-    section(jobsEl, 'Lượt train', '', '')
+    section(jobsEl, 'Lịch sử huấn luyện', '', '')
     return failed(jobsEl.querySelector('[data-body]'), jobs.error, 'GET /admin/training-jobs', reloadAll)
   }
   section(
     jobsEl,
-    'Lượt train',
-    '20 lượt gần nhất. Lượt "Không đạt" không đổi model đang dùng.',
+    'Lịch sử huấn luyện',
+    '20 lượt gần nhất.',
     !jobs.length
-      ? h`<p class="text-sm text-muted">Chưa có lượt train nào.</p>`
+      ? h`<p class="text-sm text-muted">Chưa có lượt huấn luyện.</p>`
       : h`<div class="-mx-5 overflow-x-auto sm:-mx-6"><table class="w-full min-w-[40rem] text-left text-sm [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
           <thead class="border-y border-line text-[13px] whitespace-nowrap text-muted"><tr>
             <th scope="col" class="px-4 py-3 font-medium">Lượt</th><th scope="col" class="px-4 py-3 font-medium">Bắt đầu</th>
@@ -197,18 +199,18 @@ function drawJobs() {
 const versionsEl = document.getElementById('versions')
 
 function drawVersions() {
-  if (!models) return section(versionsEl, 'Version model', '', loadingBlock('Đang tải…', 'py-8'))
+  if (!models) return section(versionsEl, 'Phiên bản mô hình', '', loadingBlock('Đang tải…', 'py-8'))
   if (models.error) {
-    section(versionsEl, 'Version model', '', '')
+    section(versionsEl, 'Phiên bản mô hình', '', '')
     return failed(versionsEl.querySelector('[data-body]'), models.error, 'GET /admin/models', loadModels)
   }
   section(
     versionsEl,
-    'Version model',
-    'Mỗi lượt train đạt kiểm định tạo 1 version. Version mới nhận sai nhiều hơn thì dùng lại version cũ (nạp lại ngay, không khởi động lại AI).',
+    'Phiên bản mô hình',
+    'Có thể quay lại bản cũ ngay.',
     h`<div class="relative -mx-5 overflow-x-auto sm:-mx-6"><table class="w-full min-w-[44rem] text-left text-sm [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
       <thead class="border-y border-line text-[13px] whitespace-nowrap text-muted"><tr>
-        <th scope="col" class="px-4 py-3 font-medium">Version</th><th scope="col" class="px-4 py-3 font-medium">Tạo lúc</th>
+        <th scope="col" class="px-4 py-3 font-medium">Phiên bản</th><th scope="col" class="px-4 py-3 font-medium">Tạo lúc</th>
         <th scope="col" class="px-4 py-3 font-medium">30 món gốc</th><th scope="col" class="px-4 py-3 font-medium">Món mới (top-1 trên ảnh kiểm tra)</th>
         <th scope="col" class="px-4 py-3"><span class="sr-only">Thao tác</span></th>
       </tr></thead>
@@ -219,7 +221,7 @@ function drawVersions() {
           <td class="px-4 py-3 whitespace-nowrap tabular">${percent(v.base_top1)}</td>
           <td class="px-4 py-3">${v.foods.length ? v.foods.map((f) => h`<span class="mr-1 mb-1 inline-block">${badge(`${f.name} ${percent(f.top1)}`, f.top1 >= 0.8 ? 'success' : 'warning')}</span>`) : h`<span class="text-muted">—</span>`}</td>
           <td class="px-4 py-3 text-right whitespace-nowrap">${
-            v.version === models.current ? badge('Đang dùng', 'primary') : h`<button type="button" class="${btn('secondary', 'sm')}" data-activate="${i}">${icon(RotateCcw)}Dùng version này</button>`
+            v.version === models.current ? badge('Đang dùng', 'primary') : h`<button type="button" class="${btn('secondary', 'sm')}" data-activate="${i}">${icon(RotateCcw)}Dùng bản này</button>`
           }</td>
         </tr>`,
       )}</tbody></table></div>`,
@@ -229,8 +231,8 @@ function drawVersions() {
     b.addEventListener('click', () =>
       confirmDialog({
         title: `Dùng lại v${v.version}?`,
-        confirmLabel: 'Đổi version',
-        body: `AI sẽ nhận diện bằng v${v.version} ngay. Món chỉ có ở version mới hơn sẽ không còn được nhận ra.`,
+        confirmLabel: 'Đổi phiên bản',
+        body: `AI sẽ nhận diện bằng v${v.version} ngay. AI sẽ không nhận ra các món chỉ có ở bản mới hơn.`,
         onConfirm: async () => {
           await api(`/admin/models/${v.version}/activate`, { method: 'POST' })
           toast(`Đang dùng v${v.version}`)
@@ -274,7 +276,7 @@ async function initSamples() {
     ;[foods, devices, base] = await Promise.all([
       DEMO ? demoApi('/foods') : allFoods(),
       COLLECT ? api('/admin/devices', { query: { page: 1, size: 30 } }).then((r) => r.items, () => []) : [],
-      api('/admin/models').then((m) => m.base_labels, () => null),
+      initialLabels,
     ])
     baseCodes = base?.length ? new Set(base) : null
   } catch (err) {
@@ -286,9 +288,12 @@ async function initSamples() {
 }
 
 const rulesBox = () =>
-  h`<dl class="grid gap-4 rounded-tile bg-subtle p-4 text-sm md:grid-cols-3">
-    ${RULES.map(([k, items]) => h`<div><dt class="font-semibold text-fg">${k}</dt><dd class="mt-1"><ul class="space-y-1 leading-relaxed text-muted">${items.map((x) => h`<li class="flex gap-2"><span aria-hidden="true">-</span><span>${x}</span></li>`)}</ul></dd></div>`)}
-  </dl>`
+  h`<details class="rounded-tile bg-subtle p-4 text-sm">
+    <summary class="cursor-pointer font-semibold text-fg">Định dạng và cách chia nhóm ảnh</summary>
+    <dl class="mt-3 grid gap-4 md:grid-cols-3">
+      ${RULES.map(([k, items]) => h`<div><dt class="font-semibold text-fg">${k}</dt><dd class="mt-1"><ul class="list-disc space-y-1 pl-4 leading-relaxed text-muted">${items.map((x) => h`<li>${x}</li>`)}</ul></dd></div>`)}
+    </dl>
+  </details>`
 
 // 1 lần chọn nhiều ảnh mà chỉ thành 1 nhóm: hỏi lại trước khi gửi. 27/11: 372 ảnh gà nướng chọn 1 lần thành 1 nhóm,
 // lượt train bỏ qua món vì cần >= 5 nhóm mà trang không báo gì lúc chọn.
@@ -304,9 +309,7 @@ function xacNhanNhom(kind, files) {
     let yes = false
     const m = confirmDialog({
       title: `${images.length} ảnh này sẽ là 1 nhóm`,
-      body: h`<p>Hệ thống tính mỗi lần chọn ảnh (hoặc mỗi thư mục) là <strong class="text-fg">1 đợt chụp = 1 nhóm</strong>. Món cần ít nhất 5 nhóm, nên chỉ 1 nhóm thì <strong class="text-fg">chưa train được</strong>.</p>
-        <p>Ảnh chụp ở nhiều nơi hoặc lấy từ nhiều nguồn: bấm Huỷ, chia vào các thư mục con (mỗi nơi / mỗi nguồn 1 thư mục), rồi dùng <strong class="text-fg">Chọn thư mục</strong> chọn thư mục cha.</p>
-        <p>Đúng là cùng 1 đợt chụp thì bấm gửi.</p>`,
+      body: h`<p>Chỉ gửi chung ảnh cùng đợt chụp. Nếu có nhiều nguồn, bấm <strong>Huỷ</strong>, tách mỗi nguồn vào một thư mục rồi chọn thư mục cha.</p>`,
       confirmLabel: 'Vẫn gửi (1 nhóm)',
       onConfirm: () => {
         yes = true
@@ -318,7 +321,7 @@ function xacNhanNhom(kind, files) {
 
 const dropHtml = () =>
   h`<div class="rounded-tile border-2 border-dashed border-line p-4 text-center text-sm text-muted transition-colors" data-drop>
-    <strong class="text-fg">Kéo thả vào đây</strong> để chọn <strong class="text-fg">nhiều thư mục</strong> cùng lúc (ảnh, video cũng được). Mỗi thư mục là 1 nhóm.
+    Thả ảnh, thư mục hoặc video vào đây.
   </div>`
 
 /** Gắn ô kéo thả: thả xong gọi onPicks([{ kind, files }]) */
@@ -344,16 +347,16 @@ function dropZone(el, onPicks) {
 }
 
 const RULES = [
-  ['Ảnh', ['Dùng ảnh JPG, PNG hoặc WebP.', 'Ảnh iPhone (HEIC): đổi sang JPG trước khi chọn.', 'Mỗi ảnh chỉ có 1 món, thấy rõ cả bát / đĩa.', 'Mỗi lần bấm "Chọn ảnh" được tính là 1 nhóm.', 'Nên chọn ảnh của cùng 1 lần chụp (cùng chỗ, cùng ánh sáng) trong 1 lần.']],
-  ['Thư mục', ['Mỗi thư mục được tính là 1 nhóm.', 'Thư mục con cũng là 1 nhóm riêng.', 'Chụp ở chỗ khác thì để vào thư mục khác.', 'Ví dụ: tau_hu/quan_a và tau_hu/o_nha là 2 nhóm.', 'Nút "Chọn thư mục" chỉ chọn được 1 thư mục mỗi lần: chọn thư mục cha chứa nhiều thư mục con, bấm nút nhiều lần, hoặc kéo thả nhiều thư mục vào ô viền đứt.']],
-  ['Video', ['Định dạng H.264. iPhone: Cài đặt > Camera > Định dạng > Tương thích nhất.', 'Quay 10–30 giây, đi vòng quanh món.', 'Máy tự lấy 3 ảnh mỗi giây, tối đa 90 ảnh.', 'Mỗi video được tính là 1 nhóm.']],
+  ['Ảnh', ['JPG, PNG hoặc WebP. Chuyển HEIC sang JPG trước khi tải.', 'Chọn ảnh cùng đợt chụp trong một lần để tạo một nhóm.']],
+  ['Thư mục', ['Mỗi thư mục, kể cả thư mục con, là một nhóm.', 'Chọn thư mục cha hoặc thả nhiều thư mục cùng lúc.']],
+  ['Video', ['Mỗi video H.264 là một nhóm. Quay quanh món 10–30 giây.', 'Hệ thống lấy 3 ảnh/giây, tối đa 90 ảnh.']],
 ]
 
 function drawSamplesShell() {
   section(
     samplesEl,
     'Ảnh huấn luyện',
-    h`Chỉ món mới cần ảnh: ${baseCodes ? `${baseCodes.size} món gốc` : '30 món gốc'} đã có trong model gốc nên không có ở đây. Ảnh được thu nhỏ trong trình duyệt (cạnh ngắn 320px, JPEG) trước khi gửi; ảnh trùng hoặc gần trùng bị bỏ.`,
+    baseCodes ? `Đã ẩn ${baseCodes.size} món gốc. Hệ thống tự loại ảnh trùng và gần trùng.` : 'Hệ thống tự loại ảnh trùng và gần trùng.',
     h`<div class="space-y-5">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-end">
         ${
@@ -362,7 +365,7 @@ function drawSamplesShell() {
                 <label for="sample-food" class="label">Món</label>
                 <select id="sample-food" class="input">${pickable().map((f) => h`<option value="${f.food_id}" ${f.food_id === foodId ? h`selected` : ''}>${f.name} (${f.label})</option>`)}</select>
               </div>`
-            : h`<p class="text-sm text-muted sm:self-center">Chưa có món mới nào. Tạo món trước, rồi thêm ảnh cho món đó.</p>`
+            : h`<p class="text-sm text-muted sm:self-center">Tạo món mới để thêm ảnh.</p>`
         }
         ${!DEMO && h`<button type="button" class="${btn(pickable().length ? 'secondary' : 'primary')}" data-new-food>${icon(Plus)}Món mới</button>`}
       </div>
@@ -371,7 +374,7 @@ function drawSamplesShell() {
         pickable().length > 0 &&
         h`<div class="space-y-4 rounded-tile border border-line p-4 sm:p-5" data-add-panel>
           <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <p class="font-semibold text-fg">Thêm ảnh dạy AI cho món <span data-food-name>${pickable().find((f) => f.food_id === foodId)?.name ?? ''}</span></p>
+            <p class="font-semibold text-fg">Thêm ảnh cho <span data-food-name>${pickable().find((f) => f.food_id === foodId)?.name ?? ''}</span></p>
             <div class="flex flex-wrap gap-2">
               <input type="file" accept="image/*" multiple hidden data-pick-images>
               <input type="file" accept="image/*" multiple webkitdirectory hidden data-pick-folder>
@@ -449,7 +452,7 @@ async function openNewFood() {
       <div data-form-error></div>
       <div class="grid gap-4 md:grid-cols-2">
         ${field('new-food-name', 'name', 'Tên món (tiếng Việt)', true, h`<input id="new-food-name" name="name" maxlength="255" placeholder="Tàu hũ nước đường" autocomplete="off" class="input">`)}
-        ${field('new-food-label', 'label', 'Nhãn', true, h`<input id="new-food-label" name="label" maxlength="255" placeholder="tau_hu_nuoc_duong" spellcheck="false" autocomplete="off" class="input font-mono">`, 'Tự sinh từ tên: chữ thường không dấu, nối bằng dấu _. Sửa được, khi lưu luôn đổi về dạng này.')}
+        ${field('new-food-label', 'label', 'Nhãn', true, h`<input id="new-food-label" name="label" maxlength="255" placeholder="tau_hu_nuoc_duong" spellcheck="false" autocomplete="off" class="input font-mono">`, 'Tự điền từ tên món, viết thường, không dấu, nối bằng dấu _.')}
       </div>
       <p class="text-sm empty:hidden" data-label-note role="status"></p>
       <fieldset class="space-y-2">
@@ -457,10 +460,10 @@ async function openNewFood() {
         <div data-sizes>${loadingBlock('Đang tải kích cỡ…', 'py-4')}</div>
         <p class="field-error" data-error="sizes" role="alert"></p>
       </fieldset>
-      ${field('new-food-images', 'images', 'Ảnh đại diện', true, h`<div data-images></div>`, 'Chỉ 1 ảnh để hiện món trong app, không phải ảnh dạy AI.')}
+      ${field('new-food-images', 'images', 'Ảnh đại diện', true, h`<div data-images></div>`, 'Một ảnh bìa, không dùng để huấn luyện.')}
       <fieldset class="space-y-3 border-t border-line pt-4">
         <legend class="label">Ảnh dạy AI</legend>
-        <p class="hint">Chọn ngay bây giờ (hoặc để sau). Bấm Tạo món xong, ảnh được gửi luôn.</p>
+        <p class="hint">Ảnh sẽ tải lên sau khi tạo món. Có thể thêm sau.</p>
         <div class="flex flex-wrap gap-2">
           <input type="file" accept="image/*" multiple hidden data-q-images>
           <input type="file" accept="image/*" multiple webkitdirectory hidden data-q-folder>
@@ -622,10 +625,10 @@ function drawGrid() {
     grid,
     h`<div class="flex flex-wrap items-center gap-2 text-sm">
       <span class="font-semibold text-fg tabular">${s.count} ảnh · ${s.groups} nhóm</span>
-      ${ready ? badge('Đủ để train', 'success') : badge(s.reason ? 'Chưa đủ để train' : `Cần ≥ ${s.min_images} ảnh và ≥ ${s.min_groups} nhóm`, 'warning')}
+      ${ready ? badge('Sẵn sàng huấn luyện', 'success') : badge('Chưa đủ dữ liệu', 'warning')}
       ${!ready && s.reason && h`<span class="text-muted">${s.reason}</span>`}
     </div>
-    <p class="mt-1 text-xs text-muted">Đủ để train: ≥ ${s.min_images} ảnh sau khi bỏ trùng, ≥ ${s.min_groups} nhóm khác chỗ / ánh sáng / bát đĩa (nên có 1 nhóm quay bằng camera kiosk), tập kiểm tra đủ ảnh.</p>
+    <p class="mt-1 text-xs text-muted">Cần ít nhất ${s.min_images} ảnh từ ${s.min_groups} nhóm khác nhau và đủ ảnh kiểm tra.</p>
     ${
       !s.samples.length
         ? h`<p class="mt-3 text-sm text-muted">Món này chưa có ảnh huấn luyện.</p>`
@@ -855,16 +858,27 @@ async function collect() {
 
 const candEl = document.getElementById('candidates')
 const CAND_SIZE = 12
-let cand = { items: [], total: 0, page: 0 }
+let cand = { items: [], total: 0 }
+const judging = new Set() // scan_id đang gửi Nhận/Bỏ: khoá cả hai nút, kể cả khi danh sách vẽ lại giữa chừng
 
 async function loadCandidates(more = false) {
   if (!more) {
-    cand = { items: [], total: 0, page: 0 }
-    section(candEl, 'Duyệt ảnh từ scan', '', loadingBlock('Đang tải ảnh scan…', 'py-8'))
+    cand = { items: [], total: 0 }
+    section(candEl, 'Duyệt ảnh quét', '', loadingBlock('Đang tải ảnh quét…', 'py-8'))
   }
   try {
-    const r = await api('/admin/training-candidates', { query: { page: cand.page + 1, size: CAND_SIZE } })
-    cand = { items: [...cand.items, ...r.items], total: r.total, page: cand.page + 1 }
+    // ảnh đã Nhận/Bỏ rời khỏi danh sách của server: tính trang theo số ảnh còn hiện (không bỏ sót), lọc ảnh trùng
+    // scan mới xác nhận chen lên đầu đẩy ảnh cũ xuống: trang toàn ảnh trùng thì sang trang sau, hết danh sách thì lấy lại trang 1
+    const seen = new Set(cand.items.map((c) => c.scan_id))
+    let page = Math.floor(cand.items.length / CAND_SIZE) + 1
+    let r, fresh
+    for (;;) {
+      r = await api('/admin/training-candidates', { query: { page, size: CAND_SIZE } })
+      fresh = r.items.filter((c) => !seen.has(c.scan_id))
+      if (fresh.length || page === 1) break
+      page = r.items.length < CAND_SIZE ? 1 : page + 1
+    }
+    cand = { items: [...cand.items, ...fresh], total: r.total }
   } catch (err) {
     if (!DEMO && notWired(err)) return (candEl.hidden = true) // Go chưa có API này: ẩn cả thẻ thay vì khung vàng (?demo=1 vẫn hiện)
     return failed(candEl.querySelector('[data-body]'), err, 'GET /admin/training-candidates', () => loadCandidates())
@@ -875,18 +889,18 @@ async function loadCandidates(more = false) {
 function drawCandidates() {
   section(
     candEl,
-    `Duyệt ảnh từ scan${cand.total ? ` (${cand.total})` : ''}`,
-    'Ảnh người dùng đã xác nhận món. Nhận thì ảnh thành ảnh huấn luyện của món đó; ảnh sai món, mờ hoặc không có đĩa thì bỏ.',
+    `Duyệt ảnh quét${cand.total ? ` (${cand.total})` : ''}`,
+    'Chỉ nhận ảnh rõ và đúng món để huấn luyện.',
     !cand.items.length
-      ? h`<p class="text-sm text-muted">Không còn ảnh scan nào chờ duyệt.</p>`
-      : h`<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">${cand.items.map(
+      ? h`<p class="text-sm text-muted">Không còn ảnh chờ duyệt.</p>`
+      : h`<ul class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">${cand.items.map(
           (c, i) => h`<li class="overflow-hidden rounded-tile ring-1 ring-edge">
             ${thumb(c.image_url, `Scan #${c.scan_id}: ${c.food_name}`, 'aspect-[4/3]')}
             <div class="space-y-2 p-3">
               <div><p class="truncate font-display font-bold text-fg">${c.food_name}</p><p class="text-xs text-muted">#${c.scan_id} · ${c.source} · ${formatDateTime(c.confirmed_at)}</p></div>
-              <div class="flex gap-2">
-                <button type="button" class="${btn('danger-ghost', 'sm', 'flex-1')}" data-judge="${i}" data-approve="0">${icon(Trash2)}Bỏ</button>
-                <button type="button" class="${btn('primary', 'sm', 'flex-1')}" data-judge="${i}" data-approve="1">${icon(Check)}Nhận</button>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" class="${btn('danger-ghost', 'sm', 'flex-1')}" data-judge="${i}" data-approve="0" ${judging.has(c.scan_id) && 'disabled'}>${icon(Trash2)}Bỏ</button>
+                <button type="button" class="${btn('primary', 'sm', 'flex-1')}" data-judge="${i}" data-approve="1" ${judging.has(c.scan_id) && 'disabled'}>${icon(Check)}Nhận</button>
               </div>
             </div>
           </li>`,
@@ -901,17 +915,23 @@ function drawCandidates() {
     b.addEventListener('click', async () => {
       const c = cand.items[Number(b.dataset.judge)]
       const approve = b.dataset.approve === '1'
+      judging.add(c.scan_id)
+      b.parentElement.querySelectorAll('button').forEach((x) => (x.disabled = true))
       setBusy(b, true)
+      let keep = false
       try {
         await api(`/admin/training-candidates/${c.scan_id}`, { method: 'POST', body: { approve } })
-        cand.items = cand.items.filter((x) => x !== c)
-        cand.total--
-        drawCandidates()
         if (approve && c.food_id === foodId) loadSamples()
       } catch (err) {
         toast(errorMessage(err), 'danger')
-        setBusy(b, false)
+        keep = !isApiError(err, 404) && !isApiError(err, 409) // 404/409: ảnh đã được duyệt/bỏ ở nơi khác, cũng rời danh sách
       }
+      judging.delete(c.scan_id)
+      if (!keep) {
+        cand.items = cand.items.filter((x) => x !== c)
+        cand.total--
+      }
+      drawCandidates()
     }),
   )
 }
@@ -919,7 +939,7 @@ function drawCandidates() {
 drawTrain()
 drawJobs()
 drawVersions()
-loadModels()
+const initialLabels = loadModels()
 loadJobs()
 initSamples()
 loadCandidates()

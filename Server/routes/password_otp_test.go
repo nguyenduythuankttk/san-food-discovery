@@ -73,7 +73,7 @@ func newOTPAPI(t *testing.T) *otpAPI {
 		req := httptest.NewRequest(method, "/api/v1"+path, bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", "application/json")
 		if u != nil {
-			tok, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, middleware.Claims{Role: "user", RegisteredClaims: jwt.RegisteredClaims{
+			tok, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, middleware.Claims{Role: "user", TokenVersion: u.TokenVersion, RegisteredClaims: jwt.RegisteredClaims{
 				Subject: u.UserID.String(), ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 			}}).SignedString([]byte("test"))
 			req.Header.Set("Authorization", "Bearer "+tok)
@@ -130,6 +130,11 @@ func TestPasswordResetAndAccountChangesNeedOTP(t *testing.T) {
 	// đặt lại mật khẩu thì phiên cũ ở mọi máy bị đăng xuất
 	expect(nil, "POST", "/auth/refresh", `{"refresh_token":"`+session["refresh_token"].(string)+`"}`, 401, "")
 
+	expect(me, "GET", "/users/me", "", 401, "invalid or expired token")
+	if err := a.db.First(me, "user_id = ?", me.UserID).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	// ---- thêm / đổi SĐT ----
 	expect(nil, "POST", "/users/me/otp", ``, 401, "")
 	expect(me, "PATCH", "/users/me", `{"phone":"+84902222222"}`, 400, "phone change requires verification")
@@ -154,7 +159,13 @@ func TestPasswordResetAndAccountChangesNeedOTP(t *testing.T) {
 	expect(me, "POST", "/users/me/otp/verify", `{"otp":"`+wrongOTP(code)+`"}`, 400, "invalid or expired otp")
 	expect(me, "POST", "/users/me/otp/verify", `{"otp":"`+code+`"}`, 204, "")
 	expect(me, "POST", "/users/me/password", `{"password":"doi123456","otp":"`+wrongOTP(code)+`"}`, 400, "invalid or expired otp")
+	second := login("moi123456", 200)
+	third := login("moi123456", 200)
 	expect(me, "POST", "/users/me/password", `{"password":"doi123456","otp":"`+code+`"}`, 204, "")
+	expect(me, "GET", "/users/me", "", 401, "invalid or expired token")
+	for _, old := range []map[string]any{second, third} {
+		expect(nil, "POST", "/auth/refresh", `{"refresh_token":"`+old["refresh_token"].(string)+`"}`, 401, "")
+	}
 	login("moi123456", 401)
 	login("doi123456", 200)
 }

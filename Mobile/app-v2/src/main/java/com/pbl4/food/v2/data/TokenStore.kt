@@ -1,6 +1,7 @@
 package com.pbl4.food.v2.data
 
 import android.content.Context
+import androidx.core.content.edit
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -28,20 +29,15 @@ class TokenStore(context: Context) {
     }
 
     fun save(tokens: Tokens) {
-        prefs.edit()
-            .putString(KEY_ACCESS, encrypt(tokens.access))
-            .putString(KEY_REFRESH, encrypt(tokens.refresh))
-            .apply()
+        prefs.edit {
+            putString(KEY_ACCESS, encrypt(tokens.access))
+            putString(KEY_REFRESH, encrypt(tokens.refresh))
+        }
     }
 
     fun clear() {
-        prefs.edit().clear().apply()
+        prefs.edit { clear() }
     }
-
-    /** PKCE verifier của lần đăng nhập Google đang mở trong trình duyệt (dùng 1 lần, app có thể bị tắt trong lúc đó). */
-    var oauthVerifier: String?
-        get() = prefs.getString(KEY_OAUTH_VERIFIER, null)
-        set(value) = prefs.edit().putString(KEY_OAUTH_VERIFIER, value).apply()
 
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
@@ -77,6 +73,5 @@ class TokenStore(context: Context) {
         const val IV_SIZE = 12
         const val KEY_ACCESS = "access"
         const val KEY_REFRESH = "refresh"
-        const val KEY_OAUTH_VERIFIER = "oauth_verifier"
     }
 }

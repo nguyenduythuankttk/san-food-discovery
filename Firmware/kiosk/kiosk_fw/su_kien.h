@@ -20,7 +20,8 @@ enum SuKienLoai : uint8_t {
   SK_BUOC_KHOI_DONG,  // a = BuocKhoiDong
   SK_KET_NOI,         // a = 1 co / 0 mat, b = LyDoMat
   SK_QUET_BAT_DAU,    // a = timeout_s server tra ve
-  SK_KET_QUA,         // a = food_id, b = phan tram (0-100), ma = label (rong neu chua biet), ten = food_name server tra
+  SK_KET_QUA,         // a = food_id, b = phan tram (0-100), ma = label (rong neu chua biet), ten = food_name server tra,
+                      // qr = qr_content (QR ma nhan, rong = khong co)
   SK_CHUA_RO,         // a = LyDoChuaRo
   SK_TIEN_DO,         // a = so khung lien tiep AI da khop (streak tu /devices/frames) - to 6 cham man Dang quet
 };
@@ -30,6 +31,7 @@ struct SuKien {
   int16_t a, b;
   char ma[32];
   char ten[64];
+  char qr[48];
 };
 
 // LM_BAO_LAI: giao dien vua doi sang che do THAT -> task mang gui lai trang thai ket noi hien tai

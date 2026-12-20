@@ -50,7 +50,7 @@ static void doi_che_do() {
 
 static void xu_ly_lenh(char c) {
   static int monK = 0;
-  if (c >= '0' && c <= '6') gd_nhay((ManId)(c - '0'));
+  if (c >= '0' && c < '0' + M_SO) gd_nhay((ManId)(c - '0'));  // 0-7: 7 = man Ma QR
   else if (c == 'l') gd_dat_ngon_ngu((gd_ngon_ngu() + 1) % NN_SO);
   else if (c == 'v') gd_dat_ngon_ngu(NN_VI);
   else if (c == 'e') gd_dat_ngon_ngu(NN_EN);
@@ -104,7 +104,7 @@ static void xu_ly_su_kien(const SuKien &sk) {
       break;
     case SK_QUET_BAT_DAU: gd_bat_dau_quet(sk.a); break;
     case SK_KET_QUA:
-      gd_ket_qua(sk.ma[0] ? sk.ma : nullptr, sk.ten, sk.b);
+      gd_ket_qua(sk.ma[0] ? sk.ma : nullptr, sk.ten, sk.b, sk.qr);
       am_su_kien(AM_CHOT_MON);
       am_doc_mon(sk.ma);
       break;

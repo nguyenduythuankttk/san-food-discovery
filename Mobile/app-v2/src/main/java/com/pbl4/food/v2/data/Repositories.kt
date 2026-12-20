@@ -1,8 +1,5 @@
 package com.pbl4.food.v2.data
 
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -17,11 +14,11 @@ class ScanRepository(private val auth: AuthRepository) {
 
     suspend fun get(id: Long): Scan = parseScan(auth.authed("GET", "/scans/$id") as JSONObject)
 
-    /** Lượt bấm "Quét" gần nhất của máy quét (GET /devices/:id/latest, hợp đồng mục 4). Chỉ chủ / thành viên camera. */
-    suspend fun deviceLatest(deviceId: Long): DeviceLatest {
-        val o = auth.authed("GET", "/devices/$deviceId/latest") as JSONObject
-        return DeviceLatest(o.optString("status", DeviceLatest.IDLE), o.stringOrNull("started_at"), o.optJSONObject("scan")?.let(::parseScan))
-    }
+    /**
+     * Nhận lượt quét của máy quét kiosk bằng mã trong QR trên màn kiosk (POST /scans/claim): lượt quét vào lịch sử
+     * tài khoản. Người khác đã nhận -> 409 "scan already claimed"; mã sai / quá 10 phút -> 404.
+     */
+    suspend fun claim(code: String): Scan = parseScan(auth.authed("POST", "/scans/claim", JSONObject().put("code", code)) as JSONObject)
 
     /** Lịch sử quét mới nhất trước: các trang GET /scans (tối đa 50 / trang), dừng khi hết hoặc đủ [maxPages] trang. */
     suspend fun recent(maxPages: Int = 6): List<Scan> {
@@ -47,7 +44,7 @@ class FoodRepository(private val http: HttpClient, private val fakeI18n: Boolean
     }
 }
 
-/** Camera của tài khoản (chủ + đã tham gia qua QR). */
+/** Camera tài khoản sở hữu. */
 class DeviceRepository(private val auth: AuthRepository) {
     suspend fun list(): List<Device> {
         val arr = auth.authed("GET", "/devices") as? JSONArray ?: return emptyList()
@@ -56,9 +53,6 @@ class DeviceRepository(private val auth: AuthRepository) {
 
     /** Tạo lại khóa (chỉ chủ camera): khóa cũ hết hiệu lực, khóa mới chỉ trả 1 lần. */
     suspend fun rotateKey(id: Long): String = (auth.authed("POST", "/devices/$id/rotate-key") as JSONObject).getString("device_key")
-
-    /** Tham gia camera bằng mã trong QR chia sẻ ("pbl4://devices/join?code=..."). */
-    suspend fun join(code: String): Device = parseDevice(auth.authed("POST", "/devices/join", JSONObject().put("code", code)) as JSONObject)
 }
 
 /**
@@ -66,16 +60,18 @@ class DeviceRepository(private val auth: AuthRepository) {
  * Server trả tối đa 30 quán / trang (xếp theo store_id) nên [list] đọc lần lượt mọi trang.
  */
 class StoreRepository(private val http: HttpClient, private val auth: AuthRepository) {
-    /** Mọi quán đang hiện. ponytail: tối đa MAX_PAGES × 30 quán, gọi tuần tự; nhiều hơn thì cần API trả theo khung bản đồ. */
-    suspend fun list(): List<Store> {
+    /** Lọc món ở server, đọc đủ các trang; lỗi mạng được đưa về UI để thử lại. */
+    suspend fun list(foodId: Long? = null): List<Store> {
         val all = mutableListOf<Store>()
-        for (page in 1..MAX_PAGES) {
-            val body = http.call("GET", "/stores?page=$page&size=$PAGE_SIZE") as JSONObject
+        var page = 1
+        val filter = foodId?.let { "&food_id=$it" }.orEmpty()
+        while (true) {
+            val body = http.call("GET", "/stores?page=${page++}&size=$PAGE_SIZE$filter") as JSONObject
             val items = body.items()
             all += items.map(::parseStore)
-            if (items.size < PAGE_SIZE || all.size >= body.optLong("total")) break
+            if (items.size < PAGE_SIZE || all.size >= body.getLong("total")) break
         }
-        return all
+        return all.distinctBy { it.id }
     }
 
     suspend fun get(id: Long): Store = parseStore(http.call("GET", "/stores/$id") as JSONObject)
@@ -92,15 +88,7 @@ class StoreRepository(private val http: HttpClient, private val auth: AuthReposi
         return (0 until arr.length()).map { parseMenuItem(arr.getJSONObject(it)) }
     }
 
-    /**
-     * Quán có bán món [foodId]. Cần backend: `GET /stores?food_id=`. Tạm: đọc menu từng quán song song
-     * (tối đa 30 lần gọi); quán đọc menu lỗi thì bỏ qua.
-     */
-    suspend fun withFood(foodId: Long): List<Store> = coroutineScope {
-        list().map { store -> async { store.takeIf { s -> runCatching { menu(s.id) }.getOrDefault(emptyList()).any { it.foodId == foodId } } } }
-            .awaitAll()
-            .filterNotNull()
-    }
+    suspend fun withFood(foodId: Long): List<Store> = list(foodId)
 
     /** Có trong yêu thích không: GET trả 200 = có, 404 = không. */
     suspend fun isFavorite(id: Long): Boolean = try {
@@ -122,7 +110,6 @@ class StoreRepository(private val http: HttpClient, private val auth: AuthReposi
 
     companion object {
         const val PAGE_SIZE = 30
-        private const val MAX_PAGES = 20
     }
 }
 

@@ -15,10 +15,15 @@ const (
 )
 
 type Scan struct {
-	ScanID uint `gorm:"primaryKey"`
-	// người sở hữu scan: user upload từ app, hoặc chủ thiết bị nếu ảnh chụp từ ESP32
-	UserID uuid.UUID `gorm:"type:char(36);not null;index"`
-	// thiết bị đã chụp (nil nếu upload từ app). Thành viên của thiết bị xem được scan này.
+	CatalogMismatch bool `gorm:"not null;default:false"`
+	ScanID          uint `gorm:"primaryKey"`
+	// người sở hữu scan (chỉ người này thấy trong lịch sử): user upload / quét bằng app, chủ thiết bị với ảnh từ
+	// /devices/scans, /devices/recognitions. NULL = lượt quét của máy quét kiosk (/devices/frames) chưa ai nhận.
+	UserID *uuid.UUID `gorm:"type:char(36);index"`
+	// mã nhận: kiosk hiện QR "san://scan/<mã>", người quét bằng app thành chủ scan (POST /scans/claim).
+	// Chỉ scan máy quét kiosk có; nhận xong vẫn giữ để người đó quét lại mã không lỗi.
+	ClaimCode *string `gorm:"type:varchar(32);uniqueIndex"`
+	// thiết bị đã chụp (nil nếu upload từ app)
 	DeviceID        *uint      `gorm:"index"`
 	ImageURL        string     `gorm:"type:varchar(512);not null" validate:"required,url"`
 	Source          SourceType `gorm:"type:varchar(50);not null" validate:"required,oneof=ESP32 Upload Phone"`
@@ -36,6 +41,8 @@ type Scan struct {
 	StartedAt    *time.Time
 	Threshold    *float64
 	ModelVersion *int
+	// Duyệt ảnh làm ảnh huấn luyện (GET/POST /admin/training-candidates): NULL = chưa duyệt, approved | rejected
+	TrainingStatus *string `gorm:"type:varchar(10)"`
 }
 
 // EffectiveThreshold dùng ngưỡng dự phòng khi AI chưa cung cấp ngưỡng cho scan.

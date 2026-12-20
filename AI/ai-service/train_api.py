@@ -8,7 +8,8 @@ Hợp đồng: docs/huong-dan-noi-endpoint-retrain.txt mục 1–3 ("name" của
   POST   /samples/<food_id>[?group=&source=]  multipart, field "image" lặp 1..20 lần -> {"added", "duplicate", "near_duplicate", "count", "groups"}
   GET    /samples/<food_id>/<sha1>.jpg   ảnh 320px
   DELETE /samples/<food_id>/<sha1>       204
-  POST   /train                          {"job_id", "foods": [{"food_id", "label"}], "mode"?: "head"} -> 201 job | 409 "training already running"
+  POST   /train                          {"job_id", "foods": [{"food_id", "label"}], "mode"?: "head", "expires_at"?: unix giây}
+                                         -> 201 job | 409 "training already running" | 410 "train request expired"
   GET    /train/<job_id>                 1 lượt | 404 "training job not found"
 
 CẢNH BÁO: AI service KHÔNG có xác thực. Các route này xoá ảnh / đổi model -> chỉ mở 127.0.0.1 (máy Wang) hoặc mạng nội bộ
@@ -16,6 +17,7 @@ Docker (cổng 127.0.0.1:8001). TUYỆT ĐỐI không mở cổng AI ra ngoài; 
 """
 import json
 import re
+import time
 from email.parser import BytesParser
 from urllib.parse import parse_qs, urlsplit
 
@@ -125,8 +127,13 @@ class TrainAPI:
                 req = json.loads(body or b"{}")
                 job_id, foods = int(req["job_id"]), list(req.get("foods") or [])
                 mode = req.get("mode", "head")
+                han = None if req.get("expires_at") is None else float(req["expires_at"])
             except (ValueError, KeyError, TypeError):
                 return 400, {"error": "malformed request"}
+            # Go gửi hạn chót (unix giây). Từ chối lệnh chưa được nhận trước hạn; Go giữ lịch sử để đối soát:
+            # chạy tiếp sẽ ra lượt (có khi version mới) ngoài lịch sử Go (SV-TRAIN-017). Lệnh không có hạn (CLI) vẫn nhận.
+            if han is not None and time.time() > han:
+                return 410, {"error": "train request expired"}
             try:
                 return 201, self.jobs.start(job_id, foods, mode)
             except Busy:

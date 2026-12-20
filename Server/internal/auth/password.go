@@ -105,10 +105,7 @@ func (s *Service) ResetPassword(req *ResetPasswordRequest) error {
 	if err != nil {
 		return err
 	}
-	if err := s.users.SetPassword(u.UserID, hash); err != nil {
-		return err
-	}
-	return s.repo.RevokeAllRefreshTokens(u.UserID, now)
+	return s.repo.ChangePasswordAndRevoke(u.UserID, hash, now)
 }
 
 func (s *Service) SendAccountOTP(id uuid.UUID) error {
@@ -160,7 +157,7 @@ func (s *Service) ChangePassword(id uuid.UUID, req *ChangePasswordRequest) error
 	if !s.otps.check(accountKey(id), req.OTP, time.Now()) {
 		return ErrInvalidOTP
 	}
-	return s.users.SetPassword(id, hash)
+	return s.repo.ChangePasswordAndRevoke(id, hash, time.Now())
 }
 
 // ---------- handler ----------

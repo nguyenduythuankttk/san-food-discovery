@@ -8,26 +8,31 @@ export const logo = (cls = 'size-10') => h`<img src="/san/bump_logo.webp" alt=""
 
 // ================= trạng thái API =================
 
-/** GET /health (nằm ngoài /api/v1), kèm thời gian phản hồi */
-export async function checkHealth() {
+// Hai menu và trang Tổng quan/Trạng thái cùng dùng một lần kiểm tra đang chạy.
+let healthRequest
+export function checkHealth() {
+  if (healthRequest) return healthRequest
   const started = performance.now()
-  const res = await api('/health', { auth: false, root: true })
-  return { ...res, latencyMs: Math.round(performance.now() - started), at: Date.now() }
+  healthRequest = api('/health', { auth: false, root: true })
+    .then((res) => ({ ...res, latencyMs: Math.round(performance.now() - started), at: Date.now() }))
+    .finally(() => { healthRequest = null })
+  return healthRequest
 }
 
-function serverStatus(el) {
+function serverStatus() {
+  const indicators = document.querySelectorAll('[data-server-status]')
   const host = API_ORIGIN.replace(/^https?:\/\//, '')
   const draw = (state, ms) => {
     const label = { checking: 'Đang kiểm tra API…', down: 'API mất kết nối', up: 'API đang chạy' }[state]
     const dot = { checking: 'animate-pulse bg-line-strong', down: 'bg-danger', up: 'bg-success' }[state]
-    render(
+    for (const el of indicators) render(
       el,
       h`<p class="flex items-center gap-2">
         <span class="size-1.5 shrink-0 rounded-full ${dot}" aria-hidden="true"></span>
         <span class="${state === 'down' ? 'font-medium text-danger' : ''}">${label}</span>
         ${state === 'up' && h`<span class="ml-auto tabular">${ms} ms</span>`}
       </p>
-      <p class="mt-0.5 truncate pl-3.5 font-mono text-[11px] opacity-80" title="${API_ORIGIN}">${host}</p>`,
+      <p class="mt-0.5 pl-3.5 font-mono text-[11px] wrap-anywhere opacity-80" title="${API_ORIGIN}">${host}</p>`,
     )
   }
   const check = () =>
@@ -96,15 +101,15 @@ const userMenu = () => h`
  */
 const header = (title) => h`
   <header class="sticky top-0 z-30 grid h-16 grid-cols-[1fr_2fr_1fr]">
-    <div class="flex min-w-0 items-center gap-1 bg-brick px-2 sm:gap-3 sm:px-5">
+    <div class="flex min-w-0 items-center gap-1 bg-brick px-1 min-[368px]:px-2 sm:gap-3 sm:px-5">
       <button type="button" class="${btn('ghost', 'icon', 'text-paper hover:bg-paper/15 lg:hidden')}" data-drawer-open aria-label="Mở menu" aria-expanded="false">${icon(Menu, 'size-6')}</button>
       <a href="/" class="flex min-w-0 items-center gap-2.5 rounded-full" aria-label="SAN, về trang Tổng quan">
-        ${logo('size-11')}
+        ${logo('size-6 min-[368px]:size-8 sm:size-11')}
         <span class="hidden font-hand text-[1.75rem] leading-none text-paper sm:block">SAN</span>
         <span class="hidden truncate text-sm text-paper/85 xl:block">Quản trị</span>
       </a>
     </div>
-    <div class="flex min-w-0 items-center justify-center bg-turmeric px-3"><p class="san-title truncate px-1 text-2xl sm:text-[2rem]" aria-hidden="true">${title}</p></div>
+    <div class="flex min-w-0 items-center justify-center bg-turmeric px-1 sm:px-3"><p class="san-title truncate px-1 text-[clamp(1rem,5.5vw,1.5rem)] sm:text-[2rem]" aria-hidden="true">${title}</p></div>
     <div class="flex min-w-0 items-center justify-center bg-moss px-2">${userMenu()}</div>
   </header>`
 
@@ -162,7 +167,7 @@ function wireUserMenus() {
 export function initAdmin(active) {
   const claims = adminClaims()
   if (!claims) {
-    location.replace(`/login.html?next=${encodeURIComponent(location.pathname + location.search)}`)
+    location.replace(`/login.html?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`)
     // Ném lỗi để dừng script của trang (nếu chạy tiếp sẽ gọi API không có token),
     // nhưng đánh dấu đã xử lý để console không in "Uncaught Error" trong lúc chờ chuyển trang.
     const stop = new Error('Chưa đăng nhập')
@@ -202,6 +207,7 @@ export function initAdmin(active) {
   const panel = drawer.querySelector('[data-drawer-panel]')
   const openBtn = document.querySelector('[data-drawer-open]')
   const setDrawer = (open) => {
+    if (openBtn.getAttribute('aria-expanded') === String(open)) return
     drawer.classList.toggle('pointer-events-none', !open)
     drawer.querySelector('[data-drawer-backdrop]').classList.toggle('opacity-0', !open)
     panel.classList.toggle('-translate-x-full', !open)
@@ -209,13 +215,16 @@ export function initAdmin(active) {
     panel.inert = !open
     openBtn.setAttribute('aria-expanded', open)
     document.body.style.overflow = open ? 'hidden' : ''
+    if (open) panel.querySelector('[data-drawer-close]').focus()
+    else if (!desktop.matches) openBtn.focus()
   }
+  desktop.addEventListener('change', () => { if (desktop.matches) setDrawer(false) })
   openBtn.addEventListener('click', () => setDrawer(true))
   drawer.querySelector('[data-drawer-backdrop]').addEventListener('click', () => setDrawer(false))
   drawer.querySelector('[data-drawer-close]').addEventListener('click', () => setDrawer(false))
   document.addEventListener('keydown', (e) => e.key === 'Escape' && setDrawer(false))
 
-  document.querySelectorAll('[data-server-status]').forEach(serverStatus)
+  serverStatus()
   wireUserMenus()
   showUser(null)
 

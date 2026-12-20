@@ -10,7 +10,6 @@
     <string name="login_server">サーバー: %1$s</string>
     <string name="detail_title">詳細</string>
     <string name="common_retry">再試行</string>
-    <string name="scan_no_camera">Tài khoản này chưa có máy quét nào. Quay lại để quét món bằng camera điện thoại.</string>
 
     <!-- Lỗi API (data/ErrorMessages.kt so khớp nguyên chuỗi lỗi tiếng Anh của server) -->
     <string name="error_network">サーバーに接続できません。Wi-Fiとサーバーのアドレスを確認してください。</string>
@@ -23,7 +22,7 @@
     <string name="error_forbidden">このアカウントにはこの操作の権限がありません。</string>
     <string name="error_server">サーバーでエラーが発生しました。しばらくしてからお試しください。</string>
     <string name="error_email_in_use">このメールアドレスは登録済みです。ログインしてください。</string>
-    <string name="error_email_in_use_other">Email này đã có tài khoản khác dùng.</string>
+    <string name="error_email_in_use_other">このメールアドレスは別のアカウントで使用されています。</string>
     <string name="error_phone_in_use">この電話番号は別のアカウントで使われています。</string>
     <string name="error_upload_unavailable">サーバーで写真のアップロードが有効になっていません。</string>
     <string name="error_otp_invalid">認証コードが違うか、期限が切れています。</string>
@@ -32,9 +31,12 @@
     <string name="error_too_far">お店から離れているためチェックインできません（100 m以内に近づいてください）。</string>
     <string name="error_qr_invalid">お店のQRコードが正しくないか、古くなっています。</string>
     <string name="error_scan_session">スキャンの時間が終わりました。もう一度スキャンしてください。</string>
+    <string name="error_claim_invalid">コードが無効か期限切れです。端末でもう一度料理をスキャンしてください。</string>
+    <string name="error_claim_taken">この結果は別のアカウントに保存されています。</string>
     <string name="error_location_required">現在地を取得できませんでした。位置情報をオンにして、もう一度お試しください。</string>
     <string name="error_checkin_scan_missing">チェックインに使うスキャンがありません。もう一度料理をスキャンしてください。</string>
     <string name="error_too_many_requests">操作が多すぎます。しばらくしてからもう一度お試しください。</string>
     <string name="error_malformed_request">送信データに誤りがあります。</string>
     <string name="error_translation_unavailable">現在翻訳できません。しばらくしてからもう一度お試しください。</string>
+    <string name="common_load_more">もっと見る</string>
 </resources>
