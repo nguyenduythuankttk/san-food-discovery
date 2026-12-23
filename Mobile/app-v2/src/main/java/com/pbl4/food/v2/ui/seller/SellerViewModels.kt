@@ -3,6 +3,9 @@ package com.pbl4.food.v2.ui.seller
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pbl4.food.v2.R
+import android.content.Context
+import com.pbl4.food.v2.data.AddressHit
+import com.pbl4.food.v2.data.AddressSearch
 import com.pbl4.food.v2.data.AppGraph
 import com.pbl4.food.v2.data.ErrorMessages
 import com.pbl4.food.v2.data.FoodOption
@@ -11,6 +14,7 @@ import com.pbl4.food.v2.data.MyStore
 import com.pbl4.food.v2.data.OwnMenuItem
 import com.pbl4.food.v2.data.StoreImageRef
 import com.pbl4.food.v2.data.StoreInput
+import com.pbl4.food.v2.data.distanceMeters
 import com.pbl4.food.v2.data.isStorePhone
 import com.pbl4.food.v2.data.normalizeTime
 import kotlinx.coroutines.Job
@@ -178,7 +182,20 @@ data class StoreFormState(
     val saving: Boolean = false,
     val errorRes: Int? = null,
     val done: Boolean = false,
+    /** "Tìm địa chỉ này trên bản đồ": đang tìm; [addressHits] = nhiều nơi khớp, chờ chọn 1 */
+    val findingAddress: Boolean = false,
+    val addressHits: List<AddressHit> = emptyList(),
+    val addressErrorRes: Int? = null,
+    /** sửa quán: địa chỉ + ghim đang lưu trên server, để biết có đổi không */
+    val savedAddress: String = "",
+    val savedLocation: LatLng? = null,
+    /** hộp "Ghim đúng chỗ quán chưa?" đang mở */
+    val confirmPin: Boolean = false,
 )
+
+/** Hỏi lại vị trí ghim trước khi lưu: quán mới, hoặc sửa mà đổi địa chỉ / dời ghim (> 5 m, bản đồ tự lệch vài cm khi mở). */
+internal fun pinNeedsCheck(s: StoreFormState): Boolean =
+    !s.edit || s.address.trim() != s.savedAddress.trim() || s.savedLocation?.let { distanceMeters(it, s.location) > 5 } ?: true
 
 class StoreFormViewModel : ViewModel() {
     private val _state = MutableStateFlow(StoreFormState())
@@ -196,7 +213,7 @@ class StoreFormViewModel : ViewModel() {
                     it.copy(
                         loading = false, storeId = st.id, name = st.name, address = st.address, phone = st.phone.orEmpty(),
                         openTime = st.openTime, closeTime = st.closeTime, location = LatLng(st.latitude, st.longitude),
-                        jump = it.jump + 1, images = images,
+                        jump = it.jump + 1, images = images, savedAddress = st.address, savedLocation = LatLng(st.latitude, st.longitude),
                     )
                 }
             }.onFailure { e -> _state.update { it.copy(loading = false, errorRes = ErrorMessages.of(e)) } }
@@ -210,6 +227,35 @@ class StoreFormViewModel : ViewModel() {
 
     /** "Vị trí của tôi": dời bản đồ tới vị trí máy. */
     fun jumpTo(p: LatLng) = _state.update { it.copy(location = p, jump = it.jump + 1) }
+
+    fun setAddress(v: String) = update { it.copy(address = v.take(255), addressHits = emptyList(), addressErrorRes = null) }
+
+    /** Dời ghim theo địa chỉ đang gõ: 1 kết quả thì dời luôn, nhiều kết quả thì hiện danh sách cho chọn. */
+    fun findAddress(context: Context) {
+        val address = _state.value.address
+        if (_state.value.findingAddress) return
+        if (address.isBlank()) return _state.update { it.copy(addressErrorRes = R.string.storeform_address_required) }
+        _state.update { it.copy(findingAddress = true, addressHits = emptyList(), addressErrorRes = null) }
+        viewModelScope.launch {
+            val result = attempt { AddressSearch.find(context, address) }
+            _state.update { it.copy(findingAddress = false) }
+            if (_state.value.address != address) return@launch // đã gõ địa chỉ khác trong lúc tìm
+            result.onSuccess { hits ->
+                when (hits.size) {
+                    0 -> _state.update { it.copy(addressErrorRes = R.string.storeform_address_not_found) }
+                    1 -> jumpTo(hits.single().location)
+                    else -> _state.update { it.copy(addressHits = hits) }
+                }
+            }.onFailure { e -> _state.update { it.copy(addressErrorRes = ErrorMessages.of(e)) } }
+        }
+    }
+
+    fun pickAddress(hit: AddressHit) {
+        _state.update { it.copy(addressHits = emptyList()) }
+        jumpTo(hit.location)
+    }
+
+    fun closeConfirm() = _state.update { it.copy(confirmPin = false) }
 
     fun addPhoto(jpeg: ByteArray) {
         if (_state.value.uploading) return
@@ -240,7 +286,8 @@ class StoreFormViewModel : ViewModel() {
         }
     }
 
-    fun save() {
+    /** [pinChecked] = đã bấm "Đúng rồi, lưu" ở hộp hỏi vị trí ghim. */
+    fun save(pinChecked: Boolean = false) {
         val s = _state.value
         if (s.saving) return
         val open = normalizeTime(s.openTime)
@@ -253,8 +300,9 @@ class StoreFormViewModel : ViewModel() {
             else -> null
         }
         if (err != null) return _state.update { it.copy(errorRes = err) }
+        if (!pinChecked && pinNeedsCheck(s)) return _state.update { it.copy(confirmPin = true) }
         val input = StoreInput(s.name, s.address, s.phone, s.location.latitude, s.location.longitude, open!!, close!!)
-        _state.update { it.copy(saving = true, errorRes = null) }
+        _state.update { it.copy(saving = true, errorRes = null, confirmPin = false) }
         viewModelScope.launch {
             attempt {
                 if (s.edit) AppGraph.seller.update(input) else AppGraph.seller.create(input, s.newImageUrls)

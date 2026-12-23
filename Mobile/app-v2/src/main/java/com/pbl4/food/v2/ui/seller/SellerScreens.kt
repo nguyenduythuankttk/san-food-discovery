@@ -1,6 +1,7 @@
 package com.pbl4.food.v2.ui.seller
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -658,7 +660,7 @@ private fun saveToGallery(context: Context, bitmap: Bitmap, name: String): Uri? 
 
 /**
  * Thêm quán ([edit] = false: hiện ngay trên bản đồ) / Sửa quán của tôi (mockup CQ2 màn 1). Vị trí: kéo bản đồ cho ghim giữa
- * nằm đúng quán, hoặc nút "Vị trí của tôi" ở góc bản đồ. Ảnh: thêm quán thì gửi kèm lúc tạo; sửa quán thì thêm / xoá có hiệu
+ * nằm đúng quán, nút "Vị trí của tôi" ở góc bản đồ, hoặc "Tìm địa chỉ này trên bản đồ"; lưu thì hỏi lại ghim (CT-03). Ảnh: thêm quán thì gửi kèm lúc tạo; sửa quán thì thêm / xoá có hiệu
  * lực ngay. Ô nhập theo kiểu Field có sẵn (icon trái, chữ gợi ý), không dùng kiểu nhãn nằm trên viền của mockup.
  */
 @Composable
@@ -668,6 +670,7 @@ fun StoreFormRoute(edit: Boolean, onBack: () -> Unit, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
     val s by vm.state.collectAsStateWithLifecycle()
     val c = BumpTheme.colors
+    val focus = LocalFocusManager.current // cất bàn phím để thấy bản đồ sau khi bấm tìm địa chỉ
     val locate = { scope.launch { LocationReader.current(context)?.let(vm::jumpTo) } }
     val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result.values.any { it }) locate()
@@ -688,7 +691,7 @@ fun StoreFormRoute(edit: Boolean, onBack: () -> Unit, onSaved: () -> Unit) {
     if (s.loading) return StatusScreen(title, null, loading = true, onBack = onBack)
     SellerScaffold(title, onBack) { w ->
         Field(s.name, { v -> vm.update { it.copy(name = v.take(255)) } }, R.string.storeform_name, BumpIcons.Storefront, 541)
-        Field(s.address, { v -> vm.update { it.copy(address = v.take(255)) } }, R.string.storeform_address, BumpIcons.Pin, 542)
+        Field(s.address, vm::setAddress, R.string.storeform_address, BumpIcons.Pin, 542)
         Field(s.phone, { v -> vm.update { it.copy(phone = v.take(20)) } }, R.string.storeform_phone, BumpIcons.HandPhone, 543, keyboard = KeyboardType.Phone)
         Row(horizontalArrangement = Arrangement.spacedBy(w * 0.03f)) {
             Field(s.openTime, { v -> vm.update { it.copy(openTime = v.take(5)) } }, R.string.storeform_open, BumpIcons.Clock, 544, Modifier.weight(1f), KeyboardType.Number, iconFill = c.turmeric)
@@ -696,7 +699,20 @@ fun StoreFormRoute(edit: Boolean, onBack: () -> Unit, onSaved: () -> Unit) {
         }
         Note(stringResource(R.string.storeform_hours_hint))
         SectionTitle(stringResource(R.string.storeform_location))
-        StoreLocationPicker(s.location, s.jump, vm::moveTo, { myLocation() }, Modifier.fillMaxWidth().height(w * 0.5f))
+        if (s.findingAddress) CircularProgressIndicator(color = c.turmeric)
+        else BumpTextLink(stringResource(R.string.storeform_find_address), { focus.clearFocus(); vm.findAddress(context.applicationContext) }, textSize = BumpScale.small())
+        s.addressErrorRes?.let { Text(stringResource(it), style = scaled(BumpScale.small(), FontWeight.SemiBold), color = c.brick) }
+        if (s.addressHits.isNotEmpty()) {
+            Note(stringResource(R.string.storeform_pick_address))
+            s.addressHits.forEach { hit ->
+                Text(
+                    hit.label, style = scaled(BumpScale.small(), FontWeight.SemiBold), color = c.ink,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { vm.pickAddress(hit) }.padding(vertical = 8.dp),
+                )
+                Divider()
+            }
+        }
+        StoreLocationPicker(s.location, s.jump, vm::moveTo, { myLocation() }, Modifier.fillMaxWidth().height(w * 0.75f))
         Note(stringResource(if (hasVietmapKey) R.string.storeform_location_hint else R.string.storeform_location_no_map))
         SectionTitle(stringResource(R.string.storeform_photos))
         val urls = if (edit) s.images.map { it.url } else s.newImageUrls
@@ -705,7 +721,21 @@ fun StoreFormRoute(edit: Boolean, onBack: () -> Unit, onSaved: () -> Unit) {
             onAdd = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, onRemove = vm::removePhoto,
         )
         s.errorRes?.let { Text(stringResource(it), style = scaled(BumpScale.small(), FontWeight.SemiBold), color = c.brick) }
-        BumpButton(stringResource(if (edit) R.string.settings_save else R.string.storeform_create), vm::save, Modifier.fillMaxWidth(), loading = s.saving)
+        BumpButton(stringResource(if (edit) R.string.settings_save else R.string.storeform_create), { vm.save() }, Modifier.fillMaxWidth(), loading = s.saving)
+    }
+    if (s.confirmPin) {
+        BumpDialog(
+            title = stringResource(R.string.storeform_confirm_title),
+            onDismiss = vm::closeConfirm,
+            confirmText = stringResource(R.string.storeform_confirm_ok),
+            onConfirm = { vm.save(pinChecked = true) },
+            dismissText = stringResource(R.string.storeform_confirm_back),
+        ) {
+            Text(
+                stringResource(R.string.storeform_confirm_body),
+                style = scaled(BumpScale.row(), FontWeight.Normal), color = c.ink, textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -753,6 +783,9 @@ private fun PickerMap(location: LatLng, jump: Int, onMove: (LatLng) -> Unit, mod
         val options = VietMapGLOptions.createFromAttributes(context).textureMode(true).foregroundLoadColor(c.indigo.toArgb())
         MapView(context, options).apply {
             onCreate(null)
+            // form cuộn dọc giành mất cử chỉ kéo bản đồ lên / xuống: chạm vào bản đồ thì form không cuộn
+            @SuppressLint("ClickableViewAccessibility") // không nuốt sự kiện, MapView vẫn tự xử lý chạm
+            setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
             getMapAsync { m ->
                 m.uiSettings.isRotateGesturesEnabled = false
                 m.uiSettings.isTiltGesturesEnabled = false

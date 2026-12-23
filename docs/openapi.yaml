@@ -6683,7 +6683,7 @@ paths:
         - name: "q"
           in: "query"
           required: false
-          description: "Tìm theo tên / địa chỉ."
+          description: "Tìm theo tên / địa chỉ. Chữ là tên món hoặc phần đầu tên món (vd Phở) thì tìm theo tên quán và quán bán món đó, không so địa chỉ."
           schema:
             type: "string"
             maxLength: 255

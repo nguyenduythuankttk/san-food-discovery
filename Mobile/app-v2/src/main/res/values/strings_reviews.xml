@@ -41,4 +41,5 @@
     <string name="cd_review_more">Tuỳ chọn đánh giá</string>
     <string name="cd_add_photo">Thêm ảnh</string>
     <string name="cd_remove_photo">Bỏ ảnh</string>
+    <string name="reviews_photos_limit">Mỗi đánh giá tối đa 5 ảnh, ảnh thừa đã được bỏ.</string>
 </resources>

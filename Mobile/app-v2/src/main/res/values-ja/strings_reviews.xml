@@ -40,4 +40,5 @@
     <string name="cd_review_more">レビューの操作</string>
     <string name="cd_add_photo">写真を追加</string>
     <string name="cd_remove_photo">写真を削除</string>
+    <string name="reviews_photos_limit">写真は1件につき5枚までです。超えた分は追加されませんでした。</string>
 </resources>

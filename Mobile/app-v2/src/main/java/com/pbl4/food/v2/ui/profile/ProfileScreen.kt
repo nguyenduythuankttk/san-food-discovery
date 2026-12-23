@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -61,7 +62,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import com.pbl4.food.v2.ui.i18n.pluralStringResource
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import com.pbl4.food.v2.ui.community.Reaction
+import com.pbl4.food.v2.ui.community.ReactionIcon
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -110,7 +114,7 @@ private fun ProfileTab.icon(): Int = when (this) {
 }
 
 @Immutable
-data class ProfilePost(val id: String, val imageUrl: String?, val reactions: Int)
+data class ProfilePost(val id: String, val imageUrl: String?, /** số lượt theo loại API ("love" -> 3) */ val reactions: Map<String, Int>)
 
 @Immutable
 data class BookDish(val label: String, val name: String, val foodId: Long?, val tried: Boolean, val lang: String = "vi")
@@ -338,7 +342,7 @@ private fun TabsRow(selected: ProfileTab, onTab: (ProfileTab) -> Unit, height: D
     Box(Modifier.fillMaxWidth().height(1.5.dp).background(c.ink))
 }
 
-/** Tab Bài đã đăng: lưới 3 cột tem vàng nghệ, nền trong xen kẽ đỏ gạch / vàng nghệ, tim + số lượt cảm xúc. */
+/** Tab Bài đã đăng: lưới 3 cột tem vàng nghệ, nền trong xen kẽ đỏ gạch / vàng nghệ, số lượt của từng loại cảm xúc đã có (chưa có: tim 0). */
 @Composable
 private fun PostsGrid(posts: List<ProfilePost>, w: Dp, onPost: (ProfilePost) -> Unit) {
     val c = BumpTheme.colors
@@ -355,9 +359,15 @@ private fun PostsGrid(posts: List<ProfilePost>, w: Dp, onPost: (ProfilePost) -> 
                                     if (post.imageUrl != null) RemoteImage(post.imageUrl, null, Modifier.fillMaxSize())
                                     else Box(Modifier.fillMaxSize().padding(10.dp), contentAlignment = Alignment.Center) { FoodSticker("", size = w * 0.18f) }
                                 }
-                                Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(painterResource(BumpIcons.Heart), contentDescription = null, tint = c.brick, modifier = Modifier.size(14.dp))
-                                    Text(" ${post.reactions}", style = BumpTheme.typography.caption, color = c.contentOn(inner))
+                                FlowRow(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Reaction.entries.filter { (post.reactions[it.api] ?: 0) > 0 }.ifEmpty { listOf(Reaction.Love) }.forEach { r ->
+                                        val label = stringResource(r.label)
+                                        val count = post.reactions[r.api] ?: 0
+                                        Row(Modifier.clearAndSetSemantics { contentDescription = "$label $count" }, verticalAlignment = Alignment.CenterVertically) {
+                                            ReactionIcon(r, 14.dp)
+                                            Text(" $count", style = BumpTheme.typography.caption, color = c.contentOn(inner))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -584,7 +594,7 @@ internal val PreviewProfile = ProfileUiState(
     favoriteStores = 8,
     postCount = 24,
     tab = ProfileTab.Book,
-    posts = (1..6).map { ProfilePost("p$it", null, listOf(24, 18, 9, 31, 12, 6)[it - 1]) },
+    posts = (1..6).map { ProfilePost("p$it", null, mapOf("love" to listOf(24, 18, 0, 31, 12, 0)[it - 1], "wow" to it - 1, "like" to it % 3)) },
     book = PreviewBookLabels.mapIndexed { i, (l, t) -> BookDish(l, l, i + 1L, t) } +
         (11..30).map { BookDish("x$it", "Món $it", null, false) },
     // tấm 1 check-in bằng quét (sticker món), tấm 2 bằng QR (tranh gánh hàng như mockup)

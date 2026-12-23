@@ -174,7 +174,7 @@ fun SignedOutRoot() {
                 }
                 otpEmail != null -> {
                     BackHandler { vm.backToForm() }
-                    OtpScreen(otpEmail, state.busy, state.errorRes, state.secondsLeft, onBack = vm::backToForm, onSubmit = vm::submit, onResend = vm::resend)
+                    OtpScreen(otpEmail, state.busy, state.errorRes, state.secondsLeft, onBack = vm::backToForm, onSubmit = vm::submit, onResend = vm::resend, noteRes = R.string.otp_reset_note)
                 }
                 else -> {
                     val leave = { vm.backToForm(); screen = "login" }
@@ -247,7 +247,7 @@ fun ProfileRoute(
                     favoriteStores = s.favoriteStores.size,
                     postCount = s.posts.size,
                     tab = s.tab,
-                    posts = s.posts.map { ProfilePost(it.id, it.images.firstOrNull(), it.reactionCount) },
+                    posts = s.posts.map { ProfilePost(it.id, it.images.firstOrNull(), it.reactions) },
                     book = buildBook(s.foods, s.tried),
                     postcards = buildPostcards(s.checkins, s.scans, s.foods),
                     scans = s.scans.take(50).map { it.toItem(s.foods) },

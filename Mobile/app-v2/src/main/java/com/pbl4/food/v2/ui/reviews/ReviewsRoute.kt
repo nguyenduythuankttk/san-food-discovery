@@ -172,18 +172,27 @@ class ReviewsViewModel : ViewModel() {
 
     /**
      * Ảnh vừa chọn: đọc + nén JPEG trên IO (vài giây với 5 ảnh lớn), trong lúc đó nút Gửi quay để ảnh không bị gửi thiếu.
-     * Quá 5 ảnh thì bỏ phần thừa (máy cũ không giới hạn được số ảnh chọn). [context]: application context.
+     * Quá 5 ảnh thì thôi đọc phần thừa và báo (máy cũ không giới hạn được số ảnh chọn). [context]: application context.
      */
     fun addPhotos(context: Context, uris: List<Uri>) {
         if (uris.isEmpty()) return
         val session = editorSession
         _state.update { it.copy(decoding = it.decoding + 1) }
         viewModelScope.launch {
-            val jpegs = uris.mapNotNull { readJpeg(context, it) }
+            val jpegs = mutableListOf<ByteArray>()
+            var tooMany = false
+            for (uri in uris) {
+                tooMany = addDraftPhotos(_state.value.draft.photos, jpegs).size >= REVIEW_MAX_PHOTOS
+                if (tooMany) break
+                readJpeg(context, uri)?.let(jpegs::add)
+            }
             _state.update {
                 val current = session == editorSession && it.editorOpen && !it.sending
-                val photos = if (current) (it.draft.photos + jpegs.map { j -> DraftPhoto(jpeg = j) }).take(REVIEW_MAX_PHOTOS) else it.draft.photos
-                it.copy(decoding = it.decoding - 1, draft = it.draft.copy(photos = photos))
+                val photos = if (current) addDraftPhotos(it.draft.photos, jpegs) else it.draft.photos
+                it.copy(
+                    decoding = it.decoding - 1, draft = it.draft.copy(photos = photos),
+                    messageRes = if (current && tooMany) R.string.reviews_photos_limit else it.messageRes,
+                )
             }
         }
     }
@@ -210,7 +219,7 @@ class ReviewsViewModel : ViewModel() {
             val saved = try {
                 val urls = draft.photos.map { photo ->
                     photo.url ?: AppGraph.posts.upload(photo.jpeg!!).also { url ->
-                        _state.update { st -> st.copy(draft = st.draft.copy(photos = st.draft.photos.map { if (it === photo) DraftPhoto(url = url) else it })) }
+                        _state.update { st -> st.copy(draft = st.draft.copy(photos = st.draft.photos.map { if (it === photo) DraftPhoto(url = url, jpeg = photo.jpeg) else it })) }
                     }
                 }
                 if (mine == null) AppGraph.reviews.create(target, id, draft.score, draft.comment, urls)
@@ -283,9 +292,13 @@ fun ReviewsRoute(
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     LaunchedEffect(s.messageRes) { s.messageRes?.let { toast(context, it); vm.consumeMessage() } }
-    // tối đa 5 ảnh mỗi lần chọn; còn ít chỗ hơn thì ViewModel bỏ phần thừa
+    // bộ chọn chỉ cho chọn số ảnh còn thiếu; máy không có Photo Picker thì ViewModel bỏ phần thừa
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(REVIEW_MAX_PHOTOS)) { uris ->
         vm.addPhotos(context.applicationContext, uris)
+    }
+    // còn 1 chỗ: bộ chọn nhiều ảnh bắt buộc giới hạn từ 2 trở lên
+    val pickOne = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        vm.addPhotos(context.applicationContext, listOfNotNull(uri))
     }
     val title = stringResource(R.string.reviews_title)
     val first = s.first
@@ -301,7 +314,11 @@ fun ReviewsRoute(
             onBack = vm::closeEditor,
             onScore = vm::setScore,
             onComment = vm::setComment,
-            onAddPhotos = { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            onAddPhotos = {
+                val left = REVIEW_MAX_PHOTOS - s.draft.photos.size
+                if (left > 1) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly, maxItems = left))
+                else pickOne.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
             onRemovePhoto = vm::removePhoto,
             onSubmit = vm::submit,
             nameLang = nameLang,

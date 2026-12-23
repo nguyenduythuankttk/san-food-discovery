@@ -71,13 +71,19 @@ import com.pbl4.food.v2.ui.theme.BumpTheme
 const val REVIEW_MAX_PHOTOS = 5
 const val REVIEW_MAX_LENGTH = 1000
 
-/** Ảnh trong màn viết đánh giá: [url] = ảnh đã có trên server (đang sửa), [jpeg] = ảnh mới chọn, tải lên lúc bấm Gửi. */
+/** Ảnh trong màn viết đánh giá: [url] = ảnh đã có trên server, [jpeg] = ảnh chọn từ máy, tải lên lúc bấm Gửi (tải xong có cả hai). */
 @Immutable
 class DraftPhoto(val url: String? = null, val jpeg: ByteArray? = null)
 
 /** Bản nháp đánh giá: [score] 0 = chưa chấm sao (chưa gửi được). */
 @Immutable
 data class ReviewDraft(val score: Int = 0, val comment: String = "", val photos: List<DraftPhoto> = emptyList())
+
+/** Thêm ảnh vừa chọn vào nháp: bỏ ảnh đã có (mở lại bộ chọn không nhớ ảnh cũ nên dễ chọn trùng), tối đa [REVIEW_MAX_PHOTOS]. */
+internal fun addDraftPhotos(current: List<DraftPhoto>, jpegs: List<ByteArray>): List<DraftPhoto> =
+    jpegs.fold(current) { photos, jpeg ->
+        if (photos.size >= REVIEW_MAX_PHOTOS || photos.any { it.jpeg?.contentEquals(jpeg) == true }) photos else photos + DraftPhoto(jpeg = jpeg)
+    }
 
 private val ScoreLabels = listOf(R.string.reviews_score_1, R.string.reviews_score_2, R.string.reviews_score_3, R.string.reviews_score_4, R.string.reviews_score_5)
 
