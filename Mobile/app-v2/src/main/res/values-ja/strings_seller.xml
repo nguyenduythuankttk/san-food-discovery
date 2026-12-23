@@ -72,6 +72,13 @@
     <string name="storeform_location_hint">ピンがお店の位置に来るように地図を動かしてください。</string>
     <string name="storeform_location_no_map">このバージョンでは地図を利用できません。店内で現在地を使用してください。</string>
     <string name="storeform_my_location">現在地</string>
+    <string name="storeform_find_address">この住所を地図で探す</string>
+    <string name="storeform_pick_address">正しい住所を選んでください：</string>
+    <string name="storeform_address_not_found">住所が見つかりません。区や市を追加するか、地図をお店まで動かしてください。</string>
+    <string name="storeform_confirm_title">ピンの位置は正しいですか？</string>
+    <string name="storeform_confirm_body">お客様は入力した住所ではなく、地図のピンの位置へ案内されます。</string>
+    <string name="storeform_confirm_ok">はい、保存する</string>
+    <string name="storeform_confirm_back">ピンを確認する</string>
     <string name="storeform_photos">お店の写真</string>
     <string name="storeform_add_photo">写真を追加</string>
     <string name="storeform_create">お店を追加</string>

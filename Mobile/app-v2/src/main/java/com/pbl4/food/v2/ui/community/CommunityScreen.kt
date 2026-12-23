@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.Color
 import com.pbl4.food.v2.ui.i18n.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -405,41 +407,43 @@ private fun PostCard(
             // 3 hình cảm xúc 0,13W, căn giữa, cách nhau 0,08W, không nền tròn; KHÔNG có số bình luận (mockup không có)
             // hộp bấm rộng 1,25 × hình -> trừ phần thừa 0,25 × 0,13W để khe giữa 2 HÌNH đúng 0,08W
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(w * 0.08f - w * 0.13f * 0.25f)) {
-                ReactionButton(Reaction.Love, post, onReact, w) {
-                    ColorIcon(BumpIcons.Heart, it, fill = c.brick)
-                }
-                ReactionButton(Reaction.Chili, post, onReact, w) {
-                    Image(painterResource(R.drawable.ic_chili), contentDescription = null, modifier = Modifier.size(it)) // lượt C
-                }
-                ReactionButton(Reaction.Like, post, onReact, w) {
-                    Image(painterResource(R.drawable.ic_thumb_up), contentDescription = null, modifier = Modifier.size(it)) // lượt C
-                }
+                Reaction.entries.forEach { ReactionButton(it, post, onReact, w) }
             }
         }
     }
 }
 
+/** Hình của từng cảm xúc (thẻ bài và lưới Bài đã đăng ở Hồ sơ). */
+@Composable
+internal fun ReactionIcon(reaction: Reaction, size: Dp) = when (reaction) {
+    Reaction.Love -> ColorIcon(BumpIcons.Heart, size, fill = BumpTheme.colors.brick)
+    Reaction.Chili -> Image(painterResource(R.drawable.ic_chili), contentDescription = null, modifier = Modifier.size(size)) // lượt C
+    Reaction.Like -> Image(painterResource(R.drawable.ic_thumb_up), contentDescription = null, modifier = Modifier.size(size)) // lượt C
+}
+
 /**
  * Nút cảm xúc: hình màu 0,13W, chưa chọn độ đậm 100%; đã chọn to lên 1,1 lần kèm vòng vàng nhạt mờ phía sau.
- * Không hiện số (mockup không có; số vẫn đọc cho trình đọc màn hình).
+ * Dưới hình là số lượt của loại đó, ai cũng thấy (APP-205; mockup không có số).
  */
 @Composable
-private fun ReactionButton(reaction: Reaction, post: FeedPost, onReact: (Reaction) -> Unit, w: Dp, image: @Composable (Dp) -> Unit) {
+private fun ReactionButton(reaction: Reaction, post: FeedPost, onReact: (Reaction) -> Unit, w: Dp) {
     val c = BumpTheme.colors
     val mine = post.myReaction == reaction.api
     val count = post.reactions[reaction.api] ?: 0
     val description = stringResource(reaction.label)
     val size = w * 0.13f
-    Box(
+    Column(
         Modifier
-            .size(max(size * 1.25f, 48.dp))
-            .clip(CircleShape)
+            .clip(BumpTheme.shapes.small)
             .clickable(role = Role.Button) { onReact(reaction) }
-            .semantics(mergeDescendants = true) { contentDescription = "$description $count" },
-        contentAlignment = Alignment.Center,
+            .clearAndSetSemantics { contentDescription = "$description $count"; selected = mine },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (mine) Box(Modifier.size(size * 1.25f).background(c.sun.copy(alpha = 0.35f), CircleShape))
-        image(if (mine) size * 1.1f else size)
+        Box(Modifier.size(max(size * 1.25f, 48.dp)), contentAlignment = Alignment.Center) {
+            if (mine) Box(Modifier.size(size * 1.25f).background(c.sun.copy(alpha = 0.35f), CircleShape))
+            ReactionIcon(reaction, if (mine) size * 1.1f else size)
+        }
+        Text("$count", style = scaled(BumpScale.small(), if (mine) FontWeight.Bold else FontWeight.SemiBold), color = c.ink)
     }
 }
 

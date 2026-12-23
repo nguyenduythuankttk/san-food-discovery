@@ -84,7 +84,7 @@ import com.pbl4.food.v2.ui.unknown.UnknownScreen
  * (bấm bài -> post). Thanh dưới: nhà -> home, la bàn -> regions, chat -> community, người -> profile.
  * 15 màn thêm theo bump-man-thieu-1..5: notifications | menu | compose | profile-footprints | profile-saved | profile-reposts |
  * search-none | suggest | forgot | login-error | error | loading | dlg-language | dlg-email | dlg-password | dlg-rotate | dlg-key |
- * dlg-logout | community-empty. A4: community (bài Minh Anh có ⋯) | post-mine.
+ * dlg-logout | community-empty | otp-reset | store-form (form Thêm quán thật: tìm địa chỉ, bản đồ, hộp hỏi ghim). A4: community (bài Minh Anh có ⋯) | post-mine.
  * Phần 2 (HOP-DONG-API mục 6, dữ liệu giả): phone-scan (camera thật + phiên giả chốt món) | phone-scan-fail (phiên giả
  * hết giờ -> Trang 7) | phone-mid (trạng thái giữa phiên, không bật camera) | phone-ask | phone-ask-many | checkin-moment |
  * camera-denied | qr-checkin (đã check-in trước) | qr-far (ở xa quán) | qr-moment (QR lần đầu -> khoảnh khắc -> Trang 9).
@@ -293,6 +293,8 @@ class DebugScreensActivity : ComponentActivity() {
                         BackHandler { screen = "register" }
                         OtpScreen("minhanh@gmail.com", false, null, 45, onBack = { screen = "register" }, onSubmit = {}, onResend = {})
                     }
+                    "otp-reset" -> OtpScreen("minhanh@gmail.com", false, null, 45, onBack = { screen = "forgot" }, onSubmit = {}, onResend = {}, noteRes = com.pbl4.food.v2.R.string.otp_reset_note)
+                    "store-form" -> com.pbl4.food.v2.ui.seller.StoreFormRoute(edit = false, onBack = { screen = "home" }, onSaved = { screen = "home" })
                     "settings" -> SettingsScreen(PreviewSettings.copy(language = languageSelection()), onBack = { screen = "profile" }, onLanguage = { screen = "dlg-language" }, onRotateKey = {}, onChangeEmail = { screen = "otp" }, onChangePassword = {}, onLogout = {}, onPrivacy = {}, onSelectTab = debugTab)
                     "search" -> SearchScreen(PreviewSearch, onBack = { screen = "home" }, onQuery = {}, onToggleFoods = {}, onToggleStores = {}, onFood = { screen = "detail" }, onStore = { screen = "store-card" }, onScanQr = { screen = "qr" }, onSelectTab = debugTab)
                     "qr" -> QrScreen(QrUiState(resultName = "Bún bò mụ Rơi"), onBack = { screen = "search" }, onScan = {}, onOpenResult = { screen = "store-card" })

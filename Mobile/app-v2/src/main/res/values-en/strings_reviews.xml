@@ -43,4 +43,5 @@
     <string name="cd_review_more">Review options</string>
     <string name="cd_add_photo">Add photo</string>
     <string name="cd_remove_photo">Remove photo</string>
+    <string name="reviews_photos_limit">Up to 5 photos per review. Extra photos were left out.</string>
 </resources>

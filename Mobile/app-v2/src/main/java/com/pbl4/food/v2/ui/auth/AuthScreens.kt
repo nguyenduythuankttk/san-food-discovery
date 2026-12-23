@@ -238,6 +238,8 @@ fun OtpScreen(
     onSubmit: (String) -> Unit,
     onResend: () -> Unit,
     modifier: Modifier = Modifier,
+    /** câu nhỏ dưới ô mã (Quên mật khẩu: email chưa chắc có tài khoản, server cố ý không cho biết) */
+    noteRes: Int? = null,
 ) {
     val c = BumpTheme.colors
     var code by rememberSaveable { mutableStateOf("") }
@@ -254,6 +256,7 @@ fun OtpScreen(
         // chỉ nhận số 0–9 (dán "12ab56" bị bỏ qua, không gửi); đủ 6 số thì tự gửi
         OtpBoxes(code, { if (it.length <= 6 && it.all { ch -> ch in '0'..'9' }) { code = it; if (it.length == 6) onSubmit(it) } }, w)
         ErrorLine(errorRes, Modifier.bringIntoViewRequester(errorView))
+        noteRes?.let { Text(stringResource(it), style = scaled(BumpScale.small(), FontWeight.Normal), color = c.ink, textAlign = TextAlign.Center) }
         if (busy) CircularProgressIndicator(color = c.turmeric)
         else BumpButton(stringResource(R.string.otp_confirm), { onSubmit(code) }, Modifier.fillMaxWidth().height(w * 0.18f), textSize = BumpScale.sp(0.085f, 26f, 34f))
         if (secondsLeft > 0) {

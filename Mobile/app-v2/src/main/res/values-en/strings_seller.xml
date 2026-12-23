@@ -73,6 +73,13 @@
     <string name="storeform_location_hint">Move the map until the pin is at your place.</string>
     <string name="storeform_location_no_map">Maps are unavailable in this build. Use your current location while at the place.</string>
     <string name="storeform_my_location">My location</string>
+    <string name="storeform_find_address">Find this address on the map</string>
+    <string name="storeform_pick_address">Choose the right address:</string>
+    <string name="storeform_address_not_found">Address not found. Add the ward and city, or drag the map to your place.</string>
+    <string name="storeform_confirm_title">Is the pin in the right place?</string>
+    <string name="storeform_confirm_body">Customers are guided to the pin on the map, not to the address you typed.</string>
+    <string name="storeform_confirm_ok">Yes, save</string>
+    <string name="storeform_confirm_back">Check the pin</string>
     <string name="storeform_photos">Place photos</string>
     <string name="storeform_add_photo">Add photo</string>
     <string name="storeform_create">Add place</string>

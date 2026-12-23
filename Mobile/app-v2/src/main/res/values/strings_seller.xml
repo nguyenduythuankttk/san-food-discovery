@@ -76,6 +76,13 @@
     <string name="storeform_location_hint">Kéo bản đồ cho ghim nằm đúng chỗ quán.</string>
     <string name="storeform_location_no_map">Bản build này chưa có bản đồ: dùng vị trí của tôi khi đứng tại quán.</string>
     <string name="storeform_my_location">Vị trí của tôi</string>
+    <string name="storeform_find_address">Tìm địa chỉ này trên bản đồ</string>
+    <string name="storeform_pick_address">Chọn đúng địa chỉ của quán:</string>
+    <string name="storeform_address_not_found">Không tìm thấy địa chỉ này. Ghi thêm phường, thành phố, hoặc kéo bản đồ tới quán.</string>
+    <string name="storeform_confirm_title">Ghim đúng chỗ quán chưa?</string>
+    <string name="storeform_confirm_body">Khách tìm đường theo ghim trên bản đồ, không theo địa chỉ bạn gõ.</string>
+    <string name="storeform_confirm_ok">Đúng rồi, lưu</string>
+    <string name="storeform_confirm_back">Xem lại ghim</string>
     <string name="storeform_photos">Ảnh quán</string>
     <string name="storeform_add_photo">Thêm ảnh</string>
     <string name="storeform_create">Thêm quán</string>

@@ -88,6 +88,7 @@ strings_auth.xml	#	 Đồng hồ chờ gửi lại mã: "0:45"
 strings_auth.xml	otp_timer	%1$d:%2$02d	%1$d:%2$02d	%1$d:%2$02d		app	D1: đồng hồ, giữ nguyên	0	
 strings_auth.xml	otp_resend	Gửi lại mã	Resend code	コードを再送		app		0	
 strings_auth.xml	otp_need_six	Nhập đủ 6 số nhé.	Please enter all 6 digits.	6桁すべて入力してください。		app		0	
+strings_auth.xml	otp_reset_note	Nếu email này có tài khoản, mã sẽ tới trong ít phút. Không thấy thì xem thư rác, hoặc đăng ký tài khoản mới.	If this email has an account, the code will arrive in a few minutes. If not, check your spam folder or create a new account.	このメールにアカウントがあれば、数分以内にコードが届きます。届かない場合は迷惑メールを確認するか、新規登録してください。		app	Quên mật khẩu, màn nhập mã: không nói email có tài khoản hay không (ASVS 6.3.8)	0	
 strings_auth.xml	#	 Mô tả cho trình đọc màn hình 							
 strings_auth.xml	cd_otp_input	Ô nhập mã 6 số	6-digit code field	6桁のコード入力欄		app		0	
 strings_common.xml	#!	 Chuỗi dùng chung của các thành phần (hộp thoại, thông báo). Bản gốc tiếng Việt. 							
@@ -497,6 +498,13 @@ strings_seller.xml	storeform_location	Vị trí quán	Place location	お店の�
 strings_seller.xml	storeform_location_hint	Kéo bản đồ cho ghim nằm đúng chỗ quán.	Move the map until the pin is at your place.	ピンがお店の位置に来るように地図を動かしてください。		app		0	
 strings_seller.xml	storeform_location_no_map	Bản build này chưa có bản đồ: dùng vị trí của tôi khi đứng tại quán.	Maps are unavailable in this build. Use your current location while at the place.	このバージョンでは地図を利用できません。店内で現在地を使用してください。		app		0	
 strings_seller.xml	storeform_my_location	Vị trí của tôi	My location	現在地		app		0	
+strings_seller.xml	storeform_find_address	Tìm địa chỉ này trên bản đồ	Find this address on the map	この住所を地図で探す		app	link dưới ô Địa chỉ	0	
+strings_seller.xml	storeform_pick_address	Chọn đúng địa chỉ của quán:	Choose the right address:	正しい住所を選んでください：		app		0	
+strings_seller.xml	storeform_address_not_found	Không tìm thấy địa chỉ này. Ghi thêm phường, thành phố, hoặc kéo bản đồ tới quán.	Address not found. Add the ward and city, or drag the map to your place.	住所が見つかりません。区や市を追加するか、地図をお店まで動かしてください。		app		0	
+strings_seller.xml	storeform_confirm_title	Ghim đúng chỗ quán chưa?	Is the pin in the right place?	ピンの位置は正しいですか？		app		0	
+strings_seller.xml	storeform_confirm_body	Khách tìm đường theo ghim trên bản đồ, không theo địa chỉ bạn gõ.	Customers are guided to the pin on the map, not to the address you typed.	お客様は入力した住所ではなく、地図のピンの位置へ案内されます。		app		0	
+strings_seller.xml	storeform_confirm_ok	Đúng rồi, lưu	Yes, save	はい、保存する		app		0	
+strings_seller.xml	storeform_confirm_back	Xem lại ghim	Check the pin	ピンを確認する		app		0	
 strings_seller.xml	storeform_photos	Ảnh quán	Place photos	お店の写真		app		0	
 strings_seller.xml	storeform_add_photo	Thêm ảnh	Add photo	写真を追加		app		0	
 strings_seller.xml	storeform_create	Thêm quán	Add place	お店を追加		app		0	
@@ -578,4 +586,5 @@ strings_reviews.xml	cd_reviews_store	Đánh giá quán	Place reviews	お店の�
 strings_reviews.xml	cd_review_more	Tuỳ chọn đánh giá	Review options	レビューの操作		app	nút ⋯ trên đánh giá của mình	0	
 strings_reviews.xml	cd_add_photo	Thêm ảnh	Add photo	写真を追加		app		0	
 strings_reviews.xml	cd_remove_photo	Bỏ ảnh	Remove photo	写真を削除		app		0	
+strings_reviews.xml	reviews_photos_limit	Mỗi đánh giá tối đa 5 ảnh, ảnh thừa đã được bỏ.	Up to 5 photos per review. Extra photos were left out.	写真は1件につき5枚までです。超えた分は追加されませんでした。		app	toast khi chọn quá 5 ảnh	0	
 strings_app.xml	common_load_more	Xem thêm	Load more	もっと見る		app	Phân trang bảng tin và bình luận	0	

@@ -19,6 +19,7 @@
     <string name="otp_timer">%1$d:%2$02d</string>
     <string name="otp_resend">コードを再送</string>
     <string name="otp_need_six">6桁すべて入力してください。</string>
+    <string name="otp_reset_note">このメールにアカウントがあれば、数分以内にコードが届きます。届かない場合は迷惑メールを確認するか、新規登録してください。</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="cd_otp_input">6桁のコード入力欄</string>
 </resources>
