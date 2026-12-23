@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Gợi ý quán cho món vừa nhận diện (A11). API N8 của máy B (PR #31): `GET /foods/:id/recommend-stores?lat=&lng=&limit=`,
+ * Gợi ý quán cho món vừa nhận diện (A11). API N8 của máy B (PR #31): `POST /foods/:id/recommend-stores`,
  * công khai, không cần đăng nhập; công thức + bảng tính tay ở `docs/goi-y-quan.txt`, mô tả trường ở `docs/openapi.yaml`.
  * Server xếp sẵn (quán đang mở trước, điểm cao trước, gần trước): app giữ nguyên thứ tự, không tự xếp lại.
  */
@@ -60,12 +60,16 @@ internal fun parseRecommendation(o: JSONObject): Recommendation {
 }
 
 /**
- * Đường dẫn API. Toạ độ chỉ gửi khi có đủ cả 2 (thiếu 1 thì server trả 400). limit 1..20 (giới hạn của server).
+ * Body JSON. Vị trí đi trong body, không để trên URL: URL dễ bị proxy và công cụ xem request giữ lại (ASVS 14.2.1).
+ * Toạ độ chỉ gửi khi có đủ cả 2 (thiếu 1 thì server trả 400). limit 1..20 (giới hạn của server).
  * Ngôn ngữ đi theo header Accept-Language của HttpClient (A7), không cần `?lang=`.
  */
-internal fun recommendPath(foodId: Long, latitude: Double?, longitude: Double?, limit: Int): String {
-    val location = if (latitude != null && longitude != null) "&lat=$latitude&lng=$longitude" else ""
-    return "/foods/$foodId/recommend-stores?limit=${limit.coerceIn(1, 20)}$location"
+internal fun recommendBody(latitude: Double?, longitude: Double?, limit: Int): Map<String, Any> = buildMap {
+    put("limit", limit.coerceIn(1, 20))
+    if (latitude != null && longitude != null) {
+        put("lat", latitude)
+        put("lng", longitude)
+    }
 }
 
 interface RecommendRepo {
@@ -80,7 +84,7 @@ interface RecommendRepo {
 /** Gọi API thật (mặc định; `-PfakeApi=true` để dùng dữ liệu giả). */
 class ApiRecommendRepo(private val http: HttpClient) : RecommendRepo {
     override suspend fun recommend(foodId: Long, latitude: Double?, longitude: Double?, limit: Int): Recommendation =
-        parseRecommendation(http.call("GET", recommendPath(foodId, latitude, longitude, limit)) as JSONObject)
+        parseRecommendation(http.call("POST", "/foods/$foodId/recommend-stores", JSONObject(recommendBody(latitude, longitude, limit))) as JSONObject)
 }
 
 /**

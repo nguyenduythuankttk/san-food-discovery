@@ -326,6 +326,10 @@ func (h *Handler) AdminList(c *gin.Context) {
 		respondError(c, err)
 		return
 	}
+	for i := range res.Items { // trang quản trị chỉ cần món, ảnh, máy, giờ: không đưa ra ai quét, ở đâu
+		it := &res.Items[i]
+		it.UserID, it.Latitude, it.Longitude = nil, nil, nil
+	}
 	c.JSON(http.StatusOK, res)
 }
 

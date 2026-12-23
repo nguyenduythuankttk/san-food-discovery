@@ -1,4 +1,4 @@
-FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 COPY requirements-headless.txt .
@@ -14,4 +14,5 @@ RUN mkdir -p /data/base && chown -R nobody /data
 ENV AI_DATA_DIR=/data
 USER nobody
 EXPOSE 8001
-CMD ["python", "server.py"]
+# trong container phải nghe mọi card mạng thì container Go mới gọi được; khoá AI_INTERNAL_KEY lấy từ docker-compose.yml
+CMD ["python", "server.py", "--host", "0.0.0.0"]

@@ -22,20 +22,14 @@ func (r *Reponsitory) Create(str *Store) error {
 	return r.db.Create(str).Error
 }
 
-// visible: quán không bị ẩn vì điểm thấp (mọi danh sách công khai)
+// visible: quán không bị admin ẩn (mọi danh sách công khai)
 func visible(tx *gorm.DB) *gorm.DB { return tx.Where("hidden_at IS NULL") }
 
-// filter: hidden = nil chỉ quán đang hiện (công khai); admin truyền false = mọi quán, true = chỉ quán bị ẩn
-func (r *Reponsitory) filter(q string, hidden *bool, foodIDs ...uint) *gorm.DB {
-	tx := r.db.Model(&Store{})
+// filter: scope chọn quán được thấy (visible cho danh sách công khai; admin xem AdminList)
+func (r *Reponsitory) filter(q string, scope func(*gorm.DB) *gorm.DB, foodIDs ...uint) *gorm.DB {
+	tx := scope(r.db.Model(&Store{}))
 	if len(foodIDs) > 0 && foodIDs[0] != 0 {
 		tx = tx.Where("store_id IN (?)", r.db.Table("menus").Select("store_id").Where("food_id = ?", foodIDs[0]))
-	}
-	switch {
-	case hidden == nil:
-		tx = visible(tx)
-	case *hidden:
-		tx = tx.Where("hidden_at IS NOT NULL")
 	}
 	if q != "" {
 		p := like.Contains(q)
@@ -50,13 +44,13 @@ func (r *Reponsitory) FindByID(id uint) (*Store, error) {
 	}
 	return &st, nil
 }
-func (r *Reponsitory) List(q string, hidden *bool, offset int, limit int, foodIDs ...uint) ([]Store, int64, error) {
+func (r *Reponsitory) List(q string, scope func(*gorm.DB) *gorm.DB, offset int, limit int, foodIDs ...uint) ([]Store, int64, error) {
 	var total int64
-	if err := r.filter(q, hidden, foodIDs...).Count(&total).Error; err != nil {
+	if err := r.filter(q, scope, foodIDs...).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var stores []Store
-	tx := r.filter(q, hidden, foodIDs...)
+	tx := r.filter(q, scope, foodIDs...)
 	if len(foodIDs) > 0 && foodIDs[0] != 0 {
 		// Giữ quán đã hết món trong kết quả. Chỉ cần một cỡ còn bán để đánh dấu còn món.
 		tx = tx.Select("stores.*, EXISTS (SELECT 1 FROM menus m WHERE m.store_id = stores.store_id AND m.food_id = ? AND m.is_available = ?) AS food_available", foodIDs[0], true)
@@ -78,7 +72,7 @@ func (r *Reponsitory) Nearby(foodID uint) ([]Store, error) {
 }
 
 // Update ghi thông tin quán; chủ quán, trạng thái ẩn, điểm do chỗ khác ghi riêng nên không ghi đè
-// (tool quét ẩn quán đúng lúc chủ quán đang sửa thì quán vẫn bị ẩn).
+// (admin ẩn quán đúng lúc chủ quán đang sửa thì quán vẫn bị ẩn).
 func (r *Reponsitory) Update(st *Store) error {
 	return r.db.Omit("Images", "Rating", "RatingCount", "OwnerID", "OwnerCreated", "HiddenAt", "ScanExemptUntil").Save(st).Error
 }

@@ -12,7 +12,7 @@
     <string name="register_button">Sign up</string>
     <string name="register_name_short">Name needs at least 3 characters.</string>
     <string name="register_email_invalid">Email address isn\'t valid.</string>
-    <string name="register_password_short">Password needs at least 6 characters.</string>
+    <string name="register_password_short">Password needs at least 8 characters.</string>
     <string name="otp_title">Verify</string>
     <string name="otp_confirm">Confirm</string>
     <!-- Đồng hồ chờ gửi lại mã: "0:45" -->

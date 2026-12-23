@@ -5,10 +5,18 @@
 # db/mongo/pbl4.archive.gz nếu có. Nạp lại từ đầu: docker compose down -v (XOÁ hết dữ liệu trong Docker).
 name: pbl4
 
+# Mặc định Docker giữ log không giới hạn: đầy đĩa thì MySQL, MongoDB dừng. Mỗi container giữ tối đa 5 file 10 MB.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   mysql:
-    image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     restart: unless-stopped
+    logging: *logging
     command: --default-time-zone=+07:00
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?}
@@ -27,8 +35,9 @@ services:
       retries: 60
 
   mongo:
-    image: mongo:7@sha256:32979a1189dfdc44da3f5ed40d910495f5ad8f6f7f77556646f890a30b2d3f56
+    image: mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208
     restart: unless-stopped
+    logging: *logging
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?}
@@ -45,18 +54,22 @@ services:
   ai:
     build: AI/ai-service
     restart: unless-stopped
+    logging: *logging
     environment:
       # train thêm món: version model, ảnh huấn luyện, đặc trưng, lượt train nằm trong volume (build lại image không mất)
       AI_DATA_DIR: /data
+      # khoá chung với api (api đọc cùng biến trong .env). Trống: vẫn nhận diện món được, train / đổi model bị từ chối
+      AI_INTERNAL_KEY: ${AI_INTERNAL_KEY:-}
     volumes:
       - ai_data:/data
     ports:
-      # AI KHÔNG có xác thực (route /samples, /train, /models xoá ảnh / đổi model): chỉ mở cho chính máy này
+      # chỉ mở cho chính máy này: khoá AI_INTERNAL_KEY không thay được phân quyền admin của Go
       - "127.0.0.1:${AI_PORT:-8001}:8001"
 
   api:
     build: Server
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment:
       # địa chỉ trong mạng Docker, thắng giá trị cùng tên trong .env
@@ -68,6 +81,9 @@ services:
       AI_URL: http://ai:8001
       TZ: Asia/Ho_Chi_Minh
       GIN_MODE: release
+      # chỉ ngrok nằm trong mạng tunnel: tin header X-Forwarded-For của ngrok để biết IP khách thật, không tin máy trong LAN
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-10.231.77.0/24}
+    networks: [default, tunnel]
     ports:
       - "${API_PORT:-8080}:8080"
     volumes:
@@ -86,22 +102,31 @@ services:
         VITE_AI_URL: ${VITE_AI_URL:-}
         VITE_APP_DOWNLOAD_URL: ${VITE_APP_DOWNLOAD_URL:-}
     restart: unless-stopped
+    logging: *logging
     ports:
       - "${WEB_PORT:-8000}:80"
 
   # Đường hầm ngrok cho app ngoài LAN (4G...): https://${NGROK_DOMAIN} → api. Chỉ chạy khi bật profile ngrok
   # (COMPOSE_PROFILES=ngrok trong .env, hoặc docker compose --profile ngrok up -d). Xem request: http://localhost:4040
   ngrok:
-    image: ngrok/ngrok:3@sha256:12a5c331cf3698cafcabe7ea799ddf12b03bbaca167799f69f4c3ad5d3b600d3
+    image: ngrok/ngrok:3@sha256:4df1fd68f6dfbcea2e43febba850269c308ae5cae6bc4f64486d17e818e39bb9
     profiles: [ngrok]
     restart: unless-stopped
+    logging: *logging
     command: http api:8080 --url=${NGROK_DOMAIN:-}
+    networks: [tunnel]
     environment:
       NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
     ports:
       - "127.0.0.1:4040:4040"
     depends_on:
       - api
+
+networks:
+  tunnel:
+    ipam:
+      config:
+        - subnet: 10.231.77.0/24
 
 volumes:
   mysql:

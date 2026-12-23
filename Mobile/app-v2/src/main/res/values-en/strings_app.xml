@@ -28,7 +28,11 @@
     <string name="error_otp_invalid">The code is wrong or has expired.</string>
     <string name="error_otp_too_soon">A code was just sent. Wait 1 minute before sending again.</string>
     <string name="error_password_too_long">Password is too long.</string>
+    <string name="error_password_common">Mật khẩu này quá phổ biến, dễ bị đoán. Hãy chọn mật khẩu khác.</string>
+    <string name="error_password_admin">Mật khẩu quản trị cần ít nhất 12 ký tự.</string>
+    <string name="error_totp">Tài khoản quản trị bật xác thực 2 lớp chỉ đăng nhập được ở trang quản trị.</string>
     <string name="error_too_far">You\'re too far from the store to check in (you need to be within 100 m).</string>
+    <string name="error_checkin_travel">Vị trí này quá xa lần check-in trước. Bạn thử lại sau.</string>
     <string name="error_qr_invalid">This store QR code is wrong or out of date.</string>
     <string name="error_scan_session">The scan session has ended. Please scan again.</string>
     <string name="error_claim_invalid">This code is invalid or expired. Scan the dish again at the kiosk to get a new code.</string>

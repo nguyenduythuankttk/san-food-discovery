@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/ratelimit"
 )
 
 type providerFunc func(context.Context, string, string, string) (string, error)
@@ -78,18 +81,18 @@ func TestServiceOrderingCacheFailuresAndLanguageIsolation(t *testing.T) {
 		return target + ":" + text, nil
 	}))
 	r := Request{"vi", "en", []string{"second", "first", "failure", "second"}}
-	out := s.Translate(context.Background(), r)
+	out := s.Translate(context.Background(), "", r)
 	if *out[0] != "en:second" || *out[1] != "en:first" || out[2] != nil || *out[3] != "en:second" {
 		t.Fatalf("bad output %v", out)
 	}
 	if calls.Load() != 3 {
 		t.Fatalf("duplicate request was not deduplicated: %d", calls.Load())
 	}
-	s.Translate(context.Background(), r)
+	s.Translate(context.Background(), "", r)
 	if calls.Load() != 4 {
 		t.Fatalf("success was not cached or failure was cached: %d", calls.Load())
 	}
-	s.Translate(context.Background(), Request{"vi", "ja", []string{"first"}})
+	s.Translate(context.Background(), "", Request{"vi", "ja", []string{"first"}})
 	if calls.Load() != 5 {
 		t.Fatal("cache leaked another target language")
 	}
@@ -106,7 +109,7 @@ func TestServiceBoundsCacheAndDoesNotCacheOriginal(t *testing.T) {
 	}))
 	s.capacity = 1
 	for _, text := range []string{"a", "b", "a", "original", "original"} {
-		s.Translate(context.Background(), Request{"vi", "en", []string{text}})
+		s.Translate(context.Background(), "", Request{"vi", "en", []string{text}})
 	}
 	if calls.Load() != 5 || len(s.cache) != 1 {
 		t.Fatalf("cache bounds/original: calls %d len %d", calls.Load(), len(s.cache))
@@ -132,7 +135,7 @@ func TestServiceDeduplicatesConcurrentRequestsAndCancels(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			out := s.Translate(context.Background(), Request{"vi", "en", []string{"same"}})
+			out := s.Translate(context.Background(), "", Request{"vi", "en", []string{"same"}})
 			if out[0] == nil {
 				t.Error("translation missing")
 			}
@@ -146,7 +149,7 @@ func TestServiceDeduplicatesConcurrentRequestsAndCancels(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	out := s.Translate(ctx, Request{"vi", "ja", []string{"cancel"}})
+	out := s.Translate(ctx, "", Request{"vi", "ja", []string{"cancel"}})
 	if out[0] != nil {
 		t.Fatal("cancelled request returned translation")
 	}
@@ -319,10 +322,15 @@ func TestHandlerPublicContractValidationAndRateLimit(t *testing.T) {
 		return "translated " + text, nil
 	})))
 	r := gin.New()
+	r.SetTrustedProxies([]string{"192.0.2.1"}) // địa chỉ người gọi trong httptest
 	r.POST("/api/v1/translations", h.Translate)
+	forwarded := ""
 	call := func(body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/api/v1/translations", strings.NewReader(body))
+		if forwarded != "" {
+			req.Header.Set("X-Forwarded-For", forwarded)
+		}
 		req.Header.Set("Content-Type", "application/json")
 		r.ServeHTTP(w, req)
 		return w
@@ -341,6 +349,48 @@ func TestHandlerPublicContractValidationAndRateLimit(t *testing.T) {
 	h.mu.Unlock()
 	if w := call(`{"source":"vi","target":"en","texts":["a"]}`); w.Code != 429 {
 		t.Fatalf("rate limit %d", w.Code)
+	}
+	// sau proxy tin cậy: mỗi máy khách có hạn mức riêng, không dùng chung hạn mức của proxy
+	forwarded = "203.0.113.5"
+	if w := call(`{"source":"vi","target":"en","texts":["a"]}`); w.Code != 200 {
+		t.Fatalf("khách khác sau cùng proxy bị chặn lây: %d", w.Code)
+	}
+}
+
+// API này không cần đăng nhập: gửi phần thân nhỏ giọt không được giữ hết 16 chỗ dịch, và cả dải IPv6 /64 của một nhà mạng
+// cấp cho 1 máy tính là 1 khách.
+func TestHandlerSlowBodiesAndIPv6(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := NewHandler(NewService(providerFunc(func(_ context.Context, _, _, text string) (string, error) { return text, nil })))
+	r := gin.New()
+	r.POST("/t", h.Translate)
+	call := func(ip string, body io.Reader) int {
+		req := httptest.NewRequest("POST", "/t", body)
+		req.RemoteAddr = "[" + ip + "]:1234"
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+	const ok = `{"source":"vi","target":"en","texts":["a"]}`
+	reading := make(chan struct{}, 16)
+	for i := range 16 {
+		body, w := io.Pipe()
+		t.Cleanup(func() { w.Close() })
+		go call(fmt.Sprintf("2001:db8:%d::1", i), body)
+		go func() { w.Write([]byte(`{`)); reading <- struct{}{} }() // Write trả về khi server đã đọc
+	}
+	for range 16 {
+		<-reading
+	}
+	if code := call("2001:db8:99::1", strings.NewReader(ok)); code != 200 {
+		t.Errorf("16 nguoi gui nho giot, nguoi thu 17: %d", code)
+	}
+	got := map[int]int{}
+	for i := range 70 {
+		got[call(fmt.Sprintf("2001:db8:7:7::%x", i+1), strings.NewReader(ok))]++
+	}
+	if got[429] < 5 {
+		t.Errorf("70 lan goi tu 1 dai /64: %v, muon bi chan sau 60", got)
 	}
 }
 
@@ -386,11 +436,11 @@ func TestServiceRejectsCorruptPlaceholdersWithoutCaching(t *testing.T) {
 				return "Code sent to ZXQPH0QXZ", nil
 			}))
 			req := Request{"vi", "en", []string{"Đã gửi mã đến ZXQPH0QXZ"}}
-			if out := s.Translate(context.Background(), req); out[0] != nil {
+			if out := s.Translate(context.Background(), "", req); out[0] != nil {
 				t.Fatal("corrupt placeholder accepted")
 			}
 			for i := 0; i < 2; i++ {
-				out := s.Translate(context.Background(), req)
+				out := s.Translate(context.Background(), "", req)
 				if out[0] == nil || *out[0] != "Code sent to ZXQPH0QXZ" {
 					t.Fatal("retry failed or corrupt result was cached")
 				}
@@ -405,5 +455,48 @@ func TestServiceRejectsCorruptPlaceholdersWithoutCaching(t *testing.T) {
 	}
 	if preservesMarkers("No placeholders", "Unexpected ZXQPH0QXZ") {
 		t.Fatal("invented placeholder accepted")
+	}
+}
+
+// Khách chưa đăng nhập gọi được POST /translations, mỗi ký tự gửi Google là tiền: 1 người gửi dồn thì chỉ hết phần của họ,
+// và nhiều người cùng dồn cũng không vượt trần cả server trong ngày. Quá thì app giữ chữ gốc (null).
+func TestDailyCharacterBudget(t *testing.T) {
+	budget = ratelimit.New()
+	t.Cleanup(func() { budget = ratelimit.New() })
+	now := time.Now()
+	budget.Now = func() time.Time { return now }
+	var paid atomic.Int64
+	svc := NewService(providerFunc(func(_ context.Context, _, _, text string) (string, error) {
+		paid.Add(int64(utf8.RuneCountInString(text)))
+		return "ok", nil
+	}))
+	sent := 0
+	send := func(caller string) (translated bool) {
+		sent++
+		text := fmt.Sprintf("%06d", sent) + strings.Repeat("ă", 2990) // chữ mới nên không lấy được từ bộ nhớ đệm
+		return svc.Translate(context.Background(), caller, Request{"vi", "en", []string{text}})[0] != nil
+	}
+	flood := func(caller string) int64 {
+		before := paid.Load()
+		for range 300 {
+			send(caller)
+		}
+		return paid.Load() - before
+	}
+	if n := flood("1.1.1.1"); n == 0 || n > callerDaily {
+		t.Fatalf("1 nguoi dich duoc %d ky tu, muon toi da %d", n, callerDaily)
+	}
+	if !send("2.2.2.2") {
+		t.Fatal("nguoi khac bi chan lay")
+	}
+	for i := range 10 {
+		flood(fmt.Sprint("9.9.9.", i))
+	}
+	if n := paid.Load(); n > serverDaily {
+		t.Fatalf("ca server dich %d ky tu, muon toi da %d", n, serverDaily)
+	}
+	now = now.Add(24 * time.Hour)
+	if !send("1.1.1.1") {
+		t.Fatal("hom sau van bi chan")
 	}
 }

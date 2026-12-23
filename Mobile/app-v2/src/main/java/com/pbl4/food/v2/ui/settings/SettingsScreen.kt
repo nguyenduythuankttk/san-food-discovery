@@ -75,6 +75,7 @@ import com.pbl4.food.v2.ui.components.BumpIcons
 import com.pbl4.food.v2.ui.components.BumpOutlineButton
 import com.pbl4.food.v2.ui.components.BumpTab
 import com.pbl4.food.v2.ui.components.BumpTextField
+import com.pbl4.food.v2.ui.components.BumpTextLink
 import com.pbl4.food.v2.ui.components.HeaderAction
 import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.paperGrain
@@ -109,6 +110,7 @@ fun SettingsScreen(
     onChangeEmail: () -> Unit,
     onChangePassword: () -> Unit,
     onLogout: () -> Unit,
+    onPrivacy: () -> Unit,
     onSelectTab: (BumpTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -209,6 +211,7 @@ fun SettingsScreen(
                     ) {
                         Text(stringResource(R.string.settings_logout), style = rowText().copy(fontWeight = FontWeight.Bold), color = c.brick)
                     }
+                    BumpTextLink(stringResource(R.string.settings_privacy), onPrivacy, Modifier.align(Alignment.CenterHorizontally), textSize = BumpScale.small())
                     state.serverUrl?.let {
                         Text(stringResource(R.string.login_server, it), style = BumpTheme.typography.caption, color = c.moss)
                     }
@@ -404,11 +407,11 @@ fun NewKeyDialog(key: String, onCopy: () -> Unit, onDismiss: () -> Unit) {
 
 /**
  * Đăng xuất: tranh vẫy tay, "Bạn sẽ cần đăng nhập lại.", nút viền đỏ gạch "Đăng xuất" ở trên, nút chính "Ở lại" ở dưới
- * (mockup bump-man-thieu-5.png: nút an toàn nổi bật hơn).
+ * (mockup bump-man-thieu-5.png: nút an toàn nổi bật hơn). Giữa 2 nút: "Đăng xuất mọi thiết bị" (không có trong mockup).
  * Minh họa = `illus_hand_wave` (lượt E, bàn tay vàng nắng + 2 nét vẫy).
  */
 @Composable
-fun LogoutDialog(onLogout: () -> Unit, onDismiss: () -> Unit) {
+fun LogoutDialog(onLogout: () -> Unit, onLogoutAll: () -> Unit, onDismiss: () -> Unit) {
     val c = BumpTheme.colors
     val w = BumpScale.w().dp
     BumpDialog(
@@ -418,6 +421,7 @@ fun LogoutDialog(onLogout: () -> Unit, onDismiss: () -> Unit) {
         illustration = { Image(painterResource(R.drawable.illus_hand_wave), null, Modifier.height(w * 0.30f)) },
         buttons = {
             BumpOutlineButton(stringResource(R.string.settings_logout), onLogout, Modifier.fillMaxWidth(), color = c.brick, textSize = dialogTextSize())
+            BumpOutlineButton(stringResource(R.string.settings_logout_all), onLogoutAll, Modifier.fillMaxWidth(), color = c.brick, textSize = dialogTextSize())
             BumpButton(stringResource(R.string.settings_stay), onDismiss, Modifier.fillMaxWidth(), textSize = dialogTextSize())
         },
     ) {
@@ -439,7 +443,7 @@ internal val PreviewSettings = SettingsUiState(
 
 @Composable
 private fun SettingsPreview(state: SettingsUiState = PreviewSettings) {
-    BumpTheme { SettingsScreen(state, {}, {}, {}, {}, {}, {}, {}) }
+    BumpTheme { SettingsScreen(state, {}, {}, {}, {}, {}, {}, {}, {}) }
 }
 
 @Preview(name = "15 · Nhỏ 360×640", widthDp = 360, heightDp = 640)

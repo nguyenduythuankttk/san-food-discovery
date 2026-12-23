@@ -13,7 +13,7 @@
     <string name="register_button">Đăng ký</string>
     <string name="register_name_short">Tên cần ít nhất 3 ký tự.</string>
     <string name="register_email_invalid">Email chưa đúng định dạng.</string>
-    <string name="register_password_short">Mật khẩu cần ít nhất 6 ký tự.</string>
+    <string name="register_password_short">Mật khẩu cần ít nhất 8 ký tự.</string>
     <string name="otp_title">Xác thực</string>
     <string name="otp_confirm">Xác nhận</string>
     <!-- Đồng hồ chờ gửi lại mã: "0:45" -->

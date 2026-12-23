@@ -2,8 +2,10 @@ GỢI Ý QUÁN CHO MÓN VỪA NHẬN DIỆN (N8)
 =====================================
 
 API (công khai, không cần đăng nhập):
-  GET /api/v1/foods/:id/recommend-stores?lat=&lng=&limit=5[&lang=]
+  POST /api/v1/foods/:id/recommend-stores[?lang=]   body {"lat":…, "lng":…, "limit":5}   app gọi đường này
+  GET  /api/v1/foods/:id/recommend-stores?lat=&lng=&limit=5[&lang=]                      màn kiosk trên web
   - lat, lng: vị trí người dùng (hoặc vị trí máy quét). Phải có cả 2 hoặc không có cái nào.
+    Vị trí của người dùng chỉ gửi bằng POST: để trên URL thì proxy và công cụ xem request giữ lại.
   - limit: 1..20, mặc định 5.
   - lang: như GET /foods (?lang= > Accept-Language > vi). Tên quán chưa có bản dịch, lang chỉ báo lại tiếng đã chọn.
 Code: Server/internal/recommend/recommend.go (công thức), handler.go (đọc DB: 3 truy vấn cho mọi số quán).

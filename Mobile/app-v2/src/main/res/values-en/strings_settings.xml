@@ -31,4 +31,6 @@
     <string name="settings_key_copied">Key copied.</string>
     <string name="settings_stay">Stay</string>
     <string name="settings_logout_body">You\'ll need to log in again.</string>
+    <string name="settings_logout_all">Đăng xuất mọi thiết bị</string>
+    <string name="settings_privacy">Chính sách dữ liệu</string>
 </resources>

@@ -50,14 +50,14 @@ type otpEntry struct {
 type otpStore struct {
 	mu   sync.Mutex
 	m    map[string]*otpEntry
-	sent map[string][]time.Time // địa chỉ email (chữ thường) -> các lần cấp mã trong 1 giờ qua
+	sent map[string][]time.Time // địa chỉ email (chữ thường), hoặc accountKey -> các lần cấp mã trong 1 giờ qua
 }
 
 func newOTPStore() *otpStore {
 	return &otpStore{m: map[string]*otpEntry{}, sent: map[string][]time.Time{}}
 }
 
-// issue cấp mã cho key (đăng ký: email; đổi email: người dùng + email mới), gửi tới địa chỉ to.
+// issue cấp mã cho key (đăng ký: email; đổi email: người dùng + email mới). to: tính vào hạn otpPerHour của địa chỉ nào.
 func (s *otpStore) issue(key, to string, now time.Time) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,6 +109,15 @@ func (s *otpStore) check(key, code string, now time.Time) bool { return s.match(
 // peek như check nhưng đúng mã thì giữ lại (quên mật khẩu: kiểm mã trước, bước đặt mật khẩu mới mới dùng mã). Sai vẫn tính lượt.
 func (s *otpStore) peek(key, code string, now time.Time) bool { return s.match(key, code, now, false) }
 
+// strike tính 1 lần sai cho mã: mã đúng nhưng dùng để thử email / SĐT đã có người dùng.
+func (s *otpStore) strike(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if e, ok := s.m[key]; ok {
+		e.attempts++
+	}
+}
+
 func (s *otpStore) match(key, code string, now time.Time, consume bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,44 +135,90 @@ func (s *otpStore) match(key, code string, now time.Time, consume bool) bool {
 	return false
 }
 
-type mailJob struct{ key, to, code string }
+type mailJob struct{ key, to, subject, body string }
+
+const otpSubject = "Mã xác thực BUMP" // dùng chung: đăng ký, đổi email/SĐT/mật khẩu, xoá tài khoản, quên mật khẩu
 
 // sendOTP: chưa cấu hình SMTP thì in mã ra log ngay (máy dev, test đọc log). Có SMTP thì đưa vào hàng đợi,
 // 1 goroutine gửi lần lượt: API trả ngay, SMTP chậm / treo không giữ request. Hàng đợi đầy -> 429.
 // ponytail: hàng đợi trong RAM, server tắt lúc còn mail chưa gửi thì mail đó mất (người dùng bấm gửi lại sau 1 phút).
 func (s *Service) sendOTP(key, to, code string) error {
 	if s.mail.Host == "" {
+		if s.mail.RequireTLS { // production: log không bao giờ được chứa mã (config cũng bắt buộc có SMTP_HOST)
+			return errors.New("SMTP is not configured")
+		}
 		log.Printf("OTP cho %s: %s (chưa cấu hình SMTP_HOST nên chỉ in ra log)", to, code)
 		return nil
 	}
-	select {
-	case s.mailQueue <- mailJob{key, to, code}:
-		return nil
-	default:
+	if !s.queueMail(mailJob{key, to, otpSubject, "Mã xác thực của bạn là " + code + ". Mã có hiệu lực trong 10 phút.\r\n" +
+		"Nếu bạn không yêu cầu mã này, hãy bỏ qua email này."}) {
 		s.otps.drop(key)
 		return ErrTooManyRequests
+	}
+	return nil
+}
+
+// sendOwnershipOTP gửi mã chứng minh email là của mình (đăng ký, đổi email). Email đã thuộc tài khoản khác thì chủ hộp thư
+// nhận thư báo thay cho mã, còn người gọi API thấy y như email chưa ai dùng, kể cả thời gian chờ gửi lại.
+func (s *Service) sendOwnershipOTP(key, to string, taken bool) error {
+	if s.mailBusy() {
+		return ErrTooManyRequests
+	}
+	code, err := s.otps.issue(key, to, time.Now())
+	if err != nil {
+		return err
+	}
+	if taken {
+		s.notify(to, "Email này đã có tài khoản", "Có người vừa dùng email này để đăng ký hoặc đổi email, nhưng email đã có tài khoản.\r\n"+
+			"Nếu là bạn, hãy đăng nhập, hoặc chọn Quên mật khẩu để đặt lại mật khẩu. Nếu không phải bạn, không cần làm gì.")
+		return nil
+	}
+	return s.sendOTP(key, to, code)
+}
+
+const notMe = "\r\nNếu không phải bạn làm, hãy đặt lại mật khẩu ngay."
+
+// notify gửi thư báo việc quan trọng của tài khoản. Không gửi được thì thôi, việc chính đã xong.
+func (s *Service) notify(to, subject, body string) {
+	if s.mail.Host == "" {
+		if !s.mail.RequireTLS {
+			log.Printf("Thư cho %s: %s (chưa cấu hình SMTP_HOST nên chỉ in ra log)", to, subject)
+		}
+		return
+	}
+	s.queueMail(mailJob{"", to, subject, body})
+}
+
+// mailBusy: hàng đợi thư đầy thì từ chối mọi email như nhau. Để tới lúc gửi mới biết thì chỉ email có gửi thư mới bị từ chối,
+// lộ ra email nào có tài khoản.
+func (s *Service) mailBusy() bool { return len(s.mailQueue) == cap(s.mailQueue) }
+
+func (s *Service) queueMail(j mailJob) bool {
+	select {
+	case s.mailQueue <- j:
+		return true
+	default:
+		return false
 	}
 }
 
 func (s *Service) sendLoop() {
 	for j := range s.mailQueue {
-		if err := sendOTPMail(s.mail, j.to, j.code); err != nil {
-			log.Printf("auth: gửi OTP không thành công (%T)", err)
+		if err := sendMail(s.mail, j); err != nil {
+			log.Printf("auth: gửi mail không thành công (%T)", err)
 			s.otps.drop(j.key) // gửi lỗi thì cho xin lại ngay
 		}
 	}
 }
 
-// sendOTPMail như smtp.SendMail nhưng có hạn giờ: kết nối 10 giây, cả phiên 30 giây.
-func sendOTPMail(m config.SMTPConfig, to, code string) error {
+// sendMail như smtp.SendMail nhưng có hạn giờ: kết nối 10 giây, cả phiên 30 giây.
+func sendMail(m config.SMTPConfig, j mailJob) error {
 	msg := "From: " + m.From + "\r\n" +
-		"To: " + to + "\r\n" +
-		"Subject: " + mime.QEncoding.Encode("utf-8", "Mã xác thực BUMP") + "\r\n" +
+		"To: " + j.to + "\r\n" +
+		"Subject: " + mime.QEncoding.Encode("utf-8", j.subject) + "\r\n" +
 		"MIME-Version: 1.0\r\n" +
 		"Content-Type: text/plain; charset=UTF-8\r\n" +
-		"Content-Transfer-Encoding: 8bit\r\n\r\n" +
-		"Mã xác thực của bạn là " + code + ". Mã có hiệu lực trong 10 phút.\r\n" +
-		"Nếu bạn không yêu cầu mã này, hãy bỏ qua email này.\r\n" // dùng chung: đăng ký, đổi email/SĐT/mật khẩu, quên mật khẩu
+		"Content-Transfer-Encoding: 8bit\r\n\r\n" + j.body + "\r\n"
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(m.Host, m.Port), smtpDialTimeout)
 	if err != nil {
 		return err
@@ -193,7 +248,7 @@ func sendOTPMail(m config.SMTPConfig, to, code string) error {
 	if err := c.Mail(m.From); err != nil {
 		return err
 	}
-	if err := c.Rcpt(to); err != nil {
+	if err := c.Rcpt(j.to); err != nil {
 		return err
 	}
 	w, err := c.Data()

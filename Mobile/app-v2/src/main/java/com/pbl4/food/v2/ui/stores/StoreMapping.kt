@@ -52,7 +52,7 @@ internal fun buildNearbyStores(
     return NearbyStoresUiState(stores = items, filter = filter, foodName = foodName, me = mePoint)
 }
 
-/** A11: quán gợi ý (GET /foods/:id/recommend-stores) -> thẻ quán như Trang 8, giữ thứ tự server. Không có bản đồ nên mapX / mapY = 0. */
+/** A11: quán gợi ý (POST /foods/:id/recommend-stores) -> thẻ quán như Trang 8, giữ thứ tự server. Không có bản đồ nên mapX / mapY = 0. */
 internal fun recommendedRows(stores: List<RecommendedStore>): List<NearbyStore> = stores.map {
     NearbyStore(it.storeId, it.name, it.address, it.distanceM, it.rating.toFloat(), it.ratingCount, it.openNow, 0f, 0f)
 }

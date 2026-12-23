@@ -12,8 +12,8 @@ Hợp đồng: docs/huong-dan-noi-endpoint-retrain.txt mục 1–3 ("name" của
                                          -> 201 job | 409 "training already running" | 410 "train request expired"
   GET    /train/<job_id>                 1 lượt | 404 "training job not found"
 
-CẢNH BÁO: AI service KHÔNG có xác thực. Các route này xoá ảnh / đổi model -> chỉ mở 127.0.0.1 (máy Wang) hoặc mạng nội bộ
-Docker (cổng 127.0.0.1:8001). TUYỆT ĐỐI không mở cổng AI ra ngoài; mọi truy cập từ web phải đi qua Go (có kiểm quyền).
+Các route này xoá ảnh / đổi model: server.py đòi khoá AI_INTERNAL_KEY, chưa đặt khoá thì chỉ máy này gọi được. Khoá chỉ
+chứng minh người gọi là Go; quyền admin do Go kiểm, nên mọi truy cập từ web phải đi qua Go, không mở cổng AI ra ngoài.
 """
 import json
 import re

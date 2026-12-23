@@ -11,6 +11,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/ratelimit"
 )
 
 // Đổi email của tài khoản đang đăng nhập:
@@ -46,43 +47,38 @@ func (s *Service) SendEmailChangeOTP(userID uuid.UUID, email, currentOTP string)
 	if !s.otps.peek(accountKey(userID), currentOTP, time.Now()) {
 		return ErrInvalidOTP
 	}
+	// 1 mã email hiện tại dùng được cho nhiều email mới: không có hạn này thì 1 tài khoản gửi thư được tới hàng loạt người lạ
+	if s.tries.Take("email-change "+userID.String(), ratelimit.Rule{Max: otpPerHour, Per: time.Hour}) > 0 {
+		return ErrTooManyRequests
+	}
 	taken, err := s.users.EmailTaken(email, userID)
 	if err != nil {
 		return err
 	}
-	if taken {
-		return ErrEmailTaken
-	}
-	key := emailChangeKey(userID, email)
-	code, err := s.otps.issue(key, email, time.Now())
-	if err != nil {
-		return err
-	}
-	return s.sendOTP(key, email, code)
+	return s.sendOwnershipOTP(emailChangeKey(userID, email), email, taken)
 }
 
 func (s *Service) ChangeEmail(userID uuid.UUID, req *ChangeEmailRequest) (*user.Profile, error) {
-	taken, err := s.users.EmailTaken(req.Email, userID)
-	if err != nil {
-		return nil, err
-	}
-	if taken {
-		return nil, ErrEmailTaken
-	}
 	now := time.Now()
 	// mã email hiện tại chỉ kiểm (chưa dùng) để mã email mới gõ sai không đốt mất nó; đổi xong mới huỷ
 	if !s.otps.peek(accountKey(userID), req.CurrentOTP, now) || !s.otps.check(emailChangeKey(userID, req.Email), req.OTP, now) {
 		return nil, ErrInvalidOTP
 	}
-	// tài khoản khác lấy mất email ngay sau bước kiểm tra: unique index chặn, respondError trả 409
-	if err := s.users.SetEmail(userID, req.Email, now); err != nil {
-		return nil, err
-	}
-	s.otps.drop(accountKey(userID))
 	u, err := s.users.FindByID(userID)
 	if err != nil {
 		return nil, err
 	}
+	old := u.Email
+	// email đã có tài khoản khác: unique index chặn, respondError trả 409
+	if err := s.users.SetEmail(userID, req.Email, now); err != nil {
+		return nil, err
+	}
+	s.otps.drop(accountKey(userID))
+	if !strings.EqualFold(old, req.Email) {
+		s.notify(old, "Email đăng nhập đã được đổi", "Tài khoản của bạn vừa được chuyển sang đăng nhập bằng một email khác.\r\n"+
+			"Nếu không phải bạn làm, hãy báo ngay cho quản trị viên của ứng dụng.")
+	}
+	u.Email, u.EmailVerifiedAt = req.Email, &now
 	return user.ProfileOf(u), nil
 }
 

@@ -3,29 +3,37 @@
 services:
   mysql:
     ports: !reset []
+    volumes: !override ["mysql:/var/lib/mysql"] # không nạp dump demo trong db/ (tài khoản quản trị, khoá máy quét của bản demo)
     networks: [storage]
   mongo:
     ports: !reset []
+    volumes: !override ["mongo:/data/db"]
     networks: [storage]
   ai:
     ports: !reset []
     networks: [inference]
+    environment:
+      AI_INTERNAL_KEY: ${AI_INTERNAL_KEY:?openssl rand -hex 32}
   ngrok: !reset null
   api:
     env_file: !reset []
-    networks: [default, storage, inference]
+    networks: !override [default, storage, inference]
     ports: !override
       - "127.0.0.1:${API_PORT:-8080}:8080"
     environment:
       PBL4_ENV: production
       COOKIE_SECURE: "true"
+      ADMIN_TOTP_REQUIRED: "true"
+      AI_INTERNAL_KEY: ${AI_INTERNAL_KEY:?openssl rand -hex 32}
+      # proxy cùng máy đi qua cổng 127.0.0.1 nên tới API bằng địa chỉ gateway của Docker (thuộc các dải này)
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16}
       DB_NAME: ${DB_NAME:?}
       DB_USER: ${DB_USER:?}
       DB_PASSWORD: ${DB_PASSWORD:?}
       MONGO_URI: ${MONGO_APP_URI:?Set a separate application MongoDB URI}
       MONGO_DB: ${MONGO_DB:?}
+      MONGO_USER: ${MONGO_USER:?} # chỉ để server từ chối khi MONGO_APP_URI dùng nhầm tài khoản khởi tạo này
       ADMIN_WEB_URL: ${ADMIN_WEB_URL:?}
-      FRONTEND_URL: ${FRONTEND_URL:?}
       JWT_SECERT: ${JWT_SECERT:?}
       JWT_ACCESS: ${JWT_ACCESS:-15m}
       JWT_REFESH: ${JWT_REFESH:-168h}

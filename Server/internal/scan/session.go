@@ -333,6 +333,7 @@ func (s *Sessions) deviceLatest(c *gin.Context, deviceID uint, forDevice bool) {
 			respondError(c, err)
 			return
 		}
+		res.UserID = nil // máy và chủ máy không cần biết ai vừa nhận lượt quét
 		out["status"], out["scan"] = SessionConfirmed, res
 		// chỉ máy quét nhận mã: chủ máy / admin xem kết quả trên web không nhận hộ lượt quét của khách
 		if forDevice && sc.UserID == nil && sc.ClaimCode != nil {

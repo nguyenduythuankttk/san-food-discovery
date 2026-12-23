@@ -88,7 +88,7 @@ type ResultItem struct {
 type Response struct {
 	CatalogMismatch bool         `json:"catalog_mismatch"`
 	ScanID          uint         `json:"scan_id"`
-	UserID          *uuid.UUID   `json:"user_id"` // null = lượt máy quét kiosk chưa ai nhận (chỉ thấy ở API admin)
+	UserID          *uuid.UUID   `json:"user_id"` // chỉ chính chủ thấy: GET /admin/scans và /devices/…/latest luôn trả null
 	DeviceID        *uint        `json:"device_id"`
 	ImageURL        string       `json:"image_url"`
 	Source          SourceType   `json:"source"`

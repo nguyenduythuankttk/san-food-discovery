@@ -1,0 +1,36 @@
+# Dependabot mở PR cập nhật thư viện: mỗi tháng một PR gộp cho mỗi phần, CI xanh rồi người xem mới merge.
+# Bản vá bảo mật được mở ngay, không đợi tháng, khi bật Settings → Advanced Security → Dependabot security updates.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /Server
+    schedule: { interval: monthly }
+    groups: { go: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /Web
+    schedule: { interval: monthly }
+    groups: { web: { patterns: ["*"] } }
+  - package-ecosystem: gradle
+    directory: /Mobile
+    schedule: { interval: monthly }
+    groups: { android: { patterns: ["*"] } }
+  - package-ecosystem: pip
+    directories: [/AI/ai-service, /AI/tools, /scripts]
+    schedule: { interval: monthly }
+    groups: { python: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directories: [/Server, /Web, /AI/ai-service]
+    schedule: { interval: monthly }
+    groups: { images: { patterns: ["*"] } }
+  # MySQL, MongoDB: chỉ bản vá trong cùng đời. Lên đời mới phải sao lưu và chuyển dữ liệu bằng tay.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: monthly }
+    groups: { databases: { patterns: ["*"] } }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

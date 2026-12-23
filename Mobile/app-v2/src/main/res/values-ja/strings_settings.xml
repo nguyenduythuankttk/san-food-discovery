@@ -31,4 +31,6 @@
     <string name="settings_key_copied">キーをコピーしました。</string>
     <string name="settings_stay">このまま</string>
     <string name="settings_logout_body">もう一度ログインが必要になります。</string>
+    <string name="settings_logout_all">Đăng xuất mọi thiết bị</string>
+    <string name="settings_privacy">Chính sách dữ liệu</string>
 </resources>

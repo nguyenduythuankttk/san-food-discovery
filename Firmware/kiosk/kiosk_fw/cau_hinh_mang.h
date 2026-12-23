@@ -1,7 +1,7 @@
 // Cau hinh mang cua kiosk: WiFi, dia chi server, device key.
 // Thu tu uu tien moi muc: NVS (dat bang lenh Serial, luu trong flash, nap lai firmware KHONG mat)
 //                        > secrets.h (luc bien dich) > gia tri GIA trong secrets.example.h.
-// Lenh Serial (go ca dong, Enter):  !ssid <ten>  !pass <mat khau>  !url <http://IP:8080>  !key <device key>
+// Lenh Serial (go ca dong, Enter):  !ssid <ten>  !pass <mat khau>  !url <https://ten-mien | http://IP:8080>  !key <device key>
 //                                   !xoa (xoa het NVS, quay ve secrets.h)   !cauhinh (in nguon tung muc)
 // KHONG BAO GIO in mat khau / key: chi in "(da dat)" / "(trong)".
 #pragma once

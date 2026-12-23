@@ -1,15 +1,17 @@
 AI SERVICE — NHẬN DIỆN MÓN + TRAIN THÊM MÓN (cập nhật 26/11/2026)
 
-!!! CẢNH BÁO BẢO MẬT !!!
-AI service KHÔNG có xác thực. Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI model) ai gọi được
-cũng chạy. Vì vậy:
-  - Máy demo (không Docker): chạy  python server.py --host 127.0.0.1   (scripts/start-demo.ps1 đã làm vậy).
-  - Docker: docker-compose.yml chỉ mở cổng 127.0.0.1:8001; backend Go gọi qua mạng nội bộ http://ai:8001.
-  - TUYỆT ĐỐI không mở cổng 8001 ra mạng ngoài / Internet. Web admin gọi qua Go (Go kiểm quyền admin rồi chuyển sang AI).
+!!! BẢO MẬT !!!
+Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI model) chỉ dành cho backend Go:
+  - Khoá: đặt AI_INTERNAL_KEY (openssl rand -hex 32) giống nhau ở Go và ở đây. Go gửi trong header X-AI-Key; thiếu hay sai
+    thì 401 (trừ /health). Docker: 1 dòng trong .env ở gốc repo, docker-compose.yml chuyển cho cả 2 container.
+  - Chưa đặt khoá: chỉ máy này gọi được mọi route; máy khác (kể cả container Go) chỉ gọi được /predict và /frames, và
+    service in cảnh báo lúc khởi động.
+  - Mặc định chỉ nghe 127.0.0.1. Docker nghe mọi card mạng trong container nhưng chỉ mở cổng 127.0.0.1:8001 ra máy chủ.
+  - TUYỆT ĐỐI không mở cổng 8001 ra Internet. Web admin gọi qua Go (Go kiểm quyền admin rồi chuyển sang AI).
 
 1. Chạy
   pip install -r requirements.txt
-  python server.py --host 127.0.0.1             -> http://127.0.0.1:8001
+  python server.py                              -> http://127.0.0.1:8001
   Route nhận diện (Go gọi): POST /predict, POST /frames/<device_id>, POST /frames/<device_id>/reset, GET /health.
   /predict và /frames trả thêm "threshold", "model_version" (ngưỡng "Chưa rõ" + version của model đang chạy).
 

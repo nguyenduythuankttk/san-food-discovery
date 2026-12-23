@@ -21,6 +21,7 @@ import (
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/translate"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/translation"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/testdb"
@@ -180,5 +181,12 @@ func TestMongoTranslate(t *testing.T) {
 		if (i <= 20 && code != 200) || (i == 21 && (code != 429 || got["error"] != "too many requests")) {
 			t.Fatalf("lan %d: %d %v", i, code, got)
 		}
+	}
+	// người này đã dùng hết ngân sách ký tự trong ngày (chung với POST /translations): không gọi Google nữa
+	for translation.Spend(me.UserID.String(), 1) {
+	}
+	before := calls.Load()
+	if code, got := call(router("khoa-thu"), tok, one); code != 503 || got["error"] != "translation unavailable" || calls.Load() != before {
+		t.Fatalf("het ngan sach: %d %v, them %d lan goi Google", code, got, calls.Load()-before)
 	}
 }

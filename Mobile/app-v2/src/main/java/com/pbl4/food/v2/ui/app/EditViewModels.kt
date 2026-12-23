@@ -73,12 +73,11 @@ class WrongDishViewModel : ViewModel() {
     }
 }
 
-// ======================= 4b Sửa hồ sơ + Xoá tài khoản =======================
+// ======================= 4b Sửa hồ sơ (xoá tài khoản: AccountDeleteViewModel) =======================
 
 /**
  * Màn Sửa hồ sơ (chạm ảnh đại diện có bút chì nhỏ ở Trang 11). [phone] là dạng người dùng gõ ("0901234567"), lưu thì
- * đổi sang E.164. [nameError] / [phoneError] = lỗi dưới ô; [messageRes] = thông báo ngắn ("Đã lưu hồ sơ."); [deleted] =
- * đã xoá tài khoản (phiên trên máy đã xoá -> giao diện về màn chào).
+ * đổi sang E.164. [nameError] / [phoneError] = lỗi dưới ô; [messageRes] = thông báo ngắn ("Đã lưu hồ sơ.").
  */
 data class ProfileEditState(
     val loading: Boolean = true,
@@ -90,12 +89,10 @@ data class ProfileEditState(
     val avatarUrl: String? = null,
     val saving: Boolean = false,
     val uploading: Boolean = false,
-    val deleting: Boolean = false,
     @param:StringRes val nameError: Int? = null,
     @param:StringRes val phoneError: Int? = null,
     @param:StringRes val errorRes: Int? = null,
     @param:StringRes val messageRes: Int? = null,
-    val deleted: Boolean = false,
 )
 
 class ProfileEditViewModel : ViewModel() {
@@ -177,24 +174,6 @@ class ProfileEditViewModel : ViewModel() {
                 _state.update { it.copy(uploading = false) }
             } catch (e: Exception) {
                 _state.update { it.copy(uploading = false, errorRes = ErrorMessages.of(e)) }
-            }
-        }
-    }
-
-    /**
-     * Gọi sau khi người dùng xác nhận ở hộp "Xoá tài khoản?" (mockup G). Xoá xong phiên trên máy mất -> app tự về màn chào;
-     * [onDone] chạy ngay sau khi xoá thành công (vd hiện "Đã xoá tài khoản.").
-     */
-    fun deleteAccount(onDone: () -> Unit = {}) {
-        if (_state.value.deleting) return
-        _state.update { it.copy(deleting = true, errorRes = null) }
-        viewModelScope.launch {
-            try {
-                AppGraph.account.deleteAccount()
-                onDone()
-                _state.update { it.copy(deleting = false, deleted = true) }
-            } catch (e: Exception) {
-                _state.update { it.copy(deleting = false, errorRes = ErrorMessages.of(e)) }
             }
         }
     }

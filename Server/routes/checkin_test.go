@@ -74,7 +74,7 @@ func TestCheckinFlow(t *testing.T) {
 	registerStore(api, admin, db, cfg, nil, nil)
 	registerDevice(api, admin, db, cfg)
 	registerScan(api, admin, db, cfg, nil, newAIClient(cfg))
-	registerCheckin(api, db, cfg)
+	registerCheckin(api, db, cfg, nil)
 
 	token := func(id uuid.UUID, role string) string {
 		tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, middleware.Claims{Role: role, RegisteredClaims: jwt.RegisteredClaims{
@@ -278,6 +278,25 @@ func TestCheckinFlow(t *testing.T) {
 	}
 	if code, _, _ := nearby("", ""); code != 401 {
 		t.Fatalf("quan gan chua dang nhap: %d", code)
+	}
+	// POST: app gửi vị trí trong body, không để trên URL (ASVS 14.2.1). Kết quả và giá trị mặc định như GET.
+	for _, tc := range []struct {
+		name, tok, path, body string
+		code                  int
+		want                  []uint
+	}{
+		{"có món, bán kính mặc định 100 m", ta, "", fmt.Sprintf(`{"latitude":16.05471,"longitude":108.2022,"food_id":%d}`, pho.FoodID), 200, []uint{a, b}},
+		{"5 km, 2 quán", ta, "", `{"latitude":16.05471,"longitude":108.2022,"radius_m":5000,"limit":2}`, 200, []uint{d, a}},
+		{"thiếu kinh độ", ta, "", `{"latitude":16.05471}`, 400, nil},
+		{"vị trí trên URL thì không nhận", ta, "?latitude=16.05471&longitude=108.2022", `{}`, 400, nil},
+		{"chưa đăng nhập", "", "", `{"latitude":16.05471,"longitude":108.2022}`, 401, nil},
+	} {
+		code, body := call(tc.tok, "POST", "/stores/nearby"+tc.path, tc.body)
+		var near []map[string]any
+		json.Unmarshal([]byte(body), &near)
+		if code != tc.code || code == 200 && ids(near) != fmt.Sprint(tc.want) {
+			t.Fatalf("POST quan gan, %s: %d %s", tc.name, code, body)
+		}
 	}
     // Chính sách đã chốt: không thêm hạn tuổi scan hoặc buộc món nằm trong menu quán.
     db.Model(&aliceScan).Update("created_at", time.Now().Add(-24*time.Hour))

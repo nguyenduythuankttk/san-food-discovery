@@ -42,7 +42,7 @@ var ErrClaimNotFound = errors.New("claim not found")
 type ClaimRequest struct {
 	Phone     string   `json:"phone"      binding:"required,max=20"`
 	Note      string   `json:"note"       binding:"max=1000"`
-	ImageURLs []string `json:"image_urls" binding:"required,min=1,max=3,dive,url"`
+	ImageURLs []string `json:"image_urls" binding:"required,min=1,max=3,dive,max=512,url"`
 }
 
 type ClaimResponse struct {

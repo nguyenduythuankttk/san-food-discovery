@@ -4,9 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/jpeg"
+	"log"
+	"mime/multipart"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +24,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/checkin"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/post"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
@@ -50,11 +57,14 @@ func TestMongoDeleteAccount(t *testing.T) {
 	must(post.Migrate(ctx, mdb))
 
 	db := testdb.Open(t)
-	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &scan.Scan{}))
+	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &food.Suggestion{}, &scan.Scan{}, &checkin.Checkin{}))
 	alice, bob := user.User{UserName: "alice", Email: "a@x.vn"}, user.User{UserName: "bob", Email: "b@x.vn"}
 	must(db.Create(&alice).Error)
 	must(db.Create(&bob).Error)
 	must(db.Create(&store.Store{Name: "Quán", Address: "Đà Nẵng"}).Error)
+	for _, u := range []user.User{alice, bob} {
+		must(db.Omit("Store", "User").Create(&checkin.Checkin{UserID: u.UserID, StoreID: 1, Method: "qr"}).Error)
+	}
 
 	dir := t.TempDir()
 	file := func(name string) string { // ảnh thật trong UPLOAD_DIR để kiểm file bị xoá
@@ -116,7 +126,19 @@ func TestMongoDeleteAccount(t *testing.T) {
 	call(201, a, "POST", "/stores/1/reviews/"+rb+"/replies", map[string]any{"content": "x", "image_urls": []string{file("a5.jpg")}})
 	call(200, a, "PUT", "/stores/1/reviews/"+rb+"/reaction", love)
 
-	call(204, a, "DELETE", "/users/me", nil)
+	// ảnh nằm ở MySQL: ảnh đại diện, ảnh xin nhận quán, đề nghị quán, gợi ý món. bob dùng lại 1 ảnh của alice thì ảnh đó phải còn
+	shared := file("a10.jpg")
+	must(db.Model(&alice).Update("avatar", file("a6.jpg")).Error)
+	must(db.Create(&store.Claim{StoreID: 1, UserID: alice.UserID, Phone: "0900", Images: []string{file("a7.jpg")}}).Error)
+	must(db.Create(&store.Suggestion{UserID: alice.UserID, Name: "x", Address: "y", Images: []string{file("a8.jpg"), shared}}).Error)
+	must(db.Create(&food.Suggestion{UserID: alice.UserID, Key: "bun_mam", Name: "Bún mắm", Images: []string{file("a9.jpg")}}).Error)
+	must(db.Create(&food.Suggestion{UserID: bob.UserID, Key: "bun_mam", Name: "Bún mắm", Images: []string{shared}}).Error)
+
+	var logs bytes.Buffer // SMTP trống nên mã OTP in ra log
+	log.SetOutput(&logs)
+	call(204, a, "POST", "/users/me/otp", nil)
+	log.SetOutput(os.Stderr)
+	call(204, a, "DELETE", "/users/me", map[string]any{"otp": regexp.MustCompile(`: (\d{6})`).FindStringSubmatch(logs.String())[1]})
 
 	feed := call(200, "", "GET", "/posts", nil)
 	item := feed["items"].([]any)[0].(map[string]any)
@@ -146,7 +168,8 @@ func TestMongoDeleteAccount(t *testing.T) {
 		}
 	}
 	for name, kept := range map[string]bool{"a1.jpg": false, "a2.jpg": false, "a3.jpg": false, "a4.jpg": false,
-		"a5.jpg": false, "b1.jpg": false, "b2.jpg": true, "q1.jpg": true} {
+		"a5.jpg": false, "a6.jpg": false, "a7.jpg": false, "a8.jpg": false, "a9.jpg": false, "a10.jpg": true,
+		"b1.jpg": false, "b2.jpg": true, "q1.jpg": true} {
 		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != kept {
 			t.Fatalf("ảnh %s: còn = %v, muốn %v", name, err == nil, kept)
 		}
@@ -154,5 +177,60 @@ func TestMongoDeleteAccount(t *testing.T) {
 	// test bỏ qua hàm DeleteByUser của review cho món (không có dữ liệu): gọi thẳng để chắc không lỗi
 	if _, err := review.NewRepository(db, mdb, review.FoodTarget).DeleteByUser(ctx, alice.UserID.String()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Chỉ đổi tên thì không tra ảnh trong MongoDB: MongoDB chết thì mỗi lần lưu hồ sơ phải đợi hết giờ kết nối.
+func TestNameEditDoesNotNeedMongo(t *testing.T) {
+	a := newFullAPI(t, false)
+	id, tok := a.user("an", "user", 48*time.Hour)
+	a.db.Model(&user.User{}).Where("user_id = ?", id).Update("avatar", "http://img/a.jpg")
+	var logs bytes.Buffer
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
+	a.call(200, tok, "PATCH", "/users/me", map[string]any{"username": "ten moi"})
+	if strings.Contains(logs.String(), "kiem tra anh") {
+		t.Errorf("van tra anh trong MongoDB: %s", logs.String())
+	}
+}
+
+// Đổi ảnh đại diện xong thì file cũ bị xoá: không còn dòng nào nhắc tới nó, để lại thì xoá tài khoản cũng không tìm ra.
+// Ảnh cũ còn dùng ở chỗ khác thì giữ.
+func TestMongoReplacedAvatarIsDeleted(t *testing.T) {
+	a := newFullAPI(t, true)
+	_, tok := a.user("an", "user", 48*time.Hour)
+	send := func(want int, method, path string) map[string]any {
+		t.Helper()
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		part, _ := w.CreateFormFile("image", "a.jpg")
+		if err := jpeg.Encode(part, image.NewRGBA(image.Rect(0, 0, 8, 8)), nil); err != nil {
+			t.Fatal(err)
+		}
+		w.Close()
+		req := httptest.NewRequest(method, "/api/v1"+path, &buf)
+		req.Header.Set("Content-Type", w.FormDataContentType())
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rec := httptest.NewRecorder()
+		a.r.ServeHTTP(rec, req)
+		var out map[string]any
+		json.Unmarshal(rec.Body.Bytes(), &out)
+		if rec.Code != want {
+			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+		}
+		return out
+	}
+	first := send(200, "PUT", "/users/me/avatar")["avatar_url"].(string)
+	second := send(200, "PUT", "/users/me/avatar")["avatar_url"].(string)
+	posted, last := send(201, "POST", "/uploads")["url"].(string), send(201, "POST", "/uploads")["url"].(string)
+	a.call(201, tok, "POST", "/posts", map[string]any{"image_urls": []string{posted}})
+	for _, url := range []string{posted, last} {
+		a.call(200, tok, "PATCH", "/users/me", map[string]any{"avatar_url": url})
+		a.call(200, tok, "PATCH", "/users/me", map[string]any{"username": "ten moi", "avatar_url": url}) // lưu lại hồ sơ, ảnh không đổi
+	}
+	for url, kept := range map[string]bool{first: false, second: false, posted: true, last: true} {
+		if _, err := os.Stat(filepath.Join(a.dir, filepath.Base(url))); (err == nil) != kept {
+			t.Errorf("%s: con = %v, muon %v", url, err == nil, kept)
+		}
 	}
 }

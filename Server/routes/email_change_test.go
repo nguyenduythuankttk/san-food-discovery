@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,8 +121,11 @@ func TestChangeEmailRequiresOTPSentToNewEmail(t *testing.T) {
 
 	cur := current(me)
 	expect(other, "POST", "/users/me/otp/verify", `{"otp":"`+cur+`"}`, 400, "invalid or expired otp") // mã của người khác
-	// email đã thuộc tài khoản khác, email sai định dạng
-	expect(me, "POST", "/users/me/email/otp", body("other@x.vn", cur), 409, "email already in use")
+	// email đã thuộc tài khoản khác: trả như email chưa ai dùng, chủ email nhận thư báo chứ không nhận mã
+	expect(me, "POST", "/users/me/email/otp", body("other@x.vn", cur), 204, "")
+	if strings.Contains(logs.String(), "OTP cho other@x.vn") || !strings.Contains(logs.String(), "Thư cho other@x.vn: Email này đã có tài khoản") {
+		t.Fatalf("other@x.vn phai nhan thu bao, khong nhan ma: %s", logs.String())
+	}
 	expect(me, "POST", "/users/me/email/otp", body("khong-phai-email", cur), 400, "")
 	// chưa xin mã email mới mà đã đổi
 	expect(me, "POST", "/users/me/email", body("new@x.vn", cur, "123456"), 400, "invalid or expired otp")
@@ -162,7 +166,11 @@ func TestChangeEmailRequiresOTPSentToNewEmail(t *testing.T) {
 	expect(me, "POST", "/users/me/otp/verify", `{"otp":"`+cur+`"}`, 400, "invalid or expired otp")
 	// email cũ được nhả ra, email mới đã có chủ
 	otherCur := current(other)
-	expect(other, "POST", "/users/me/email/otp", body("new@x.vn", otherCur), 409, "email already in use")
+	logs.Reset()
+	expect(other, "POST", "/users/me/email/otp", body("new@x.vn", otherCur), 204, "")
+	if strings.Contains(logs.String(), "OTP cho") {
+		t.Fatalf("email da co chu thi khong gui ma: %s", logs.String())
+	}
 	expect(other, "POST", "/users/me/email/otp", body("me@x.vn", otherCur), 204, "")
 
 	// tài khoản cũ chưa xác thực: xin mã cho chính email đang dùng, nhập đúng thì thành đã xác thực

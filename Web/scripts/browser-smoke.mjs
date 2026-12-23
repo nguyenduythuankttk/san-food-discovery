@@ -1,15 +1,22 @@
 // Browser regression with deterministic HTTP fixtures; no real accounts or API writes.
+// Chạy trên bản đã build (npm run build && npm run preview -- --port 8000): chính sách CSP chỉ có trong bản build.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 const base = process.env.PBL4_WEB_URL || 'http://127.0.0.1:8000'
 const browser = await chromium.launch({ headless: true })
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-const token = `e30.${Buffer.from(JSON.stringify({ sub: 'qa', role: 'admin', exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.qa`
-const session = { accessToken: token, refreshToken: 'qa-only' }
+context.setDefaultTimeout(8000)
+const jwt = (seconds) => `e30.${Buffer.from(JSON.stringify({ sub: 'qa', role: 'superadmin', exp: Math.floor(Date.now() / 1000) + seconds })).toString('base64url')}.qa`
+const token = jwt(3600)
+const session = { accessToken: token }
 const payload = '<img src=x onerror="window.__injected=1">'
 let enabled = true
 let healthCalls = 0
+const sent = [] // "POST /auth/..." -> body, theo thứ tự
+let totp = { enabled: false, recovery_codes_left: 0 }
+const lowRated = { store_id: 7, name: 'Quán điểm thấp', address: 'Đà Nẵng', images: [], open_time: '07:00', close_time: '22:00', rating: 2.1, rating_count: 12, hidden: false }
+let queue = [lowRated]
 const stores = [
   { store_id: 1, name: 'Mì Quảng', address: 'Đà Nẵng' },
   { store_id: 2, name: 'Phở', address: 'Hà Nội' },
@@ -19,6 +26,9 @@ await context.addInitScript((session) => { if (!location.pathname.endsWith('/log
 await context.route('**/*', async route => {
   const url = new URL(route.request().url())
   const path = url.pathname
+  const method = route.request().method()
+  if (path.startsWith('/api/v1/') && method === 'POST') sent.push([path.slice('/api/v1'.length), route.request().postDataJSON()])
+  let status = 200
   let body
   if (path === '/health') {
     healthCalls++
@@ -32,6 +42,19 @@ await context.route('**/*', async route => {
     recognized: 1, not_recognized: 0, threshold: 0.6, corrections: [], confirmed: 1,
     by_day: [{ date: '2026-01-01', count: 1 }], confidence_histogram: [], top_foods: [], by_food: [],
   }
+  else if (path === '/api/v1/admin/stores') body = url.searchParams.get('low_rated') ? { items: queue, total: queue.length } : { items: [], total: 0 }
+  else if (path === '/api/v1/admin/stores/7/hide') { queue = []; body = { ...lowRated, hidden: true } }
+  else if (path === '/api/v1/admin/audit-logs') body = { items: [
+    { entry_id: 2, created_at: new Date().toISOString(), actor_id: 'qa', username: payload, role: 'superadmin', method: 'DELETE', path: '/api/v1/admin/stores/7', status: 403, ip: '203.0.113.9', detail: '' },
+    { entry_id: 1, created_at: new Date().toISOString(), actor_id: 'qa', username: 'qa', role: 'superadmin', method: 'POST', path: '/api/v1/auth/login', status: 200, ip: '203.0.113.9', detail: '' },
+  ], total: 2, page: 1, size: 50 }
+  else if (path === '/api/v1/admin/admins') body = [
+    { user_id: 'qa', username: 'qa', email: 'qa@example.test', role: 'superadmin', created_at: new Date().toISOString(), totp_enabled: true },
+    { user_id: 'x', username: 'Admin khác', email: 'x@example.test', role: 'admin', created_at: new Date().toISOString(), totp_enabled: true },
+  ]
+  else if (path === '/api/v1/users/me/totp') body = totp
+  else if (path === '/api/v1/users/me/totp/setup') body = { secret: 'JBSWY3DPEHPK3PXP', otpauth_url: 'otpauth://totp/SAN:qa@example.test?secret=JBSWY3DPEHPK3PXP&issuer=SAN' }
+  else if (path === '/api/v1/users/me/totp/enable') { totp = { enabled: true, recovery_codes_left: 8 }; body = { recovery_codes: Array.from({ length: 8 }, (_, i) => `AAAA-BBBB-CCC${i}`) } }
   else if (path === '/api/v1/users/me') body = { username: payload, email: 'qa@example.test', role: 'admin', avatar_url: null }
   else if (path === '/api/v1/admin/devices') {
     const page = Number(url.searchParams.get('page') || 1)
@@ -42,13 +65,21 @@ await context.route('**/*', async route => {
     body = device(31)
   } else if (path === '/api/v1/devices/31') body = device(31)
   else if (path.endsWith('/latest')) body = { status: 'idle', scan: null }
-  else if (path === '/api/v1/auth/login') body = { access_token: token, refresh_token: 'qa-only' }
+  else if (path === '/api/v1/auth/login') {
+    const ok = route.request().postDataJSON().code === '123456'
+    status = ok ? 200 : 401
+    body = ok ? { access_token: token } : { error: 'totp required' }
+  } else if (path === '/api/v1/auth/refresh') body = { access_token: token }
+  else if (path === '/api/v1/auth/logout' || path === '/api/v1/auth/logout-all') return route.fulfill({ status: 204 })
   else if (path.startsWith('/api/v1/')) body = { items: [], total: 0 }
   else if (url.origin === new URL(base).origin) return route.continue()
   else return route.abort()
-  await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 })
 const page = await context.newPage()
+const blocked = []
+page.on('console', (m) => /Content Security Policy/i.test(m.text()) && blocked.push(m.text()))
+const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('pbl4.admin.session')))
 try {
   await page.goto(`${base}/profile/`)
   await page.locator('#card-name').filter({ hasText: payload }).waitFor()
@@ -56,6 +87,57 @@ try {
   assert.equal(healthCalls, 1, 'desktop and mobile navigation share a single health check')
   assert.equal(await page.locator('#card-name img').count(), 0)
   assert.equal(await page.evaluate(() => window.__injected), undefined)
+  // CSP (ASVS 3.4.3): mã chèn được vào trang cũng không chạy. Trang tự nó không vi phạm CSP nào (kiểm ở cuối).
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<img src="data:," onerror="window.__injected=1">'))
+  await page.waitForTimeout(200)
+  assert.equal(await page.evaluate(() => window.__injected), undefined, 'CSP must block inline handlers')
+  assert(blocked.length > 0, 'CSP is missing: run the smoke test on the built site')
+  blocked.length = 0
+
+  // xác thực 2 lớp: mật khẩu -> QR + mã -> mã dự phòng -> đăng nhập lại
+  await page.locator('#totp').getByRole('button', { name: 'Bật xác thực 2 lớp' }).click()
+  await page.locator('dialog input[name=password]').fill('Qa-password-12')
+  await page.locator('dialog [data-confirm]').click()
+  await page.locator('dialog img[alt^="Mã QR"]').waitFor()
+  await page.locator('dialog').getByText('JBSWY3DPEHPK3PXP').waitFor()
+  await page.locator('dialog input[name=code]').fill('123456')
+  await page.locator('dialog [data-confirm]').click()
+  await page.locator('dialog').getByText('AAAA-BBBB-CCC7').waitFor()
+  assert.deepEqual(sent.find(([p]) => p === '/users/me/totp/setup')[1], { password: 'Qa-password-12' })
+  assert.deepEqual(sent.find(([p]) => p === '/users/me/totp/enable')[1], { code: '123456' })
+  await page.locator('dialog').getByRole('button', { name: 'Đăng nhập lại' }).click()
+  await page.waitForURL('**/login.html*')
+
+  // access token hết hạn: gia hạn bằng cookie, không gửi và không cất refresh token
+  await page.goto(`${base}/admins/`)
+  await page.evaluate((t) => localStorage.setItem('pbl4.admin.session', JSON.stringify({ accessToken: t })), jwt(-60))
+  await page.locator('#list').getByText('Admin khác').waitFor()
+  assert.equal(await page.locator('[data-reset-totp]').count(), 1, 'superadmin resets 2FA of other admins only')
+  await page.evaluate(() => document.querySelector('#create').click())
+  assert(await page.locator('dialog').getByText('Tối thiểu 12 ký tự').isVisible())
+  await page.locator('dialog [data-close]').first().click()
+  sent.length = 0
+  await page.evaluate(async (t) => {
+    localStorage.setItem('pbl4.admin.session', JSON.stringify({ accessToken: t }))
+    document.querySelector('[data-reset-totp]').click()
+  }, jwt(-60))
+  await page.locator('dialog [data-confirm]').click()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  assert.deepEqual(sent.find(([p]) => p === '/auth/refresh'), ['/auth/refresh', null])
+  assert.deepEqual(await stored(), { accessToken: token })
+
+  await page.goto(`${base}/audit/`)
+  await page.locator('#list').getByText('/admin/stores/7').first().waitFor()
+  await page.locator('#list').getByText('203.0.113.9').first().waitFor()
+  assert.equal(await page.evaluate(() => window.__injected), undefined)
+
+  await page.goto(`${base}/stores/?low=1`)
+  await page.getByText('Quán điểm thấp').first().waitFor()
+  await page.getByRole('button', { name: 'Ẩn quán' }).first().click()
+  await page.locator('dialog [data-confirm]').click()
+  await page.getByText('Không có quán nào cần xem').waitFor()
+  assert(sent.some(([p]) => p === '/admin/stores/7/hide'))
+
   await page.goto(`${base}/kiosk/`)
   await page.locator('[data-next]').click()
   await page.locator('[data-device="31"]').click()
@@ -132,8 +214,32 @@ try {
   await page.evaluate(() => localStorage.clear())
   await page.locator('#email').fill('qa@example.test')
   await page.locator('#password').fill('Qa-password-1')
+  assert(await page.locator('#code').isHidden(), 'only admins with 2FA see the code field')
+  sent.length = 0
+  await page.locator('button[type="submit"]').click()
+  await page.locator('#code').fill('123456')
   await page.locator('button[type="submit"]').click()
   await page.waitForURL(`${base}/`)
   assert.equal(new URL(page.url()).origin, new URL(base).origin)
-  console.log('PASS: profile, health, kiosk, devices, drawer, stats, store filters, QR, training, login')
+  assert.deepEqual(sent.filter(([p]) => p === '/auth/login').map(([, b]) => [b.code ?? '', b.cookie_session]), [['', true], ['123456', true]])
+  assert.deepEqual(await stored(), { accessToken: token }, 'refresh token must never reach localStorage')
+
+  // phiên cất kiểu cũ (còn refresh token): thu hồi rồi bắt đăng nhập lại
+  await page.goto(`${base}/login.html`)
+  await page.evaluate((t) => localStorage.setItem('pbl4.admin.session', JSON.stringify({ accessToken: t, refreshToken: 'cu' })), token)
+  await page.goto(`${base}/login.html`)
+  await page.locator('#email').waitFor()
+  assert.equal(await stored(), null)
+  assert.deepEqual(sent.filter(([p]) => p === '/auth/logout').at(-1)[1], { refresh_token: 'cu' })
+
+  assert.deepEqual(blocked, [], 'pages must not violate their own CSP')
+
+  // bị nhúng vào khung: nội dung bị xoá (GitHub Pages không gửi được X-Frame-Options), nginx gửi header đó thì contentDocument là null
+  assert.equal(await page.evaluate(() => new Promise((done) => {
+    const frame = document.createElement('iframe')
+    frame.onload = () => done(frame.contentDocument?.documentElement ?? null)
+    frame.src = '/login.html'
+    document.body.append(frame)
+  })), null, 'framed page must be empty')
+  console.log('PASS: profile, health, CSP, 2FA, cookie session, admins, audit, low-rated queue, kiosk, devices, drawer, stats, store filters, QR, training, login')
 } finally { await browser.close() }

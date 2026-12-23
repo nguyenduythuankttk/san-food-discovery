@@ -78,7 +78,8 @@ class LoginViewModel : ViewModel() {
 /**
  * Trang 14 — Đăng nhập (mockup bump-dot-D.png, khung giữa; POST /auth/login): header ← "Đăng nhập"; logo S 0,5W;
  * ô Email, ô Mật khẩu (icon khóa vàng nghệ); nút "Đăng nhập" vàng nghệ; nút "Google" (chọn tài khoản qua Credential Manager);
- * "Đăng ký" gạch chân. Địa chỉ máy chủ (API_URL lúc build) hiện ở Cài đặt, chỉ bản debug (SUA-TRANG-10-17).
+ * "Đăng ký" gạch chân; link Chính sách dữ liệu (mockup không có: nút Google ở đây cũng tạo tài khoản mới).
+ * Địa chỉ máy chủ (API_URL lúc build) hiện ở Cài đặt, chỉ bản debug (SUA-TRANG-10-17).
  * [serverUrl] giữ trong tham số để không đổi chỗ gọi.
  */
 @Composable
@@ -91,6 +92,7 @@ fun LoginScreen(
     onRegister: () -> Unit = {},
     onGoogle: () -> Unit = {},
     onForgot: () -> Unit = {},
+    onPrivacy: () -> Unit = {},
     /** Giá trị sẵn trong ô (chỉ màn debug "Đăng nhập lỗi" dùng) */
     initialEmail: String = "",
     initialPassword: String = "",
@@ -125,7 +127,10 @@ fun LoginScreen(
             BumpButton(stringResource(R.string.login_button), { onLogin(email, password) }, Modifier.fillMaxWidth(), loading = state.busy)
             BumpOutlineButton(stringResource(R.string.login_google), onGoogle, Modifier.fillMaxWidth())
         }
-        BumpTextLink(stringResource(R.string.register_title), onRegister)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BumpTextLink(stringResource(R.string.register_title), onRegister)
+            BumpTextLink(stringResource(R.string.settings_privacy), onPrivacy, textSize = BumpScale.small())
+        }
     }
 }
 

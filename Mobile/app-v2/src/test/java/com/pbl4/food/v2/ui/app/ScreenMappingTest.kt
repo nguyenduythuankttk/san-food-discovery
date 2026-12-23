@@ -81,10 +81,10 @@ class ScreenMappingTest {
     @Test
     fun otpHelpers() {
         assertEquals("m•••@gmail.com", maskEmail("minhanh@gmail.com"))
-        assertEquals(R.string.register_name_short, validateRegister("ab", "a@b.co", "123456"))
-        assertEquals(R.string.register_email_invalid, validateRegister("Minh", "abc", "123456"))
+        assertEquals(R.string.register_name_short, validateRegister("ab", "a@b.co", "mat-khau-1"))
+        assertEquals(R.string.register_email_invalid, validateRegister("Minh", "abc", "mat-khau-1"))
         assertEquals(R.string.register_password_short, validateRegister("Minh", "a@b.co", "123"))
-        assertNull(validateRegister("Minh", "a@b.co", "123456"))
+        assertNull(validateRegister("Minh", "a@b.co", "mat-khau-1"))
         // đăng nhập kiểm cùng hàm (thử thật 15/11: gõ sai dạng email -> server trả 400, app chỉ hiện câu chung)
         assertTrue(looksLikeEmail(" admin@pbl4.vn "))
         assertFalse(looksLikeEmail("admin"))

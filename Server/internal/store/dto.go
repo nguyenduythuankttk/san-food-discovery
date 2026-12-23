@@ -12,7 +12,7 @@ type CreateRequest struct {
 	Name      string       `json:"name"       binding:"required,max=255"`
 	Address   string       `json:"address"    binding:"required,max=255"`
 	Phone     *string      `json:"phone"      binding:"omitempty,max=20"`
-	ImageURLs []string     `json:"image_urls" binding:"omitempty,max=10,dive,url"`
+	ImageURLs []string     `json:"image_urls" binding:"omitempty,max=10,dive,max=512,url"`
 	Latitude  *float64     `json:"latitude"   binding:"required,latitude"`
 	Longitude *float64     `json:"longitude"  binding:"required,longitude"`
 	OpenTime  *clock.Clock `json:"open_time"  binding:"required"`
@@ -52,13 +52,15 @@ type ListQuery struct {
 	FoodID uint   `form:"food_id"`
 	Page   int    `form:"page,default=1" binding:"min=1"`
 	Size   int    `form:"size,default=20" binding:"min=1,max=30"`
-	Q      string `form:"q"`
+	Q      string `form:"q" binding:"max=255"`
 }
 
-// GET /admin/stores: như GET /stores nhưng có cả quán bị ẩn; hidden=true chỉ lấy quán bị ẩn
+// GET /admin/stores: như GET /stores nhưng có cả quán bị ẩn; hidden=true chỉ lấy quán bị ẩn, low_rated=true chỉ lấy quán
+// điểm thấp đang chờ admin xem (lowrating.go)
 type AdminListQuery struct {
 	ListQuery
-	Hidden bool `form:"hidden"`
+	Hidden   bool `form:"hidden"`
+	LowRated bool `form:"low_rated"`
 }
 
 type Owner struct {
@@ -87,13 +89,13 @@ type ListResponse struct {
 	Size  int        `json:"size"`
 }
 
-// GET /stores/nearby. food_id bỏ trống = mọi quán (ghim Home); có = chỉ quán có món đó trong menu (check-in khi quét món).
+// POST (và GET cũ) /stores/nearby. food_id bỏ trống = mọi quán (ghim Home); có = chỉ quán có món đó trong menu (check-in khi quét món).
 type NearbyQuery struct {
-	Latitude  *float64 `form:"latitude"  binding:"required,latitude"`
-	Longitude *float64 `form:"longitude" binding:"required,longitude"`
-	FoodID    uint     `form:"food_id"`
-	RadiusM   float64  `form:"radius_m,default=100" binding:"min=1,max=5000"`
-	Limit     int      `form:"limit,default=30" binding:"min=1,max=100"`
+	Latitude  *float64 `form:"latitude"  json:"latitude"  binding:"required,latitude"`
+	Longitude *float64 `form:"longitude" json:"longitude" binding:"required,longitude"`
+	FoodID    uint     `form:"food_id"   json:"food_id"`
+	RadiusM   float64  `form:"radius_m"  json:"radius_m"  binding:"min=1,max=5000"`
+	Limit     int      `form:"limit"     json:"limit"     binding:"min=1,max=100"`
 }
 
 // NearbyResponse: đủ field như GET /stores/:id, thêm khoảng cách (m, làm tròn).
@@ -109,5 +111,5 @@ type ImageResponse struct {
 }
 
 type AddImagesRequest struct {
-	URLs []string `json:"urls" binding:"required,min=1,max=10,dive,url"`
+	URLs []string `json:"urls" binding:"required,min=1,max=10,dive,max=512,url"`
 }

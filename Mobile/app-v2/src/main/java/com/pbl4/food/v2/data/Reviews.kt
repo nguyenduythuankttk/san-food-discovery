@@ -16,12 +16,14 @@ data class Review(
     val comment: String?,
     val images: List<String>,
     val createdAtMillis: Long?,
+    /** Người viết chưa check-in ở quán: hiện ra nhưng server không tính vào điểm quán. */
+    val uncounted: Boolean = false,
 )
 
 /**
- * 1 trang GET /{stores|foods}/:id/reviews (mới nhất trước). [rating], [ratingCount], [scoreCounts] tính trên MỌI đánh giá,
- * không theo trang; [scoreCounts] đủ 5 số, [0] = số đánh giá 1 sao. [mine] = đánh giá của người đang đăng nhập (null = chưa
- * viết), có thể nằm cả trong [items]. [total] đếm cả [mine].
+ * 1 trang GET /{stores|foods}/:id/reviews (mới nhất trước). [rating], [ratingCount], [scoreCounts] tính trên MỌI đánh giá
+ * được tính điểm (bỏ [Review.uncounted]), không theo trang; [scoreCounts] đủ 5 số, [0] = số đánh giá 1 sao. [mine] = đánh giá
+ * của người đang đăng nhập (null = chưa viết), có thể nằm cả trong [items]. [total] đếm cả [mine] và đánh giá không tính điểm.
  */
 data class ReviewPage(
     val items: List<Review>,
@@ -44,6 +46,7 @@ internal fun parseReview(o: JSONObject): Review {
         comment = o.stringOrNull("comment")?.takeIf { it.isNotBlank() },
         images = (0 until images.length()).mapNotNull { images.optString(it).takeIf { s -> s.isNotBlank() } },
         createdAtMillis = o.stringOrNull("created_at")?.let { parseServerTime(it) },
+        uncounted = o.optBoolean("uncounted"),
     )
 }
 
@@ -66,8 +69,8 @@ internal fun parseReviewPage(o: JSONObject): ReviewPage {
  */
 fun ReviewPage.withMine(mine: Review?): ReviewPage {
     val counts = scoreCounts.toMutableList()
-    this.mine?.let { old -> counts[old.score - 1] = (counts[old.score - 1] - 1).coerceAtLeast(0) }
-    mine?.let { counts[it.score - 1] += 1 }
+    this.mine?.takeIf { !it.uncounted }?.let { old -> counts[old.score - 1] = (counts[old.score - 1] - 1).coerceAtLeast(0) }
+    mine?.takeIf { !it.uncounted }?.let { counts[it.score - 1] += 1 }
     val n = counts.sum()
     val delta = (if (mine != null) 1 else 0) - (if (this.mine != null) 1 else 0)
     return copy(

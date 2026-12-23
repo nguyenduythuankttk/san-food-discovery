@@ -1,4 +1,4 @@
-import { ArrowRight, Eye, EyeOff, Lock, Mail } from 'lucide'
+import { ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail } from 'lucide'
 import { END_REASON_KEY, adminClaims, errorMessage, login } from './shared/api.js'
 import { safeNext } from './shared/redirect.js'
 import { EMAIL_RE, alertBox, formValues, icon, render, setBusy, showFieldErrors } from './shared/ui.js'
@@ -12,13 +12,16 @@ if (adminClaims()) location.replace(next)
 const still = matchMedia('(prefers-reduced-motion: reduce)')
 
 // icon đứng ngay sau ô nhập để CSS đổi màu theo ô (input:focus ~ .float-icon)
-for (const [id, ic] of [['email', Mail], ['password', Lock]]) {
+for (const [id, ic] of [['email', Mail], ['password', Lock], ['code', KeyRound]]) {
   document.getElementById(id).insertAdjacentHTML('afterend', String(icon(ic, 'float-icon')))
 }
 
 const notice = document.getElementById('notice')
 if (new URLSearchParams(location.search).has('password_changed')) {
   render('#notice', alertBox('Đã đổi mật khẩu. Vui lòng đăng nhập lại.', 'success'))
+}
+if (new URLSearchParams(location.search).has('totp')) {
+  render('#notice', alertBox('Đã cập nhật xác thực 2 lớp. Vui lòng đăng nhập lại.', 'success'))
 }
 const endReason = sessionStorage.getItem(END_REASON_KEY)
 sessionStorage.removeItem(END_REASON_KEY)
@@ -39,6 +42,8 @@ toggle.addEventListener('click', () => {
 })
 drawToggle()
 
+// mã xác thực 2 lớp: chỉ hiện sau khi server báo tài khoản này cần
+const codeField = document.getElementById('code-field')
 const form = document.getElementById('login-form')
 const submit = document.getElementById('submit')
 const submitLabel = document.getElementById('submit-label')
@@ -60,20 +65,23 @@ submit.addEventListener('click', (e) => {
 
 form.addEventListener('submit', async (e) => {
   e.preventDefault()
-  const { email } = formValues(form)
+  const { email, code } = formValues(form)
   const ok = showFieldErrors(form, {
     email: !email ? 'Nhập email' : !EMAIL_RE.test(email) ? 'Email không hợp lệ' : null,
     password: !password.value ? 'Nhập mật khẩu' : null,
+    code: !codeField.hidden && !code ? 'Nhập mã xác thực' : null,
   })
   if (!ok) return
   render(notice, '')
   setBusy(submit, true)
   submitLabel.textContent = 'Đang đăng nhập…'
   try {
-    await login(email, password.value)
+    await login(email, password.value, code || undefined)
     location.replace(next)
   } catch (err) {
-    render(notice, alertBox(errorMessage(err), 'danger'))
+    if (err.code === 'totp required') codeField.hidden = false
+    else render(notice, alertBox(errorMessage(err), 'danger'))
+    if (!codeField.hidden) form.elements.code.select()
     setBusy(submit, false)
     submitLabel.textContent = 'Đăng nhập'
   }

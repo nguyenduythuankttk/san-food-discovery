@@ -119,7 +119,7 @@ func TestDeviceFramesConfirmOnceViaAI(t *testing.T) {
 		}
 		return n
 	}
-	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{0}, 64)...)
+	jpeg := testdb.JPEG()
 
 	// 5 khung đầu: AI đang gom, Go chỉ trả trạng thái cho ESP, không lưu gì
 	for i := 1; i < confirmFrames; i++ {

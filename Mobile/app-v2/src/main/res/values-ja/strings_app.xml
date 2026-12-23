@@ -28,7 +28,11 @@
     <string name="error_otp_invalid">認証コードが違うか、期限が切れています。</string>
     <string name="error_otp_too_soon">コードを送ったばかりです。1分待ってから再送してください。</string>
     <string name="error_password_too_long">パスワードが長すぎます。</string>
+    <string name="error_password_common">Mật khẩu này quá phổ biến, dễ bị đoán. Hãy chọn mật khẩu khác.</string>
+    <string name="error_password_admin">Mật khẩu quản trị cần ít nhất 12 ký tự.</string>
+    <string name="error_totp">Tài khoản quản trị bật xác thực 2 lớp chỉ đăng nhập được ở trang quản trị.</string>
     <string name="error_too_far">お店から離れているためチェックインできません（100 m以内に近づいてください）。</string>
+    <string name="error_checkin_travel">Vị trí này quá xa lần check-in trước. Bạn thử lại sau.</string>
     <string name="error_qr_invalid">お店のQRコードが正しくないか、古くなっています。</string>
     <string name="error_scan_session">スキャンの時間が終わりました。もう一度スキャンしてください。</string>
     <string name="error_claim_invalid">コードが無効か期限切れです。端末でもう一度料理をスキャンしてください。</string>

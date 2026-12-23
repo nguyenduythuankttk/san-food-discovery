@@ -5,6 +5,7 @@ import {
   COVER_BADGE,
   alertBox,
   avatar,
+  badge,
   btn,
   confirmDialog,
   emptyState,
@@ -360,7 +361,10 @@ export function reviewsCard({ kind, id, userId, onChange }) {
             (url, j) => h`<li><a href="${url}" target="_blank" rel="noreferrer noopener" class="block rounded-tile">${thumb(url, `Ảnh đánh giá ${j + 1}`, 'size-20 rounded-tile ring-1 ring-edge')}</a></li>`,
           )}</ul>`}
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <time datetime="${r.created_at}" class="text-xs text-muted">${new Date(r.created_at).toLocaleString('vi-VN')}</time>
+            <span class="flex flex-wrap items-center gap-2">
+              <time datetime="${r.created_at}" class="text-xs text-muted">${new Date(r.created_at).toLocaleString('vi-VN')}</time>
+              ${r.uncounted && h`<span title="Người viết chưa check-in ở quán nên số sao không tính vào điểm của quán">${badge('Không tính điểm')}</span>`}
+            </span>
             <div class="flex gap-2">
               ${r.user_id === userId && h`<button type="button" class="${btn('secondary', 'sm')}" data-edit="${i}">${icon(Pencil)}Sửa đánh giá</button>`}
               <button type="button" class="${btn('danger-ghost', 'sm')}" data-delete="${i}">${icon(Trash2)}Xoá đánh giá</button>

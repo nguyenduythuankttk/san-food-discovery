@@ -1,4 +1,4 @@
-import { ChevronRight, Cpu, EyeOff, KeyRound, Lightbulb, MapPinPlus, Soup, Store, UtensilsCrossed } from 'lucide'
+import { ChevronRight, Cpu, EyeOff, KeyRound, Lightbulb, MapPinPlus, Soup, Store, TrendingDown, UtensilsCrossed } from 'lucide'
 import { adminClaims, api, errorMessage } from './shared/api.js'
 import { checkHealth, initAdmin } from './shared/layout.js'
 import { badge, formatTime, h, icon, parsePositiveInt, render, showFieldErrors } from './shared/ui.js'
@@ -70,6 +70,8 @@ const TODO = [
     count: () => api('/admin/store-suggestions').then((r) => r.length) },
   { href: '/suggestions/', icon: Lightbulb, title: 'Món đề xuất',
     count: () => api('/admin/food-suggestions').then((r) => r.length) },
+  { href: '/stores/?low=1', icon: TrendingDown, title: 'Quán điểm thấp', text: 'Từ 10 đánh giá, dưới 3.5 điểm: ẩn hay giữ lại',
+    count: () => api('/admin/stores', { query: { low_rated: true, page: 1, size: 1 } }).then((r) => r.total) },
   { href: '/stores/?hidden=1', icon: EyeOff, title: 'Quán bị ẩn',
     count: () => api('/admin/stores', { query: { hidden: true, page: 1, size: 1 } }).then((r) => r.total) },
   // ponytail: 1 trang tối đa 30 máy (giới hạn của API), như trang Trạng thái; nhiều máy hơn thì thêm phân trang

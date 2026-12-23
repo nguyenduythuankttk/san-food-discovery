@@ -29,6 +29,8 @@
     <string name="reviews_delete_title">レビューを削除しますか？</string>
     <string name="reviews_delete_body">レビューが完全に削除されます。</string>
     <string name="error_review_exists">すでにレビュー済みです。</string>
+    <string name="error_too_many_replies">Chỗ này đã đủ 500 trả lời, không thêm được nữa.</string>
+    <string name="reviews_uncounted">Chưa tính vào điểm quán. Check-in tại quán để được tính.</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="reviews_average">平均%1$sつ星</string>
     <plurals name="reviews_bar">

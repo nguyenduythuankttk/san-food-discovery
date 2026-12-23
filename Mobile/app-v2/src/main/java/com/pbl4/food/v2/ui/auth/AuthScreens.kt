@@ -180,6 +180,7 @@ fun RegisterScreen(
     onRegister: (name: String, email: String, password: String) -> Unit,
     onGoogle: () -> Unit,
     onLogin: () -> Unit,
+    onPrivacy: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var name by rememberSaveable { mutableStateOf("") }
@@ -188,7 +189,8 @@ fun RegisterScreen(
     var edited by remember { mutableStateOf(false) } // sửa ô sau khi báo lỗi thì ẩn câu lỗi cũ, bấm Đăng ký lại thì hiện
     val submit = { edited = false; onRegister(name, email, password) }
     AuthScaffold(R.string.register_title, onBack, modifier) { w ->
-        BumpLogo(w * if (isCompactHeight) 0.23f else 0.5f)
+        // mockup 0,5W; nhường chỗ cho link Chính sách dữ liệu (mockup không có) để các ô vẫn cách nhau như cũ
+        BumpLogo(w * if (isCompactHeight) 0.23f else 0.36f)
         BumpTextField(
             name, { name = it; edited = true }, Modifier.fillMaxWidth(), placeholder = stringResource(R.string.register_name),
             icon = BumpIcons.Person, iconFill = BumpTheme.colors.turmeric,
@@ -212,7 +214,10 @@ fun RegisterScreen(
             else BumpButton(stringResource(R.string.register_button), submit, Modifier.fillMaxWidth())
             BumpOutlineButton(stringResource(R.string.login_google), onGoogle, Modifier.fillMaxWidth())
         }
-        BumpTextLink(stringResource(R.string.login_button), onLogin)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            BumpTextLink(stringResource(R.string.login_button), onLogin)
+            BumpTextLink(stringResource(R.string.settings_privacy), onPrivacy, textSize = BumpScale.small())
+        }
     }
 }
 
@@ -361,15 +366,15 @@ private fun WelcomePreviewSmall() = BumpTheme { WelcomeScreen("vi", {}) }
 
 @Preview(name = "18 · Đăng ký 393×852", widthDp = 393, heightDp = 852)
 @Composable
-private fun RegisterPreview() = BumpTheme { RegisterScreen(false, null, {}, { _, _, _ -> }, {}, {}) }
+private fun RegisterPreview() = BumpTheme { RegisterScreen(false, null, {}, { _, _, _ -> }, {}, {}, {}) }
 
 @Preview(name = "18 · Đăng ký lỗi, cỡ chữ 1,3", widthDp = 393, heightDp = 852, fontScale = 1.3f)
 @Composable
-private fun RegisterPreviewFont() = BumpTheme { RegisterScreen(false, R.string.error_email_in_use, {}, { _, _, _ -> }, {}, {}) }
+private fun RegisterPreviewFont() = BumpTheme { RegisterScreen(false, R.string.error_email_in_use, {}, { _, _, _ -> }, {}, {}, {}) }
 
 @Preview(name = "18 · Đăng ký nhỏ 360×640", widthDp = 360, heightDp = 640)
 @Composable
-private fun RegisterPreviewSmall() = BumpTheme { RegisterScreen(false, null, {}, { _, _, _ -> }, {}, {}) }
+private fun RegisterPreviewSmall() = BumpTheme { RegisterScreen(false, null, {}, { _, _, _ -> }, {}, {}, {}) }
 
 @Preview(name = "19 · OTP 393×852", widthDp = 393, heightDp = 852)
 @Composable

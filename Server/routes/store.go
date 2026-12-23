@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
@@ -22,6 +23,8 @@ func registerStore(api, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config,
 	{
 		pub.GET("", h.ListStores)
 		// quán gần (ghim Home, check-in khi quét món): cần đăng nhập như lúc còn ở routes/checkin.go
+		pub.POST("/nearby", middleware.RequireAuth(cfg), requireActiveUser(db), h.Nearby) // vị trí nằm trong body
+		// ponytail: bản app trước 12/2026 còn gọi GET với vị trí trên URL; bỏ dòng này khi không còn máy nào dùng bản đó
 		pub.GET("/nearby", middleware.RequireAuth(cfg), requireActiveUser(db), h.Nearby)
 		pub.GET("/:id", h.GetStore)
 		pub.GET("/:id/images", h.ListImages)
@@ -32,7 +35,7 @@ func registerStore(api, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config,
 		stores.GET("", h.AdminListStores) // có cả quán bị ẩn và người chủ
 		stores.GET("/:id", h.GetStore)    // cả quán bị ẩn (GET /stores/:id công khai trả 404)
 		stores.POST("", h.CreateStore)
-		stores.POST("/hide-low-rated", h.HideLowRatedNow)
+		stores.POST("/:id/hide", h.Hide)
 		stores.POST("/:id/unhide", h.Unhide)
 		stores.PATCH("/:id", h.UpdateStore)
 		stores.DELETE("/:id", deleteReviews(reviews), h.DeleteStore)
@@ -51,7 +54,7 @@ func registerStore(api, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config,
 		me.DELETE("/claim", h.DeleteMyClaim) // huỷ yêu cầu nhận quán đang chờ / bỏ thông báo bị từ chối
 		own := me.Group("", ownStore(db))
 		own.PATCH("", h.UpdateStore)
-		own.DELETE("", deleteReviews(reviews), h.LeaveStore) // 204 = xoá quán thì xoá cả đánh giá
+		own.DELETE("", deleteReviews(reviews), recountLeaver(reviews), h.LeaveStore) // 204 = xoá quán thì xoá cả đánh giá
 		own.POST("/images", h.AddImages)
 		own.DELETE("/images/:image_id", h.DeleteImage)
 		own.GET("/qr-token", h.QRToken)
@@ -61,7 +64,7 @@ func registerStore(api, admin *gin.RouterGroup, db *gorm.DB, cfg *config.Config,
 	claims := admin.Group("/store-claims")
 	{
 		claims.GET("", h.ListClaims)
-		claims.POST("/:id/approve", h.ApproveClaim)
+		claims.POST("/:id/approve", recountOwner(db, reviews), h.ApproveClaim)
 		claims.POST("/:id/reject", h.RejectClaim) // giữ yêu cầu (rejected_at, reject_reason) cho chủ quán đọc
 	}
 
@@ -111,8 +114,38 @@ func releaseStore(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// notStoreOwner: chủ quán không đánh giá (hay sửa đánh giá) quán của mình. Quán dưới 3.5 điểm bị ẩn
-// nên không cho tự nâng điểm.
+// recountOwner đặt trước handler duyệt nhận quán: duyệt xong thì đánh giá người đó viết từ trước thôi tính vào điểm quán.
+func recountOwner(db *gorm.DB, reviews *review.Repository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		var cl store.Claim // đọc trước: duyệt xong thì dòng này bị xoá
+		err := db.Take(&cl, "claim_id = ?", c.Param("id")).Error
+		c.Next()
+		if err == nil {
+			recount(c, reviews, cl.StoreID, cl.UserID)
+		}
+	}
+}
+
+// recountLeaver đặt trước handler bỏ quán: chỉ gỡ chủ (200) thì đánh giá cũ của người đó lại được xét như khách.
+func recountLeaver(reviews *review.Repository) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Next()
+		id, _ := strconv.ParseUint(c.Param("id"), 10, 64)
+		userID, _ := middleware.UserID(c)
+		recount(c, reviews, uint(id), userID)
+	}
+}
+
+func recount(c *gin.Context, reviews *review.Repository, storeID uint, userID uuid.UUID) {
+	if reviews == nil || c.Writer.Status() != http.StatusOK { // nil: test dựng router không có MongoDB
+		return
+	}
+	if err := reviews.Recount(c.Request.Context(), storeID, userID); err != nil {
+		log.Printf("%s: tinh lai diem quan %d: %v", c.FullPath(), storeID, err)
+	}
+}
+
+// notStoreOwner: chủ quán không đánh giá (hay sửa đánh giá) quán của mình, khỏi tự nâng điểm.
 func notStoreOwner(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID, _ := middleware.UserID(c)

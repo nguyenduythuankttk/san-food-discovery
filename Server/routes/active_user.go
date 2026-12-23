@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/auth"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"gorm.io/gorm"
@@ -36,7 +37,23 @@ func requireActiveUser(db *gorm.DB) gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired token"})
 			return
 		}
-		c.Set(middleware.ContextRole, u.Role)
+		role := u.Role
+		if middleware.IsAdminRole(role) && c.GetBool(middleware.ContextTOTPRequired) {
+			on, err := auth.TOTPEnabled(db, id)
+			if err != nil {
+				log.Printf("active user: totp: %v", err)
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+				return
+			}
+			if !on { // áp cho cả quyền kiểm duyệt nằm ngoài /admin (xoá bài, đánh giá của người khác)
+				role = "user"
+				c.Set(middleware.ContextTOTPMissing, true)
+			}
+		}
+		c.Set(middleware.ContextRole, role)
+		if !allowWrite(c, u) {
+			return
+		}
 		c.Next()
 	}
 }

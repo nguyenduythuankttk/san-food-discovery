@@ -12,7 +12,7 @@
     <string name="register_button">登録</string>
     <string name="register_name_short">名前は3文字以上にしてください。</string>
     <string name="register_email_invalid">メールアドレスの形式が正しくありません。</string>
-    <string name="register_password_short">パスワードは6文字以上にしてください。</string>
+    <string name="register_password_short">パスワードは8文字以上にしてください。</string>
     <string name="otp_title">認証</string>
     <string name="otp_confirm">確認</string>
     <!-- Đồng hồ chờ gửi lại mã: "0:45" -->

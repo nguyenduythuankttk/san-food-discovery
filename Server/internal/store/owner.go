@@ -23,6 +23,7 @@ var (
 	ErrNoStore      = errors.New("you have no store")
 	ErrStoreOwned   = errors.New("store already has an owner")
 	ErrClaimPending = errors.New("store claim already pending")
+	ErrStoreHidden  = errors.New("store is hidden by an admin")
 )
 
 // MyStoreResponse: GET /users/me/store. Chưa có quán thì store = null; claim = yêu cầu nhận quán đang chờ hoặc bị từ chối.
@@ -108,10 +109,15 @@ func (svc *Service) CreateMyStore(userID uuid.UUID, req *CreateRequest) (*Respon
 }
 
 // LeaveStore: quán chủ tự tạo thì xoá hẳn (deleted = true), quán nhận từ dữ liệu có sẵn thì chỉ gỡ chủ.
+// Quán đang bị admin ẩn thì không bỏ được: bỏ rồi tạo lại là hiện ngay với điểm trắng.
+// ponytail: xoá cả tài khoản rồi đăng ký lại vẫn né được. Bị lạm dụng thì cho quán tự tạo chờ admin duyệt.
 func (svc *Service) LeaveStore(storeID uint) (deleted bool, err error) {
 	st, err := svc.findStore(storeID)
 	if err != nil {
 		return false, err
+	}
+	if st.HiddenAt != nil {
+		return false, ErrStoreHidden
 	}
 	if st.OwnerCreated {
 		return true, svc.DeleteStore(storeID)

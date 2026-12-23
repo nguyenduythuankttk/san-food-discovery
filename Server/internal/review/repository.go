@@ -78,28 +78,35 @@ func (r *Repository) List(ctx context.Context, targetID uint, viewer string, q L
 	result := &ListResponse{Items: []Response{}, Page: q.Page, Size: q.Size}
 	cur, err := r.coll.Aggregate(ctx, mongo.Pipeline{
 		{{Key: "$match", Value: filter}},
-		{{Key: "$group", Value: bson.M{"_id": "$score", "n": bson.M{"$sum": 1}}}},
+		{{Key: "$group", Value: bson.M{"_id": bson.M{"score": "$score", "uncounted": "$uncounted"}, "n": bson.M{"$sum": 1}}}},
 	})
 	if err != nil {
 		return nil, err
 	}
 	var scores []struct {
-		Score int   `bson:"_id"`
-		N     int64 `bson:"n"`
+		ID struct {
+			Score     int  `bson:"score"`
+			Uncounted bool `bson:"uncounted"`
+		} `bson:"_id"`
+		N int64 `bson:"n"`
 	}
 	if err := cur.All(ctx, &scores); err != nil {
 		return nil, err
 	}
 	var sum int64
 	for _, s := range scores {
-		if s.Score >= 1 && s.Score <= 5 {
-			result.ScoreCounts[s.Score-1] = s.N
-		}
 		result.Total += s.N
-		sum += int64(s.Score) * s.N
+		if s.ID.Uncounted {
+			continue
+		}
+		if s.ID.Score >= 1 && s.ID.Score <= 5 {
+			result.ScoreCounts[s.ID.Score-1] = s.N
+		}
+		result.RatingCount += s.N
+		sum += int64(s.ID.Score) * s.N
 	}
-	if result.RatingCount = result.Total; result.Total > 0 {
-		result.Rating = float64(sum) / float64(result.Total)
+	if result.RatingCount > 0 {
+		result.Rating = float64(sum) / float64(result.RatingCount)
 	}
 	if viewer != "" {
 		var mine Response
@@ -133,7 +140,7 @@ func (r *Repository) write(ctx context.Context, targetID uint, action func(conte
 			return err
 		}
 		cur, err := r.coll.Aggregate(ctx, mongo.Pipeline{
-			{{Key: "$match", Value: bson.M{"store_id": targetID}}},
+			{{Key: "$match", Value: bson.M{"store_id": targetID, "uncounted": bson.M{"$ne": true}}}},
 			{{Key: "$group", Value: bson.M{"_id": nil, "rating": bson.M{"$avg": "$score"}, "count": bson.M{"$sum": 1}}}},
 		})
 		if err != nil {
@@ -154,12 +161,44 @@ func (r *Repository) write(ctx context.Context, targetID uint, action func(conte
 	})
 }
 
+// visited: người này đã check-in quán và không phải chủ quán. Chống dùng loạt tài khoản ảo kéo điểm một quán chưa ai trong số
+// đó từng tới. Toạ độ kèm lượt quét không tính: người gọi API tự khai, không qua luật đi quá nhanh như check-in.
+func (r *Repository) visited(storeID uint, userID uuid.UUID) (bool, error) {
+	var n int64
+	err := r.db.Table("checkins").Joins("JOIN stores ON stores.store_id = checkins.store_id").
+		Where("checkins.user_id = ? AND checkins.store_id = ? AND (stores.owner_id IS NULL OR stores.owner_id <> checkins.user_id)", userID, storeID).
+		Count(&n).Error
+	return n > 0, err
+}
+
+// Recount xét lại đánh giá userID đã viết cho quán có được tính điểm không. Gọi khi người này vừa check-in quán lần đầu
+// (viết trước, tới sau thì từ đây được tính) và khi vừa thành chủ quán (từ đây không tính).
+func (r *Repository) Recount(ctx context.Context, storeID uint, userID uuid.UUID) error {
+	counted, err := r.visited(storeID, userID)
+	if err != nil {
+		return err
+	}
+	change := bson.M{"$set": bson.M{"uncounted": true}}
+	if counted {
+		change = bson.M{"$unset": bson.M{"uncounted": ""}}
+	}
+	return r.write(ctx, storeID, func(ctx context.Context) error {
+		_, err := r.coll.UpdateOne(ctx, bson.M{"store_id": storeID, "user_id": userID.String()}, change)
+		return err
+	})
+}
+
 func (r *Repository) Create(ctx context.Context, targetID uint, userID uuid.UUID, req *CreateRequest) (*Response, error) {
 	now := time.Now().Truncate(time.Millisecond) // MongoDB lưu thời gian tới mili giây
 	doc := &Response{ReviewID: bson.NewObjectID(), UserID: userID.String(), Score: req.Score,
 		Comment: req.Comment, Images: req.ImageURLs, CreatedAt: now, UpdatedAt: now}
 	if r.target == StoreTarget {
 		doc.StoreID = targetID
+		visited, err := r.visited(targetID, userID)
+		if err != nil {
+			return nil, err
+		}
+		doc.Uncounted = !visited
 	} else {
 		doc.FoodID = targetID
 	}

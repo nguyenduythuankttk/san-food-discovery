@@ -84,7 +84,7 @@ Mở Serial Monitor 115200 (Arduino IDE, cổng COM7, chọn kết thúc dòng "
 ```
 !ssid Ten WiFi phong bao ve
 !pass matkhauwifi
-!url http://192.168.1.50:8080
+!url https://api.example.org        hoặc !url http://192.168.1.50:8080 (chỉ IP trong mạng nội bộ)
 !key <device key>          (tuỳ chọn - khi không có secrets.h)
 !cauhinh                   in nguồn từng mục: NVS / secrets.h / GIA (mật khẩu, key chỉ hiện "(da dat, an)")
 !xoa                       xoá hết NVS, quay về secrets.h
@@ -92,8 +92,16 @@ Mở Serial Monitor 115200 (Arduino IDE, cổng COM7, chọn kết thúc dòng "
 
 - Ưu tiên: **NVS > `secrets.h` > giá trị giả**. NVS nằm trong flash, **nạp lại firmware không mất**.
 - Lưu xong task mạng tự nối lại ngay. Đang ở chế độ GIẢ LẬP thì gõ `o` (hoặc khởi động lại) để sang THẬT.
-- Kiểm tra: `!url` phải bắt đầu `http://` (dấu `/` cuối tự bỏ); mật khẩu WiFi 8–63 ký tự.
+- Kiểm tra: `!url` phải là `https://…`, hoặc `http://` với IP nội bộ 10.x / 172.16–31.x / 192.168.x (dấu `/` cuối tự bỏ); mật khẩu WiFi 8–63 ký tự.
+- `https://`: kiosk kiểm chứng chỉ máy chủ bằng bộ CA có sẵn; chứng chỉ tự ký hoặc sai tên miền thì báo Mất kết nối, Serial in dòng `TLS: …`. Chứng chỉ Let's Encrypt (nginx, ngrok) dùng được ngay.
+- `http://`: khoá thiết bị đi dạng đọc được, ai cùng mạng WiFi cũng bắt được. Chỉ dùng khi thử trong mạng riêng.
 - Lưu ý bảo mật: những gì bạn gõ hiện trên khung Serial Monitor của máy bạn (firmware không in lại) — đóng Serial Monitor trước khi chụp màn hình.
+
+## Bảo mật khi đặt máy nơi công cộng
+
+- Khoá thiết bị chỉ gọi được API của máy quét (`/devices/…`). Mất máy hoặc nghi lộ: web quản trị › Thiết bị › **Tạo lại khoá**, khoá cũ hết hiệu lực ngay. Trước khi cho mượn / bán máy: gõ `!xoa`.
+- **Chưa chống được người tháo máy cắm USB:** khoá và mật khẩu WiFi nằm trong NVS không mã hoá, đọc được bằng `esptool read_flash`; firmware lạ cũng nạp được. Máy không có cập nhật qua mạng nên không ai cài firmware từ xa. Nên bịt cổng USB trong vỏ máy.
+- Muốn chống cả hai thì phải bật mã hoá NVS và Secure Boot V2. Thư viện Arduino biên dịch sẵn tắt cả hai (`CONFIG_NVS_ENCRYPTION`, `CONFIG_SECURE_BOOT`), nên phải build bằng ESP-IDF với Arduino làm component. Bước ghi eFuse **không hoàn tác được**, làm sai là hỏng mạch: thử trên mạch dự phòng trước, cất khoá ký firmware ngoài máy build và có bản sao.
 
 ## Script (`cong-cu`)
 
@@ -109,6 +117,7 @@ Mở Serial Monitor 115200 (Arduino IDE, cổng COM7, chọn kết thúc dòng "
 | `python -I may_chu_gia.py` | Server giả 5 API kiosk dùng (thử không cần MySQL / Go) |
 | `python -I chup_cam.py COM7 h150` | T1: lưu ảnh camera (khi chạy sketch `t1_camera`) |
 | `g++ -std=c++17 -I../kiosk_fw thu_json.cpp ../kiosk_fw/may_chu_doc.cpp` | Thử bộ đọc JSON trên PC |
+| `g++ -std=c++17 -I../kiosk_fw thu_url.cpp` | Thử quy tắc địa chỉ server (`kiem_url.h`) trên PC |
 | `tao_font.py`, `doi_anh.py` | Sinh font / ảnh nhúng vào `kiosk_fw` (`tao_font.py` đọc cả `mon.h`). **Không chạy `cai_lv_conf.py`**: nó ghi đè `lv_conf.h` dùng chung với bản đã duyệt |
 
 ## Cấu hình phần cứng (`cau_hinh.h`)

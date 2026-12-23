@@ -1,16 +1,16 @@
 package user
 
 import (
-	"log"
 	"errors"
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/upload"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
-	"gorm.io/gorm"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
+	"gorm.io/gorm"
 )
 
 type Handler struct {
@@ -22,13 +22,10 @@ func NewHandler(svc *Service, images *upload.Uploader) *Handler {
 	return &Handler{svc: svc, images: images}
 }
 
-
 func respondError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
-	case errors.Is(err, ErrEmailTaken), errors.Is(err, ErrPhoneTaken):
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.Is(err, gorm.ErrDuplicatedKey): // tài khoản khác lấy mất ngay sau bước kiểm tra
 		c.JSON(http.StatusConflict, gin.H{"error": "email or phone already in use"})
 	case errors.Is(err, ErrRoleChange):
@@ -83,6 +80,16 @@ func (h *Handler) UpdateMe(c *gin.Context) {
 		return
 	}
 
+	if req.AvatarURL != nil { // chỉ nhận ảnh server đã lưu; app/web gửi lại cả hồ sơ nên ảnh đang có (vd ảnh Google) được giữ
+		old, err := h.svc.GetProfile(id)
+		if err != nil {
+			respondError(c, err)
+			return
+		}
+		if (old.AvatarURL == nil || *old.AvatarURL != *req.AvatarURL) && !h.images.RequireOwned(c, []string{*req.AvatarURL}) {
+			return
+		}
+	}
 	p, err := h.svc.UpdateMe(id, req)
 	if err != nil {
 		respondError(c, err)

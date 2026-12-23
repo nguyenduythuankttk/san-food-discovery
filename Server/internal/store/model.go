@@ -29,8 +29,8 @@ type Store struct {
 	// false = nhận quán có sẵn qua admin duyệt (bỏ quán chỉ gỡ chủ).
 	OwnerID      *uuid.UUID `gorm:"type:char(36);uniqueIndex"`
 	OwnerCreated bool       `gorm:"not null;default:false"`
-	// HiddenAt: bị ẩn khỏi bản đồ / tìm kiếm / gợi ý vì điểm thấp (lowrating.go). Admin mở lại thì được
-	// miễn quét tới ScanExemptUntil.
+	// HiddenAt: bị admin ẩn khỏi bản đồ / tìm kiếm / gợi ý. ScanExemptUntil: admin đã xem và giữ lại, tới lúc đó
+	// quán mới vào hàng chờ quán điểm thấp lần nữa (lowrating.go).
 	HiddenAt        *time.Time
 	ScanExemptUntil *time.Time
 	CreatedAt   time.Time

@@ -57,7 +57,7 @@ func TestDeviceRecognitionStoresConfirmedResultWithoutCallingAI(t *testing.T) {
 	api := r.Group("/api/v1")
 	registerScan(api, api.Group("/admin"), db, cfg, upload.New(local), newAIClient(cfg))
 
-	jpeg := append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{0}, 64)...)
+	jpeg := testdb.JPEG()
 	// form: field nào để "" thì không gửi
 	post := func(path, key string, image []byte, predictions, frames string) (int, map[string]any) {
 		t.Helper()

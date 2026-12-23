@@ -1,14 +1,16 @@
 package translation
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
 )
 
 type bucket struct {
@@ -28,23 +30,12 @@ func NewHandler(service *Service) *Handler {
 }
 
 func (h *Handler) Translate(c *gin.Context) {
-	// RemoteAddr cannot be spoofed through X-Forwarded-For on a server that has
-	// not configured trusted proxies. A reverse proxy shares this budget.
-	ip, _, err := net.SplitHostPort(c.Request.RemoteAddr)
-	if err != nil {
-		ip = c.Request.RemoteAddr
-	}
-	if !h.allow(ip) {
+	// ClientIP reads X-Forwarded-For only from TRUSTED_PROXIES, so it cannot be spoofed. ClientKey groups IPv6 by /64
+	// (one machine owns the whole range) and is empty for private addresses.
+	client := cmp.Or(httpx.ClientKey(c), c.ClientIP())
+	if !h.allow(client) {
 		c.Header("Retry-After", "1")
 		c.JSON(429, gin.H{"error": "translation rate limit"})
-		return
-	}
-	select {
-	case h.requests <- struct{}{}:
-		defer func() { <-h.requests }()
-	default:
-		c.Header("Retry-After", "1")
-		c.JSON(429, gin.H{"error": "translation busy"})
 		return
 	}
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, MaxBodyBytes)
@@ -63,8 +54,17 @@ func (h *Handler) Translate(c *gin.Context) {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
 	}
+	// giữ chỗ sau khi đọc xong thân request: ai gửi nhỏ giọt không chiếm được chỗ của người khác
+	select {
+	case h.requests <- struct{}{}:
+		defer func() { <-h.requests }()
+	default:
+		c.Header("Retry-After", "1")
+		c.JSON(429, gin.H{"error": "translation busy"})
+		return
+	}
 	c.Header("Cache-Control", "no-store") // Text may include user-authored public content.
-	c.JSON(200, gin.H{"translations": h.service.Translate(c.Request.Context(), req)})
+	c.JSON(200, gin.H{"translations": h.service.Translate(c.Request.Context(), client, req)})
 }
 
 // One request/second, burst 60: enough to open every app screen, bounded for

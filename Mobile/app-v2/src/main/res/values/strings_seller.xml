@@ -98,6 +98,8 @@
     <string name="error_already_owner">Bạn đã có quán rồi.</string>
     <string name="error_claim_pending">Bạn đang có yêu cầu nhận quán chờ duyệt.</string>
     <string name="error_store_owned">Quán này đã có chủ.</string>
+    <string name="error_store_hidden">Quản trị viên đang ẩn quán này nên chưa bỏ quán được.</string>
+    <string name="error_store_images_full">Quán đã đủ 30 ảnh. Xoá bớt ảnh cũ rồi thêm lại.</string>
     <string name="error_no_store">Bạn chưa có quán.</string>
     <string name="error_review_own_store">Chủ quán không đánh giá quán của mình.</string>
     <string name="error_menu_exists">Món này (cỡ này) đã có trong menu.</string>

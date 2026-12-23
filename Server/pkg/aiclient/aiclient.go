@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"net/url"
@@ -47,6 +48,8 @@ type FrameResult struct {
 type Client struct {
 	baseURL string
 	http    *http.Client
+	// Key: khoá nội bộ (AI_INTERNAL_KEY), AI service từ chối lời gọi thiếu hay sai khoá. Rỗng = AI chưa đặt khoá.
+	Key string
 	// Hết giờ thì trả lỗi, handler đổi thành 502 "AI service unavailable" (app đã có bản dịch).
 	// FrameTimeout dùng cho cả khung camera và khung phiên quét điện thoại (app chờ từng khung).
 	PredictTimeout time.Duration
@@ -88,6 +91,17 @@ func New(baseURL string) *Client {
 	}
 }
 
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	if c.Key != "" {
+		req.Header.Set("X-AI-Key", c.Key)
+	}
+	resp, err := c.http.Do(req)
+	if err == nil && resp.StatusCode == http.StatusUnauthorized {
+		log.Print("AI service tu choi khoa: dat AI_INTERNAL_KEY giong nhau cho server Go va AI service")
+	}
+	return resp, err
+}
+
 // Predict gửi ảnh sang service AI: POST {baseURL}/predict, form-data field "file".
 // Service AI trả về: {"predictions": [{"label": "pho_bo", "confidence": 0.92}, ...]}
 // Nhóm AI dùng format khác thì chỉ sửa hàm này.
@@ -121,7 +135,7 @@ func (c *Client) PredictWithModel(ctx context.Context, image []byte) (*PredictRe
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
 
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +162,7 @@ func (c *Client) ResetFrames(ctx context.Context, deviceID uint) error {
 	if err != nil {
 		return err
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
@@ -169,7 +183,7 @@ func (c *Client) Frame(ctx context.Context, deviceID uint, jpeg []byte) (*FrameR
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "image/jpeg")
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -347,11 +361,14 @@ func (c *Client) trainingRequest(ctx context.Context, timeout time.Duration, met
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.do(req)
 	if err != nil {
 		return ErrTrainingUnavailable
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized { // sai khoá nội bộ: 401 trả ra ngoài thì web tưởng admin hết phiên
+		return ErrTrainingUnavailable
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var failure struct {
 			Error string `json:"error"`

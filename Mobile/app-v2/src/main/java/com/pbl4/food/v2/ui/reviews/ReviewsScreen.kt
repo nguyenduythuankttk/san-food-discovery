@@ -356,6 +356,9 @@ private fun ReviewCard(
             }
         }
         StarRow(review.score.toFloat(), w * 0.055f, contentDescription = stringResource(R.string.cd_store_rating, review.score.toString()))
+        if (mine && review.uncounted) {
+            Text(stringResource(R.string.reviews_uncounted), style = scaled(BumpScale.small(), FontWeight.Normal), color = c.ink.copy(alpha = 0.7f))
+        }
         review.comment?.let {
             Text(translatedText(it), style = scaled(BumpScale.sp(0.055f, 18f, 22f), FontWeight.Normal), color = c.ink)
         }
@@ -380,7 +383,7 @@ internal val PreviewReviews = ReviewsUiState(
     rating = 4.2f,
     ratingCount = 5,
     scoreCounts = listOf(0, 1, 0, 1, 3),
-    mine = Review("m", "me", "Minh Anh", null, 5, "Nước dùng đậm, sả thơm, giá ổn.", emptyList(), System.currentTimeMillis() - 2 * HOUR),
+    mine = Review("m", "me", "Minh Anh", null, 5, "Nước dùng đậm, sả thơm, giá ổn.", emptyList(), System.currentTimeMillis() - 2 * HOUR, uncounted = true),
     others = listOf(
         Review("a", "u1", "Thảo", null, 4, "Bò mềm, chả cua ngon. Quán hơi đông vào buổi sáng.", emptyList(), System.currentTimeMillis() - 26 * HOUR),
         Review("b", "u2", "Huy", null, 5, null, emptyList(), System.currentTimeMillis() - 4 * 24 * HOUR),

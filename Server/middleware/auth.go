@@ -15,6 +15,8 @@ const (
 	ContextUserID       = "userID"
 	ContextRole         = "role"
 	ContextTokenVersion = "tokenVersion"
+	ContextTOTPRequired = "totpRequired" // cấu hình bắt tài khoản quản trị bật xác thực 2 lớp
+	ContextTOTPMissing  = "totpMissing"  // tài khoản quản trị chưa bật: tạm thời chỉ có quyền như người dùng thường
 )
 
 type Claims struct {
@@ -46,6 +48,7 @@ func RequireAuth(cfg *config.Config) gin.HandlerFunc {
 		c.Set(ContextUserID, userID)
 		c.Set(ContextRole, claims.Role)
 		c.Set(ContextTokenVersion, claims.TokenVersion)
+		c.Set(ContextTOTPRequired, cfg.AdminTOTPRequired)
 		c.Next()
 	}
 }
@@ -89,6 +92,10 @@ func IsAdminRole(role string) bool { return role == "admin" || role == "superadm
 // RequireAdmin: nhóm /admin, cho admin và superadmin
 func RequireAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if c.GetBool(ContextTOTPMissing) {
+			abort(c, http.StatusForbidden, "totp setup required") // web mở trang Hồ sơ để bật
+			return
+		}
 		if !IsAdminRole(c.GetString(ContextRole)) {
 			abort(c, http.StatusForbidden, "forbidden")
 			return
@@ -99,12 +106,8 @@ func RequireAdmin() gin.HandlerFunc {
 
 func ParseToken(tokenStr, secret string) (*Claims, error) {
 	claims := &Claims{}
-	token, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, errors.New("unexpected signing method")
-		}
-		return []byte(secret), nil
-	})
+	token, err := jwt.ParseWithClaims(tokenStr, claims, func(*jwt.Token) (any, error) { return []byte(secret), nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()})) // đúng thuật toán server ký, không nhận loại khác
 	if err != nil {
 		return nil, err
 	}

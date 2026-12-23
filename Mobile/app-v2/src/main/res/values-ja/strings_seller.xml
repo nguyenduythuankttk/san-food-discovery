@@ -94,6 +94,8 @@
     <string name="error_already_owner">すでにお店を管理しています。</string>
     <string name="error_claim_pending">承認待ちの管理権限申請があります。</string>
     <string name="error_store_owned">このお店にはすでにオーナーがいます。</string>
+    <string name="error_store_hidden">Quản trị viên đang ẩn quán này nên chưa bỏ quán được.</string>
+    <string name="error_store_images_full">Quán đã đủ 30 ảnh. Xoá bớt ảnh cũ rồi thêm lại.</string>
     <string name="error_no_store">まだお店がありません。</string>
     <string name="error_review_own_store">自分のお店はレビューできません。</string>
     <string name="error_menu_exists">この料理とサイズはすでにメニューにあります。</string>
