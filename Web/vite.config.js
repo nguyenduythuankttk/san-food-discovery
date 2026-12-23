@@ -29,13 +29,43 @@ const pages = Object.fromEntries(
     .map((f) => [f.slice(0, -5), resolve(root, f)]),
 )
 
+/*
+ * Content-Security-Policy (ASVS 3.4.3): mã chèn được vào trang cũng không chạy, vì chỉ script trong /assets của web được phép.
+ * Đặt trong <meta> của từng trang vì GitHub Pages không gửi được header; phần <meta> không hỗ trợ (chống nhúng khung) ở Dockerfile
+ * và đầu js/shared/api.js. Chỉ có ở bản build: Vite dev tự chèn script vào trang. Kiểm bằng npm run test:browser.
+ * 'unsafe-inline' chỉ cho style: thanh phần trăm viết style="width: …".
+ */
+let content
+const csp = {
+  name: 'csp',
+  apply: 'build',
+  configResolved({ env }) {
+    // cùng mặc định với js/shared/api.js
+    const servers = [env.VITE_API_URL || 'http://localhost:8080', env.VITE_AI_URL || 'http://localhost:8002'].map((u) => new URL(u).origin).join(' ')
+    content = [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      `img-src 'self' data: blob: https: ${servers}`, // ảnh quán, món, đại diện nằm ở R2, Google
+      "media-src 'self' blob:",
+      `connect-src 'self' ${servers}`,
+      "object-src 'none'",
+      "base-uri 'none'",
+      "form-action 'self'",
+    ].join('; ')
+  },
+  transformIndexHtml() {
+    return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content }, injectTo: 'head-prepend' }]
+  },
+}
+
 export default defineConfig({
   root,
   publicDir: resolve(web, 'public'),
   envDir: web, // .env nằm ở Web/
   // trang viết <script src="/js/..."> và <link href="/css/...">: trỏ về thư mục Web/js/, Web/css/ (nằm ngoài gốc html/)
   resolve: { alias: [{ find: /^\/(js|css)\//, replacement: `${web}/$1/` }] },
-  plugins: [tailwindcss()],
+  plugins: [tailwindcss(), csp],
   appType: 'mpa',
   build: { outDir: resolve(web, 'dist'), emptyOutDir: true, rollupOptions: { input: pages } },
   server: {

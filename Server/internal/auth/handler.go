@@ -1,52 +1,55 @@
 package auth
 
 import (
+	"cmp"
 	"crypto/rand"
 	"errors"
 	"log"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/audit"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
+	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/ratelimit"
 	"golang.org/x/oauth2"
 	"gorm.io/gorm"
 )
 
-const (
-	cookieState    = "oauth_state_"
-	cookieVerifier = "oauth_verifier_"
-	cookieMaxAge   = 10 * 60
-
-	frontendCallbackPath = "/auth/callback"
-	frontendLoginPath    = "/login"
-)
-
 type Handler struct {
 	svc          *Service
-	frontendURL  string
 	mobileURL    string
 	secureCookie bool
 	flows        *mobileFlows
 	logins       *loginLimiter
+	perIP        *ratelimit.Limiter // rải mật khẩu, xin mã OTP cho nhiều email từ 1 IP
+	Origins      []string           // trang được dùng cookie phiên (cookie.go)
 }
 
-func NewHandler(svc *Service, frontendURL, mobileURL string, secureCookie bool) *Handler {
-	return &Handler{svc: svc, frontendURL: frontendURL, mobileURL: mobileURL, secureCookie: secureCookie,
-		flows: &mobileFlows{m: map[string]mobileFlow{}}, logins: newLoginLimiter()}
+func NewHandler(svc *Service, mobileURL string, secureCookie bool) *Handler {
+	return &Handler{svc: svc, mobileURL: mobileURL, secureCookie: secureCookie,
+		flows: &mobileFlows{m: map[string]mobileFlow{}}, logins: newLoginLimiter(), perIP: ratelimit.New()}
 }
 
 func respondError(c *gin.Context, err error) {
 	switch {
-	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrInvalidRefresh):
+	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrInvalidRefresh), errors.Is(err, ErrTOTPRequired):
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrEmailTaken), errors.Is(err, ErrPhoneTaken):
+	case errors.Is(err, ErrForbidden):
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+	case errors.Is(err, ErrEmailTaken), errors.Is(err, ErrPhoneTaken), errors.Is(err, ErrTOTPEnabled):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.Is(err, gorm.ErrDuplicatedKey):
 		c.JSON(http.StatusConflict, gin.H{"error": "email or phone already in use"})
-	case errors.Is(err, ErrPasswordTooLong), errors.Is(err, ErrInvalidOTP):
+	case errors.Is(err, ErrPasswordTooLong), errors.Is(err, ErrPasswordTooShort), errors.Is(err, ErrAdminPassword),
+		errors.Is(err, ErrPasswordCommon), errors.Is(err, ErrInvalidOTP), errors.Is(err, ErrInvalidTOTP),
+		errors.Is(err, ErrTOTPNotSetUp), errors.Is(err, ErrWrongPassword):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrOTPTooSoon), errors.Is(err, ErrTooManyRequests):
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": err.Error()})
@@ -56,23 +59,51 @@ func respondError(c *gin.Context, err error) {
 	}
 }
 
+// limitIP: true = được làm tiếp; quá luật thì đã trả 429. IP trong mạng riêng không tính: chưa khai TRUSTED_PROXIES
+// thì mọi người mang chung IP của proxy, chặn theo IP là một người khoá được tất cả.
+func (h *Handler) limitIP(c *gin.Context, what string, rule ratelimit.Rule) bool {
+	ip := httpx.ClientKey(c)
+	if ip == "" {
+		return true
+	}
+	if wait := h.perIP.Take(what+"|"+ip, rule); wait > 0 {
+		httpx.TooMany(c, wait)
+		return false
+	}
+	return true
+}
+
+// PerIP là limitIP cho route đặt ngoài Handler hoặc trả về trang chuyển hướng.
+func (h *Handler) PerIP(what string, rule ratelimit.Rule) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !h.limitIP(c, what, rule) {
+			c.Abort()
+		}
+	}
+}
+
+var (
+	// otpPerIP: mỗi email đã có hạn riêng (otpPerHour), luật này chặn 1 máy xin mã cho hàng loạt email.
+	otpPerIP = ratelimit.Rule{Max: 20, Per: time.Hour}
+	// otpTryPerIP: sai 5 lần là mã bị huỷ, nên ai thử mã liên tục cho email của nạn nhân thì nạn nhân không kịp dùng mã thật.
+	otpTryPerIP = ratelimit.Rule{Max: 60, Per: time.Hour}
+	// FlowPerIP: nonce Google, state OAuth nằm trong kho 10.000 chỗ, sống 10 phút (mobile.go); 1 máy không được lấp đầy.
+	FlowPerIP = ratelimit.Rule{Max: 300, Per: mobileLoginTTL}
+)
+
 func (h *Handler) SendRegisterOTP(c *gin.Context) {
-	var req SendOTPRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
-		return
+	if req, ok := bind[SendOTPRequest](c); ok && h.limitIP(c, "otp", otpPerIP) {
+		reply(c, h.svc.SendRegisterOTP(req.Email))
 	}
-	if err := h.svc.SendRegisterOTP(req.Email); err != nil {
-		respondError(c, err)
-		return
-	}
-	c.Status(http.StatusNoContent)
 }
 
 func (h *Handler) Register(c *gin.Context) {
 	var req RegisterRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpx.BindError(c, err)
+		return
+	}
+	if !h.limitIP(c, "otp-try", otpTryPerIP) {
 		return
 	}
 	res, err := h.svc.Register(&req)
@@ -83,133 +114,108 @@ func (h *Handler) Register(c *gin.Context) {
 	c.JSON(http.StatusCreated, res)
 }
 
+// actor báo cho nhật ký quản trị (internal/audit) tài khoản nào đang đăng nhập / đặt lại mật khẩu, vì lúc này chưa có token
+func actor(c *gin.Context, u *user.User) {
+	if u != nil {
+		c.Set(middleware.ContextUserID, u.UserID)
+		c.Set(middleware.ContextRole, u.Role)
+	}
+}
+
 func (h *Handler) Login(c *gin.Context) {
 	var req LoginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		httpx.BindError(c, err)
 		return
 	}
-	// RemoteIP: IP của kết nối, không đọc X-Forwarded-For (gin mặc định tin mọi proxy nên header đó giả được)
-	key := c.RemoteIP() + "|" + strings.ToLower(strings.TrimSpace(req.Email))
-	at, ok := h.logins.take(key)
-	if !ok {
-		respondError(c, ErrTooManyRequests)
+	if req.CookieSession && !h.fromAdminWeb(c) || !h.limitIP(c, "login", loginPerIP) {
 		return
 	}
-	res, err := h.svc.Login(&req)
-	if err != nil {
+	// ClientIP chỉ đọc X-Forwarded-For khi kết nối tới từ proxy khai trong TRUSTED_PROXIES (routes.Register).
+	// ClientKey gộp IPv6 theo /64: 1 máy có sẵn cả dải để đổi địa chỉ.
+	key := cmp.Or(httpx.ClientKey(c), c.ClientIP()) + "|" + strings.ToLower(req.Email)
+	if wait := h.logins.take(key); wait > 0 {
+		httpx.TooMany(c, wait)
+		return
+	}
+	res, u, err := h.svc.Login(&req)
+	actor(c, u)
+	switch {
+	case err == nil:
+		h.logins.reset(key)
+		h.sendSession(c, res, req.CookieSession)
+	case errors.Is(err, ErrInvalidTOTP): // tính 1 lần sai như mật khẩu
+		c.Set(audit.ContextDetail, "đúng mật khẩu, sai mã 2 lớp") // ai đó đã biết mật khẩu
+		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+	default:
 		if !errors.Is(err, ErrInvalidCredentials) {
-			h.logins.release(key, at)
+			h.logins.release(key)
 		}
 		respondError(c, err)
-		return
 	}
-	h.logins.reset(key)
-	c.JSON(http.StatusOK, res)
 }
 
 func (h *Handler) Refresh(c *gin.Context) {
-	var req RefreshRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
+	raw, cookie, ok := h.refreshToken(c)
+	if !ok {
 		return
 	}
-	res, err := h.svc.Refresh(req.RefreshToken)
+	res, err := h.svc.Refresh(raw)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, res)
+	h.sendSession(c, res, cookie)
 }
 
 func (h *Handler) Logout(c *gin.Context) {
-	var req RefreshRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BindError(c, err)
+	raw, cookie, ok := h.refreshToken(c)
+	if !ok {
 		return
 	}
-	if err := h.svc.Logout(req.RefreshToken); err != nil {
-		respondError(c, err)
-		return
+	if cookie {
+		h.setRefreshCookie(c, "", -1)
 	}
-	c.Status(http.StatusNoContent)
+	reply(c, h.svc.Logout(raw))
 }
 
-func (h *Handler) OAuthLogin(c *gin.Context) {
-	provider := c.Param("provider")
-	state := rand.Text()
-	verifier := oauth2.GenerateVerifier()
+// POST /auth/logout-all
+func (h *Handler) LogoutAll(c *gin.Context) {
+	if id, ok := me(c); ok {
+		reply(c, h.svc.LogoutAll(id))
+	}
+}
 
-	challenge := c.Query("app_challenge")
-	authURL, err := h.svc.OAuthURL(provider, state, verifier)
+// OAuth qua trình duyệt chỉ còn luồng app (PKCE, mobile.go): token trả bằng POST /oauth/exchange, không bao giờ nằm trong URL.
+func (h *Handler) OAuthLogin(c *gin.Context) {
+	state, verifier := rand.Text(), oauth2.GenerateVerifier()
+	authURL, err := h.svc.OAuthURL(c.Param("provider"), state, verifier)
 	if err != nil {
-		if challenge != "" {
-			h.redirectMobile(c, url.Values{"error": {errorCode(err)}})
-			return
-		}
-		h.redirectError(c, errorCode(err))
+		h.redirectMobile(c, url.Values{"error": {errorCode(err)}})
 		return
 	}
-	if challenge != "" {
-		h.mobileLogin(c, state, verifier, challenge, authURL)
-		return
-	}
-	h.setCookie(c, cookieState+provider, state, cookieMaxAge)
-	h.setCookie(c, cookieVerifier+provider, verifier, cookieMaxAge)
-	c.Redirect(http.StatusFound, authURL)
+	h.mobileLogin(c, state, verifier, c.Query("app_challenge"), authURL)
 }
 
 func (h *Handler) OAuthCallback(c *gin.Context) {
-	provider := c.Param("provider")
-	code, state := c.Query("code"), c.Query("state")
-	flow, mobile := h.flows.take("s:" + state)
-	fail := h.redirectError
-	savedState, verifier := state, flow.verifier
-	if mobile {
-		fail = func(c *gin.Context, code string) { h.redirectMobile(c, url.Values{"error": {code}}) }
-	} else {
-		savedState, _ = c.Cookie(cookieState + provider)
-		verifier, _ = c.Cookie(cookieVerifier + provider)
-		h.setCookie(c, cookieState+provider, "", -1)
-		h.setCookie(c, cookieVerifier+provider, "", -1)
-	}
-
+	provider, code := c.Param("provider"), c.Query("code")
+	flow, ok := h.flows.take("s:" + c.Query("state"))
+	fail := func(code string) { h.redirectMobile(c, url.Values{"error": {code}}) }
 	if c.Query("error") != "" {
-		fail(c, "access_denied")
+		fail("access_denied")
 		return
 	}
-	if code == "" || state == "" || savedState == "" || verifier == "" || state != savedState {
-		fail(c, "invalid_state")
+	if code == "" || !ok {
+		fail("invalid_state")
 		return
 	}
-
-	res, err := h.svc.OAuthCallback(c.Request.Context(), provider, code, verifier)
+	res, err := h.svc.OAuthCallback(c.Request.Context(), provider, code, flow.verifier)
 	if err != nil {
 		log.Printf("oauth callback %s failed (%T)", provider, err)
-		fail(c, errorCode(err))
+		fail(errorCode(err))
 		return
 	}
-	if mobile {
-		h.mobileCallback(c, flow, res)
-		return
-	}
-
-	frag := url.Values{
-		"access_token":  {res.AccessToken},
-		"refresh_token": {res.RefreshToken},
-		"token_type":    {res.TokenType},
-		"expires_in":    {strconv.FormatInt(res.ExpiresIn, 10)},
-	}
-	c.Redirect(http.StatusFound, h.frontendURL+frontendCallbackPath+"#"+frag.Encode())
-}
-
-func (h *Handler) setCookie(c *gin.Context, name, value string, maxAge int) {
-	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(name, value, maxAge, "/", "", h.secureCookie, true)
-}
-
-func (h *Handler) redirectError(c *gin.Context, code string) {
-	c.Redirect(http.StatusFound, h.frontendURL+frontendLoginPath+"?error="+url.QueryEscape(code))
+	h.mobileCallback(c, flow, res)
 }
 
 func errorCode(err error) string {

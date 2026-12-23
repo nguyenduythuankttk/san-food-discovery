@@ -36,7 +36,6 @@ type OAuthProviderConfig struct {
 type OAuthConfig struct {
 	Google       OAuthProviderConfig
 	Facebook     OAuthProviderConfig
-	FrontendURL  string
 	CookieSecure bool
 	// App mobile nhận kết quả OAuth qua địa chỉ này (custom scheme khai báo trong AndroidManifest)
 	MobileRedirectURL string
@@ -98,9 +97,14 @@ type Config struct{
 	JWT JWTConfig
 	OAuth OAuthConfig
 	AdminWebURLs []string
+	// Tài khoản quản trị phải bật xác thực 2 lớp mới dùng được quyền quản trị. Production luôn bật.
+	AdminTOTPRequired bool
+	// IP / dải IP của proxy đứng trước server (Nginx, ngrok). Chỉ kết nối tới từ đây mới được đọc X-Forwarded-For.
+	TrustedProxies []string
 	R2 R2Config
 	Upload UploadConfig
 	AIURL string // địa chỉ service AI nhận diện món
+	AIKey string // AI_INTERNAL_KEY: khoá chung với AI service, Go gửi kèm mọi lời gọi
 	// Dịch máy bài / bình luận / đánh giá (POST /translate, C6-3). Trống -> 503 "translation unavailable"
 	TranslationGoogleKey string
 	// Chờ AI tối đa bao lâu (AI_TIMEOUT_FRAMES, AI_TIMEOUT_PREDICT, dạng "5s"); hết giờ -> 502 "AI service unavailable"
@@ -231,11 +235,12 @@ func Load() *Config{
 				ClientSecret: getENV("FACEBOOK_APP_SECRET", ""),
 				RedirectURL:  getENV("FACEBOOK_REDIRECT_URL", "http://localhost:8080/api/v1/auth/oauth/facebook/callback"),
 			},
-			FrontendURL:  getENV("FRONTEND_URL", "http://localhost:8000"),
 			MobileRedirectURL: getENV("MOBILE_REDIRECT_URL", "pbl4food://oauth"),
 			CookieSecure: getENV("COOKIE_SECURE", "false") == "true",
 		},
 		AdminWebURLs: getListENV("ADMIN_WEB_URL", "http://localhost:8000"),
+		AdminTOTPRequired: getENV("ADMIN_TOTP_REQUIRED", "false") == "true",
+		TrustedProxies: getListENV("TRUSTED_PROXIES", ""),
 		Admin: AdminSeed{
 			Email:    getENV("ADMIN_EMAIL", ""),
 			Password: getENV("ADMIN_PASSWORD", ""),
@@ -255,6 +260,7 @@ func Load() *Config{
 		AITimeoutFrames:  getDurationENV("AI_TIMEOUT_FRAMES", 5*time.Second),
 		AITimeoutPredict: getDurationENV("AI_TIMEOUT_PREDICT", 15*time.Second),
 		AIURL: getENV("AI_URL", "http://localhost:8001"),
+		AIKey: getENV("AI_INTERNAL_KEY", ""),
 		TranslationGoogleKey: getENV("TRANSLATION_GOOGLE_API_KEY", ""),
 		AIMinConfidence: getRatioENV("AI_MIN_CONFIDENCE", 0.6),
 		AIConfirmFrames: getPositiveIntENV("CONFIRM_FRAMES", 5),

@@ -32,4 +32,6 @@
     <string name="settings_key_copied">Đã chép khóa.</string>
     <string name="settings_stay">Ở lại</string>
     <string name="settings_logout_body">Bạn sẽ cần đăng nhập lại.</string>
+    <string name="settings_logout_all">Đăng xuất mọi thiết bị</string>
+    <string name="settings_privacy">Chính sách dữ liệu</string>
 </resources>

@@ -1,0 +1,12 @@
+# Các chỗ gitleaks báo trong lịch sử git đã được xem từng chỗ (23/12/2026). Job "Bảo mật" bỏ qua đúng các dòng này, chỗ mới vẫn báo đỏ.
+# Chỉ thêm dòng khi chắc chắn không phải khoá thật; khoá thật thì tạo khoá mới trước.
+
+# Khoá thiết bị trong lịch sử firmware. Khoá đã vào git thì coi như lộ: tạo khoá mới ở web quản trị → Thiết bị → Tạo lại khoá.
+d45e712feffbdb5b81def4f1410d4d1b074318dd:Firmware/esp32-cam/esp32-cam.ino:generic-api-key:22
+
+# Khoá giả cho server giả khi chạy thử giao diện kiosk trên máy tính.
+768b10315430c45dd0532d364a719b6114c0f7d4:Firmware/kiosk/cong-cu/chay_lien.py:generic-api-key:86
+87c62a06ba05c825475871d65d3946091160586c:Firmware/kiosk/cong-cu/chay_lien.py:generic-api-key:86
+
+# Mã bộ sưu tập Postman, không phải khoá.
+ee45159e1b86b5817ff166e9534d55480849b964:.postman/resources.yaml:generic-api-key:9

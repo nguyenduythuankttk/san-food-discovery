@@ -6,7 +6,8 @@
 // Mồ côi:
 //   - bài, bình luận, trả lời, react, đánh giá của người dùng đã xoá / không có trong MySQL;
 //   - bình luận của bài không còn; đánh giá của quán / món không còn;
-//   - file ảnh trong R2 / UPLOAD_DIR không chỗ nào dùng, cũ hơn 24 giờ (ảnh vừa tải lên có thể chưa kịp gắn vào bài).
+//   - file ảnh trong R2 / UPLOAD_DIR không chỗ nào dùng, cũ hơn 24 giờ (ảnh vừa tải lên có thể chưa kịp gắn vào bài);
+//   - email, tên, SĐT còn giữ trong tài khoản xoá trước khi DELETE /users/me biết ẩn danh.
 //
 // Đọc Server/.env như cmd/api. Xoá người dùng mồ côi bằng đúng hàm của DELETE /users/me (tính lại điểm quán).
 package main
@@ -29,6 +30,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/internal/post"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/upload"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/jsonlist"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/storage"
 )
@@ -263,6 +265,13 @@ func (c *cleaner) scan(ctx context.Context) error {
 			return err
 		}
 	}
+	n, err := user.NewRepository(c.db).AnonymizeDeleted(false)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		c.add("[tài khoản] %d tài khoản đã xoá còn giữ email, tên, SĐT", n)
+	}
 	return c.scanFiles(ctx, used)
 }
 
@@ -278,7 +287,8 @@ func (c *cleaner) scanFiles(ctx context.Context, used map[string]bool) error {
 		return err
 	}
 	var lists []jsonlist.Strings
-	if err := c.db.Raw("SELECT images FROM store_suggestions UNION ALL SELECT images FROM store_claims").Scan(&lists).Error; err != nil {
+	if err := c.db.Raw(`SELECT images FROM store_suggestions UNION ALL SELECT images FROM store_claims
+		UNION ALL SELECT images FROM food_suggestions`).Scan(&lists).Error; err != nil {
 		return err
 	}
 	for _, l := range lists {
@@ -334,6 +344,9 @@ func (c *cleaner) apply(ctx context.Context) error {
 				return err
 			}
 		}
+	}
+	if _, err := user.NewRepository(c.db).AnonymizeDeleted(true); err != nil {
+		return err
 	}
 	// đã xoá xong document: ảnh còn được chỗ khác dùng (ảnh quán gắn vào đánh giá…) thì giữ file (SV-SOCIAL-080)
 	used, err := upload.InUse(ctx, c.db, c.mdb, drop)

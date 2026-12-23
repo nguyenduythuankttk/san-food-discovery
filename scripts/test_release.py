@@ -28,11 +28,15 @@ class Release(unittest.TestCase):
 
     def test_pins(self):
         ci = (ROOT / '.github/workflows/ci.yml').read_text()
-        self.assertIn('permissions:\n  contents: read', ci)
-        uses = re.findall(r'\buses:\s*(\S+)', ci)
-        self.assertTrue(uses)
-        for action in uses:
-            self.assertRegex(action, r'@[a-f0-9]{40}$')
+        for file in (ROOT / '.github/workflows').glob('*.yml'):
+            text = file.read_text()
+            self.assertIn('permissions:\n  contents: read', text)
+            uses = re.findall(r'\buses:\s*(\S+)', text)
+            self.assertTrue(uses)
+            for action in uses:
+                self.assertRegex(action, r'@[a-f0-9]{40}$')
+            for image in re.findall(r'\bghcr\.io/\S+', text):
+                self.assertRegex(image, r'@sha256:[a-f0-9]{64}$')
         inputs = [ci, (ROOT / 'docker-compose.yml').read_text()]
         inputs += [(ROOT / d / 'Dockerfile').read_text() for d in ('Server', 'Web', 'AI/ai-service')]
         for text in inputs:
@@ -60,11 +64,14 @@ class Release(unittest.TestCase):
             env = {k: os.environ[k] for k in ('PATH', 'HOME') if k in os.environ}
             env.update({k: 'fixture' for k in ('MYSQL_ROOT_PASSWORD', 'DB_NAME', 'DB_USER', 'DB_PASSWORD',
                         'MONGO_USER', 'MONGO_PASSWORD', 'MONGO_APP_URI', 'MONGO_DB', 'JWT_SECERT',
-                        'SMTP_HOST', 'SMTP_FROM', 'ADMIN_WEB_URL', 'FRONTEND_URL', 'VITE_API_URL')})
+                        'SMTP_HOST', 'SMTP_FROM', 'ADMIN_WEB_URL', 'VITE_API_URL', 'AI_INTERNAL_KEY')})
             config = subprocess.check_output(cmd + ['--profile', '*', 'config', '--format', 'json'],
                                              cwd=root, env=env, text=True)
             services = json.loads(config)['services']
             self.assertEqual(set(services), {'api', 'web', 'mysql', 'mongo', 'ai'})
+            # mặc định Docker giữ log không giới hạn: đầy đĩa thì database dừng
+            for name, service in services.items():
+                self.assertLessEqual({'max-size', 'max-file'}, set(service.get('logging', {}).get('options', {})), name)
             for name in ('mysql', 'mongo', 'ai'):
                 self.assertFalse(services[name].get('ports'))
             for name in ('api', 'web'):
@@ -73,7 +80,15 @@ class Release(unittest.TestCase):
             self.assertEqual(api['PBL4_ENV'], 'production')
             self.assertEqual(api['COOKIE_SECURE'], 'true')
             self.assertEqual(api['MONGO_URI'], env['MONGO_APP_URI'])
+            self.assertEqual(api['ADMIN_TOTP_REQUIRED'], 'true')
+            self.assertTrue(api['TRUSTED_PROXIES'])
+            for name in ('api', 'ai'):
+                self.assertEqual(services[name]['environment']['AI_INTERNAL_KEY'], env['AI_INTERNAL_KEY'])
             self.assertTrue(set(api).isdisjoint({'MYSQL_ROOT_PASSWORD', 'MONGO_PASSWORD', 'NGROK_AUTHTOKEN'}))
+            self.assertEqual(api['MONGO_USER'], env['MONGO_USER'])  # server so để từ chối tài khoản toàn quyền
+            # không tự nạp dữ liệu demo (tài khoản quản trị, khoá máy quét) khi DB còn trống
+            for name in ('mysql', 'mongo'):
+                self.assertEqual([v['type'] for v in services[name]['volumes']], ['volume'], name)
             self.assertEqual(services['web']['build']['args']['PBL4_ENV'], 'production')
 
 

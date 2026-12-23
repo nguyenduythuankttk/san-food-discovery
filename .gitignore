@@ -28,6 +28,7 @@ __pycache__/
 !/THREAT-MODEL.md
 !/docs/phuc-hoi-du-lieu.md
 !/docs/production.md
+!/.github/pull_request_template.md
 *.prompt.txt
 /AI/ai-service/model/*_errors.txt
 

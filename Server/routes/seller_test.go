@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +41,7 @@ func TestSellerStoreFlow(t *testing.T) {
 	ann, ben, cus, root := &user.User{UserName: "ann", Email: "ann@x.vn"}, &user.User{UserName: "ben", Email: "ben@x.vn", Role: "seller"},
 		&user.User{UserName: "cus", Email: "cus@x.vn"}, &user.User{UserName: "root", Email: "root@x.vn", Role: "admin"}
 	for _, u := range []*user.User{ann, ben, cus, root} {
+		u.CreatedAt = time.Now().AddDate(0, 0, -7) // tài khoản dưới 1 ngày bị giới hạn chặt hơn (routes/limits.go)
 		if err := db.Create(u).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -59,6 +61,7 @@ func TestSellerStoreFlow(t *testing.T) {
 	api := r.Group("/api/v1")
 	admin := api.Group("/admin", middleware.RequireAuth(cfg), middleware.RequireRole("admin"))
 	registerUser(api, db, nil, cfg, upload.New(local))
+	registerDeleteMe(api, db, nil, cfg, nil, func(*gin.Context) {})
 	registerStore(api, admin, db, cfg, upload.New(local), nil)
 	registerMenu(api, admin, db, cfg)
 	// đánh giá thật cần MongoDB: chỉ thử lớp chặn chủ quán đứng trước handler
@@ -119,6 +122,13 @@ func TestSellerStoreFlow(t *testing.T) {
 
 	// sửa quán, menu, QR của mình; ben chưa có quán thì không đụng được gì
 	do(ann, "PATCH", "/users/me/store", `{"name":"Bánh mì Ann 2"}`, 200)
+	// mỗi quán tối đa 30 ảnh (quán vừa tạo có 1 ảnh)
+	ten := `{"urls":["http://img.test/a.jpg"` + strings.Repeat(`,"http://img.test/a.jpg"`, 9) + `]}`
+	do(ann, "POST", "/users/me/store/images", ten, 201)
+	do(ann, "POST", "/users/me/store/images", ten, 201)
+	if got := do(ann, "POST", "/users/me/store/images", ten, 409); got["error"] != "too many images (max 30)" {
+		t.Fatalf("anh thu 31: %v", got)
+	}
 	// place_id là mã quán bên ngoài do admin nhập, chủ quán không đặt được (SV-STORE-064)
 	do(ann, "PATCH", "/users/me/store", `{"place_id":"PLACE-HIJACK"}`, 200)
 	var pid *string
@@ -202,17 +212,44 @@ func TestSellerStoreFlow(t *testing.T) {
 		t.Fatalf("quan sau khi bo: %v", got)
 	}
 
-	// quán ≥ 10 đánh giá và < 3.5 điểm bị ẩn khỏi danh sách; admin vẫn thấy, mở lại thì miễn quét 30 ngày
+	// quán ≥ 10 đánh giá và < 3.5 điểm vào hàng chờ của admin, KHÔNG tự ẩn: điểm có thể do người khác dìm
 	db.Model(&store.Store{}).Where("store_id = ?", annStore).Updates(map[string]any{"rating": 3.2, "rating_count": 12})
 	db.Model(&store.Store{}).Where("store_id = ?", seeded.StoreID).Updates(map[string]any{"rating": 2, "rating_count": 9})
-	if res := do(root, "POST", "/admin/stores/hide-low-rated", "", 200); res["hidden"] != float64(1) {
-		t.Fatalf("quet: %v", res)
+	queue := func(want ...string) {
+		t.Helper()
+		got := []string{}
+		for _, it := range do(root, "GET", "/admin/stores?low_rated=true", "", 200)["items"].([]any) {
+			got = append(got, fmt.Sprint(it.(map[string]any)["store_id"]))
+		}
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("hang cho quan diem thap: %v, want %v", got, want)
+		}
 	}
+	queue(annStore)
+	if list := do(nil, "GET", "/stores", "", 200); list["total"] != float64(2) {
+		t.Fatalf("quan diem thap chua ai duyet ma da bien mat: %v", list)
+	}
+	// admin giữ lại: ra khỏi hàng chờ 30 ngày, hết hạn mà điểm vẫn thấp thì vào lại
+	do(root, "POST", "/admin/stores/"+annStore+"/unhide", "", 200)
+	queue()
+	db.Model(&store.Store{}).Where("store_id = ?", annStore).Update("scan_exempt_until", time.Now().Add(-time.Minute))
+	queue(annStore)
+	// admin ẩn: khỏi danh sách công khai và khỏi hàng chờ
+	do(cus, "POST", "/admin/stores/"+annStore+"/hide", "", 403)
+	do(root, "POST", "/admin/stores/999/hide", "", 404)
+	if got := do(root, "POST", "/admin/stores/"+annStore+"/hide", "", 200); got["hidden"] != true {
+		t.Fatalf("an quan: %v", got)
+	}
+	queue()
 	if list := do(nil, "GET", "/stores", "", 200); list["total"] != float64(1) {
 		t.Fatalf("GET /stores sau khi an: %v", list)
 	}
 	if me := do(ann, "GET", "/users/me/store", "", 200); me["store"].(map[string]any)["hidden"] != true {
 		t.Fatalf("chu quan phai thay quan bi an: %v", me)
+	}
+	// quán đang bị ẩn thì chủ không bỏ được: bỏ rồi tạo lại là hiện ngay với điểm trắng, admin ẩn cũng như không
+	if got := do(ann, "DELETE", "/users/me/store", "", 409); got["error"] != "store is hidden by an admin" {
+		t.Fatalf("bo quan dang bi an: %v", got)
 	}
 	// quán bị ẩn không xem được qua id công khai (QR pbl4://stores/<id>, MOB-EXP-046), admin vẫn xem được
 	do(nil, "GET", "/stores/"+annStore, "", 404)
@@ -228,15 +265,9 @@ func TestSellerStoreFlow(t *testing.T) {
 	}
 	do(root, "POST", "/admin/stores/"+annStore+"/unhide", "", 200)
 	do(nil, "GET", "/stores/"+annStore, "", 200)
-	if res := do(root, "POST", "/admin/stores/hide-low-rated", "", 200); res["hidden"] != float64(0) {
-		t.Fatalf("quan vua mo lai bi an lai: %v", res)
-	}
-	if n, err := store.HideLowRated(db, time.Now().Add(31*24*time.Hour)); err != nil || n != 1 {
-		t.Fatalf("het 30 ngay mien quet: n=%d err=%v, want 1", n, err)
-	}
 
 	// xoá tài khoản: quán thành không chủ, vẫn còn
-	do(ann, "DELETE", "/users/me", "", 204)
+	do(ann, "DELETE", "/users/me", "", 204) // OTP: TestDeleteAccountNeedsOTPAndErasesPersonalData
 	var left store.Store
 	if err := db.First(&left, annStore).Error; err != nil || left.OwnerID != nil || left.OwnerCreated {
 		t.Fatalf("quan sau khi xoa tai khoan: %+v err=%v", left, err)

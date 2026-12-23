@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chính sách dữ liệu của SAN</title>
+<style>
+  body { margin: 0; background: #f5eee0; color: #141a1b; font: 17px/1.6 system-ui, sans-serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .5rem; }
+  h2 { font-size: 1.25rem; margin: 2.25rem 0 .5rem; }
+  p, ul { margin: .5rem 0; }
+  li { margin: .35rem 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  th, td { padding: .6rem .75rem .6rem 0; border-top: 1px solid #c9bfa9; text-align: left; vertical-align: top; }
+  .muted { color: #5a5a50; }
+</style>
+</head>
+<body>
+<!--
+  Viết theo đúng những gì server lưu (12/2026). Đổi cách thu thập, lưu hay gửi dữ liệu cho bên khác thì sửa trang này trong
+  cùng lần đó. Bảng "Khi xoá tài khoản" khớp danh sách erase trong Server/internal/user/repository.go và Server/routes/user.go.
+  Phần pháp lý phải nhờ người có chuyên môn xem trước khi phát hành cho người dùng thật.
+-->
+<main>
+  <h1>Chính sách dữ liệu của SAN</h1>
+  <p class="muted">Cập nhật ngày 23/12/2026</p>
+  <p>SAN là ứng dụng quét món ăn và tìm quán. Trang này nói rõ ứng dụng lưu gì về bạn, để làm gì, ai nhận được và cách xoá.</p>
+
+  <h2>Ứng dụng lưu gì</h2>
+  <table>
+    <tr><th>Dữ liệu</th><th>Dùng để</th></tr>
+    <tr><td>Tên, email, ảnh đại diện, số điện thoại (nếu bạn điền)</td><td>Tạo tài khoản, gửi mã xác thực, hiện tên bạn cạnh bài viết và đánh giá</td></tr>
+    <tr><td>Mật khẩu</td><td>Đăng nhập. Chỉ lưu bản băm, không ai đọc lại được</td></tr>
+    <tr><td>Ảnh quét món, món nhận ra, giờ quét, vị trí nếu có gửi kèm</td><td>Trả kết quả, lịch sử quét, thống kê. Quản trị viên có thể chọn ảnh món ăn để huấn luyện phần nhận diện</td></tr>
+    <tr><td>Vị trí điện thoại lúc bạn check-in, quán và giờ check-in</td><td>Kiểm tra bạn đang ở quán</td></tr>
+    <tr><td>Bài viết, bình luận, đánh giá, biểu cảm và ảnh kèm theo</td><td>Hiện công khai cho người dùng khác</td></tr>
+    <tr><td>Món và quán yêu thích, quán và món bạn đề xuất</td><td>Danh sách của bạn, gợi ý quán, bổ sung danh mục</td></tr>
+    <tr><td>Từ khoá tìm kiếm</td><td>Hiện lại mục tìm gần đây</td></tr>
+    <tr><td>Số điện thoại, ghi chú và ảnh xác minh khi bạn nhận quán</td><td>Quản trị viên kiểm tra bạn có phải chủ quán</td></tr>
+  </table>
+  <p>Vị trí dùng để xếp quán gần bạn chỉ được dùng ngay lúc đó, không lưu lại. Ảnh bạn tải lên được bỏ thông tin máy chụp và toạ độ trước khi lưu. Địa chỉ IP dùng để chặn dò mật khẩu và gửi dồn dập, nhật ký máy chủ có thể giữ địa chỉ này một thời gian.</p>
+
+  <h2>Ai nhận được dữ liệu</h2>
+  <ul>
+    <li><strong>Google</strong>: khi bạn đăng nhập bằng Google, và khi nội dung được dịch tự động.</li>
+    <li><strong>MyMemory, Microsoft Azure, LibreTranslate</strong>: dịch thay khi dịch vụ của Google không dùng được.</li>
+    <li><strong>Vietmap</strong>: khi bạn mở bản đồ, ứng dụng tải bản đồ của khu vực đang xem.</li>
+    <li><strong>Cloudflare</strong>: nơi lưu ảnh. Ai có đường dẫn của một ảnh đều mở được ảnh đó.</li>
+    <li><strong>Nhà cung cấp email</strong>: để gửi mã xác thực tới bạn.</li>
+  </ul>
+  <p>Quản trị viên của SAN xem được dữ liệu trên khi cần duyệt nội dung hoặc xử lý sự cố. Danh sách ảnh quét của họ không kèm tên người quét và vị trí. Thao tác thêm, sửa, xoá và tải dữ liệu về của họ được ghi nhật ký.</p>
+
+  <h2>Giữ bao lâu</h2>
+  <p>Dữ liệu được giữ tới khi bạn tự xoá nội dung hoặc xoá tài khoản. Xoá riêng một bài viết hay đánh giá thì ảnh của bài đó được dọn trong lần dọn kho ảnh kế tiếp. Lịch sử quét món chưa xoá được từng lượt.</p>
+
+  <h2>Khi xoá tài khoản</h2>
+  <p>Trong ứng dụng, mở Hồ sơ, chọn sửa hồ sơ rồi chọn Xoá tài khoản và nhập mã gửi tới email. Ngay sau đó:</p>
+  <ul>
+    <li>Tên, email, số điện thoại, ảnh đại diện, mật khẩu, liên kết Google bị xoá.</li>
+    <li>Bài viết, bình luận, đánh giá, yêu thích, check-in, từ khoá tìm kiếm, đề xuất và yêu cầu nhận quán bị xoá, kèm ảnh bạn đã gửi trong đó.</li>
+    <li>Ảnh quét món và kết quả ở lại cho thống kê và huấn luyện nhận diện, đã gỡ tài khoản và vị trí.</li>
+    <li>Quán bạn đang quản lý vẫn có trên bản đồ nhưng không còn gắn với bạn.</li>
+  </ul>
+  <p>Bản sao lưu làm trước lúc xoá vẫn còn dữ liệu cũ tới khi bản sao đó hết hạn.</p>
+
+  <h2>Quyền của bạn</h2>
+  <p>Bạn xem và sửa được hồ sơ, xoá được bài viết và đánh giá của mình, tắt được quyền vị trí và camera trong cài đặt của điện thoại. Không cho vị trí thì ứng dụng vẫn chạy, trừ check-in và xếp quán theo khoảng cách.</p>
+  <!-- TRƯỚC KHI PHÁT HÀNH: điền nơi nhận yêu cầu về dữ liệu rồi bỏ dấu chú thích.
+  <p>Câu hỏi hoặc yêu cầu về dữ liệu: ĐIỀN EMAIL HOẶC SỐ ĐIỆN THOẠI.</p>
+  -->
+</main>
+</body>
+</html>

@@ -17,10 +17,9 @@ import (
 
 const maxSize = 5 << 20 // 5MB mỗi ảnh
 
-// chỉ nhận các định dạng này, đoán theo nội dung file chứ không tin header client gửi
+// đuôi file lưu, theo định dạng sau khi làm sạch (PNG thành JPEG, xem clean.go)
 var exts = map[string]string{
 	"image/jpeg": ".jpg",
-	"image/png":  ".png",
 	"image/webp": ".webp",
 }
 
@@ -72,11 +71,12 @@ func (u *Uploader) RequireOwned(c *gin.Context, urls []string) bool {
 	return true
 }
 
-// RequireImage: data phải là jpeg, png hoặc webp (đoán theo nội dung như ảnh tải lên). Sai thì đã ghi 415,
-// caller chỉ cần return. Dùng cho ảnh không lưu ngay mà gửi thẳng sang AI (khung phiên quét, SV-SCAN-073).
+// RequireImage: data phải là jpeg, png hoặc webp (đoán theo nội dung như ảnh tải lên) và không quá maxPixels điểm ảnh.
+// Sai thì đã ghi 415 / 413, caller chỉ cần return. Dùng cho ảnh không lưu ngay mà gửi thẳng sang AI (khung phiên quét,
+// SV-SCAN-073).
 func RequireImage(c *gin.Context, data []byte) bool {
-	if _, ok := exts[http.DetectContentType(data)]; !ok {
-		fail(c, errType)
+	if _, _, err := checkSize(data); err != nil {
+		fail(c, err)
 		return false
 	}
 	return true
@@ -138,6 +138,8 @@ func fail(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, errType):
 		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": errType.Error()})
+	case errors.Is(err, errPixels):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": errPixels.Error()})
 	case errors.Is(err, errPut):
 		c.JSON(http.StatusBadGateway, gin.H{"error": errPut.Error()})
 	default:
@@ -161,14 +163,13 @@ func (u *Uploader) putFile(ctx context.Context, fh *multipart.FileHeader) (strin
 	return u.putBytes(ctx, data)
 }
 
-// putBytes đoán định dạng theo nội dung ảnh (không tin header client gửi) rồi đẩy lên R2.
+// putBytes đoán định dạng theo nội dung ảnh (không tin header client gửi), làm sạch (clean.go) rồi đẩy lên R2.
 func (u *Uploader) putBytes(ctx context.Context, data []byte) (string, error) {
-	contentType := http.DetectContentType(data)
-	ext, ok := exts[contentType]
-	if !ok {
-		return "", errType
+	data, contentType, err := clean(data)
+	if err != nil {
+		return "", err
 	}
-	url, err := u.put(ctx, uuid.NewString()+ext, bytes.NewReader(data), int64(len(data)), contentType)
+	url, err := u.put(ctx, uuid.NewString()+exts[contentType], bytes.NewReader(data), int64(len(data)), contentType)
 	if err != nil {
 		log.Printf("upload: %v", err)
 		return "", errPut

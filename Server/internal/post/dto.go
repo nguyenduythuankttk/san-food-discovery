@@ -10,7 +10,7 @@ import (
 // ImageURLs: 1-10 link lấy từ POST /uploads, ảnh đầu là ảnh bìa của thẻ
 type CreateRequest struct {
 	Caption   *string  `json:"caption" binding:"omitempty,max=1000"`
-	ImageURLs []string `json:"image_urls" binding:"required,min=1,max=10,dive,url"`
+	ImageURLs []string `json:"image_urls" binding:"required,min=1,max=10,dive,max=512,url"`
 }
 
 type ReactRequest struct {
@@ -20,7 +20,7 @@ type ReactRequest struct {
 // Bình luận hoặc trả lời, dùng cho cả tạo và sửa (PUT thay toàn bộ); cần content hoặc ít nhất 1 ảnh
 type CommentRequest struct {
 	Content   *string  `json:"content" binding:"omitempty,max=1000"`
-	ImageURLs []string `json:"image_urls" binding:"omitempty,max=5,dive,url"`
+	ImageURLs []string `json:"image_urls" binding:"omitempty,max=5,dive,max=512,url"`
 }
 
 type ListQuery struct {

@@ -1,5 +1,11 @@
 // Gọi backend Go (Server/) và AI service, kiểu dữ liệu khớp DTO trong Server/internal/*/dto.go
 
+// GitHub Pages không gửi được header chống nhúng khung (nginx thì có): bị nhúng thì xoá trang, khỏi bị lừa bấm (clickjacking)
+if (window.top !== window.self) {
+  document.documentElement.remove()
+  throw new Error('Trang quản trị không chạy trong khung của trang khác')
+}
+
 const trimUrl = (v, fallback) => (v ?? '').trim().replace(/\/+$/, '') || fallback
 
 /** Gốc server (không kèm /api/v1), dùng cho /health */
@@ -39,6 +45,17 @@ const KNOWN_ERRORS = {
   'email or phone already in use': 'Email hoặc số điện thoại đã được sử dụng.',
   'duplicated key not allowed': 'Dữ liệu bị trùng (email hoặc số điện thoại đã được sử dụng).',
   'password must be at most 72 bytes': 'Mật khẩu quá dài (tối đa 72 byte).',
+  'password must be at least 8 characters': 'Mật khẩu tối thiểu 8 ký tự.',
+  'admin password must be at least 12 characters': 'Mật khẩu quản trị tối thiểu 12 ký tự.',
+  'password too common': 'Mật khẩu này quá phổ biến, dễ bị đoán. Hãy chọn mật khẩu khác.',
+  // xác thực 2 lớp (Server/internal/auth/totp.go)
+  'totp required': 'Nhập mã trong ứng dụng xác thực để đăng nhập.',
+  'invalid totp code': 'Mã xác thực không đúng hoặc đã dùng rồi. Đợi mã mới rồi thử lại.',
+  'totp already enabled': 'Tài khoản đã bật xác thực 2 lớp.',
+  'totp not set up': 'Tài khoản chưa bật xác thực 2 lớp.',
+  'totp setup required': 'Tài khoản quản trị phải bật xác thực 2 lớp trong Hồ sơ trước.',
+  'wrong password': 'Mật khẩu không đúng.',
+  'origin not allowed': 'Địa chỉ trang quản trị này chưa được khai trong ADMIN_WEB_URL của máy chủ.',
   'invalid or expired otp': 'Mã xác thực sai hoặc đã hết hạn.',
   'otp requested too recently': 'Vừa gửi mã rồi, đợi 1 phút rồi gửi lại.',
   'user not found': 'Không tìm thấy tài khoản.',
@@ -51,6 +68,7 @@ const KNOWN_ERRORS = {
   'sample not found': 'Không tìm thấy ảnh huấn luyện.',
   'image required': 'Vui lòng chọn ít nhất một ảnh.',
   'too many images (max 20)': 'Mỗi lần chỉ gửi được tối đa 20 ảnh.',
+  'too many images (max 30)': 'Quán đã đủ 30 ảnh. Hãy xoá bớt ảnh cũ rồi thêm lại.',
   'request too large (max 8mb)': 'Tổng dung lượng ảnh mỗi lần gửi tối đa 8 MiB.',
   'invalid source': 'Nguồn ảnh huấn luyện không hợp lệ.',
   'provide either food_name or food_id': 'Vui lòng nhập tên món ăn.',
@@ -100,8 +118,10 @@ const KNOWN_ERRORS = {
   'translation unavailable': 'Chưa dịch được lúc này, thử lại sau.', // C6-3, = ui.tsv error_translation_unavailable
   // N9 thống kê
   'from must not be after to': 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.',
+  'date range too long (max 2 years)': 'Chọn khoảng ngày tối đa 2 năm.',
   'only jpeg, png, webp are allowed': 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.',
   'cannot read image': 'Không đọc được ảnh hoặc ảnh lớn hơn 5MB.',
+  'image too large (max 25 megapixels)': 'Ảnh quá lớn (tối đa 25 triệu điểm ảnh). Hãy thu nhỏ rồi tải lại.',
   'upload failed': 'Tải ảnh lên thất bại, vui lòng thử lại.',
   'image upload is not configured': 'Máy chủ chưa cấu hình nơi lưu ảnh (Cloudflare R2).',
 }
@@ -113,7 +133,7 @@ const FIELD_LABELS = {
   Latitude: 'Vĩ độ', Longitude: 'Kinh độ', OpenTime: 'Giờ mở cửa', CloseTime: 'Giờ đóng cửa', Email: 'Email',
   Password: 'Mật khẩu', Username: 'Tên người dùng', AvatarURL: 'Ảnh đại diện', FoodID: 'Mã món', FoodName: 'Tên món',
   Size: 'Size', Sizes: 'Kích cỡ', Score: 'Điểm đánh giá', Comment: 'Nội dung đánh giá', Keyword: 'Từ khoá',
-  Price: 'Giá', RefreshToken: 'Refresh token',
+  Price: 'Giá', RefreshToken: 'Refresh token', Code: 'Mã xác thực',
 }
 
 const TAG_MESSAGES = {
@@ -163,9 +183,12 @@ function translateError(status, raw) {
   return defaultMessage(status)
 }
 
-function toApiError(status, body) {
+function toApiError(res, body) {
+  const { status } = res
   const raw = typeof body?.error === 'string' ? body.error : typeof body === 'string' ? body : ''
+  const wait = status === 429 && Number(res.headers.get('Retry-After'))
   const err = new ApiError(status, translateError(status, raw), raw)
+  if (wait) err.message = `Bạn thao tác quá nhanh. Thử lại sau ${wait < 60 ? `${wait} giây` : `${Math.ceil(wait / 60)} phút`}.`
   err.body = body // trường đi kèm lỗi, vd /health 503 vẫn có trạng thái từng phần; nhập món sai: {index, label}
   return err
 }
@@ -199,8 +222,8 @@ const isTokenExpired = (token) => (decodeJwt(token)?.exp ?? 0) * 1000 <= Date.no
 const isAdminToken = (token) => ['admin', 'superadmin'].includes(decodeJwt(token)?.role)
 
 /*
- * Backend trả token trong body JSON (không dùng cookie) nên lưu ở localStorage
- * để giữ phiên khi tải lại trang và dùng chung giữa các tab.
+ * Refresh token nằm trong cookie HttpOnly do server đặt (login gửi cookie_session), JavaScript không đọc được.
+ * localStorage chỉ giữ access token (sống 15 phút) để tải lại trang và các tab dùng chung.
  */
 const SESSION_KEY = 'pbl4.admin.session'
 /** Lý do phiên vừa kết thúc, để trang đăng nhập hiển thị thông báo: expired | forbidden */
@@ -209,7 +232,7 @@ export const END_REASON_KEY = 'pbl4.admin.endReason'
 export function readSession() {
   try {
     const s = JSON.parse(localStorage.getItem(SESSION_KEY))
-    return typeof s?.accessToken === 'string' && typeof s.refreshToken === 'string' ? s : null
+    return typeof s?.accessToken === 'string' ? s : null
   } catch {
     return null
   }
@@ -217,6 +240,13 @@ export function readSession() {
 
 const writeSession = (s) => localStorage.setItem(SESSION_KEY, JSON.stringify(s))
 export const clearSession = () => localStorage.removeItem(SESSION_KEY)
+
+// phiên cất kiểu cũ (trước 12/2026) còn refresh token trong localStorage: thu hồi rồi đăng nhập lại để chuyển sang cookie
+const legacyRefresh = readSession()?.refreshToken
+if (legacyRefresh) {
+  clearSession()
+  void revokeSession({ refresh_token: legacyRefresh })
+}
 
 /** Phiên hợp lệ của admin, hoặc null (vd token còn sót lại sau khi bị hạ quyền) */
 export function adminClaims() {
@@ -252,7 +282,14 @@ async function send(url, method, body, token) {
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
   try {
-    return await fetch(url, { method, headers, body: body === undefined || form ? body : JSON.stringify(body) })
+    return await fetch(url, {
+      method,
+      headers,
+      body: body === undefined || form ? body : JSON.stringify(body),
+      // cookie phiên chỉ dùng cho /auth; keepalive: đăng xuất vẫn gửi xong khi trang đang chuyển đi
+      credentials: url.pathname.startsWith('/api/v1/auth/') ? 'include' : 'same-origin',
+      keepalive: url.pathname === '/api/v1/auth/logout',
+    })
   } catch {
     // fetch chỉ ném lỗi khi không tới được server (mất mạng, sai địa chỉ, bị CORS chặn)
     throw new ApiError(0, 'Không kết nối được máy chủ. Kiểm tra mạng hoặc địa chỉ backend (VITE_API_URL).', 'network_error')
@@ -269,10 +306,10 @@ async function parseBody(res) {
   }
 }
 
-/** Thu hồi refresh token, lỗi thì bỏ qua (dùng khi đăng xuất / tài khoản mất quyền) */
-export async function revokeRefreshToken(refreshToken) {
+/** Thu hồi refresh token trong cookie, lỗi thì bỏ qua (dùng khi đăng xuất / tài khoản mất quyền) */
+async function revokeSession(body) {
   try {
-    await send(buildUrl('/auth/logout'), 'POST', { refresh_token: refreshToken })
+    await send(buildUrl('/auth/logout'), 'POST', body)
   } catch {
     // không chặn việc đăng xuất ở phía trình duyệt
   }
@@ -287,23 +324,23 @@ async function performRefresh(staleAccessToken) {
   // Tab khác (hoặc request khác) đã gia hạn xong trong lúc chờ
   if (current.accessToken !== staleAccessToken && !isTokenExpired(current.accessToken)) return current
 
-  const res = await send(buildUrl('/auth/refresh'), 'POST', { refresh_token: current.refreshToken })
+  const res = await send(buildUrl('/auth/refresh'), 'POST')
   const data = await parseBody(res)
   if (!res.ok) {
     if (res.status === 400 || res.status === 401) {
-      // refresh token xoay vòng: nếu tab khác vừa đổi token thì dùng cặp mới thay vì đăng xuất
+      // refresh token xoay vòng: nếu tab khác vừa đổi token thì dùng token mới thay vì đăng xuất
       const latest = readSession()
-      if (latest && latest.refreshToken !== current.refreshToken) return latest
+      if (latest && latest.accessToken !== current.accessToken) return latest
       endSession('expired')
       throw sessionExpiredError()
     }
-    throw toApiError(res.status, data)
+    throw toApiError(res, data)
   }
 
-  const next = { accessToken: data.access_token, refreshToken: data.refresh_token }
+  const next = { accessToken: data.access_token }
   // role được đọc lại từ DB mỗi lần refresh: tài khoản bị hạ quyền thì kết thúc phiên
   if (!isAdminToken(next.accessToken)) {
-    void revokeRefreshToken(next.refreshToken)
+    void revokeSession()
     endSession('forbidden')
     throw new ApiError(403, 'Tài khoản không còn quyền quản trị.', 'not_admin')
   }
@@ -353,32 +390,40 @@ export async function api(path, { method = 'GET', body, query, auth = true, root
   }
 
   const data = await parseBody(res)
-  if (!res.ok) throw toApiError(res.status, data)
-  return data
+  if (res.ok) return data
+  const err = toApiError(res, data)
+  // máy chủ bắt buộc 2 lớp mà tài khoản chưa bật: chỉ trang Hồ sơ dùng được
+  if (err.code === 'totp setup required' && !location.pathname.startsWith('/profile')) location.replace('/profile/#totp')
+  throw err
 }
 
 /** Tải file (vd zip xuất dữ liệu) bằng phiên admin, trả Blob; lỗi -> ApiError như api() */
 export async function apiBlob(path, { query } = {}) {
   const res = await send(buildUrl(path, query, false), 'GET', undefined, await getAccessToken())
-  if (!res.ok) throw toApiError(res.status, await parseBody(res))
+  if (!res.ok) throw toApiError(res, await parseBody(res))
   return res.blob()
 }
 
-/** Đăng nhập: chỉ giữ phiên nếu là tài khoản admin */
-export async function login(email, password) {
-  const res = await api('/auth/login', { method: 'POST', body: { email, password }, auth: false })
+/** Đăng nhập: chỉ giữ phiên nếu là tài khoản admin. code: mã xác thực 2 lớp, khi server trả "totp required" */
+export async function login(email, password, code) {
+  const res = await api('/auth/login', { method: 'POST', body: { email, password, code, cookie_session: true }, auth: false })
   if (!isAdminToken(res.access_token)) {
     // không giữ phiên của tài khoản thường: thu hồi luôn refresh token vừa cấp
-    await revokeRefreshToken(res.refresh_token)
+    await revokeSession()
     throw new ApiError(403, 'Tài khoản này không có quyền quản trị.', 'not_admin')
   }
-  writeSession({ accessToken: res.access_token, refreshToken: res.refresh_token })
+  writeSession({ accessToken: res.access_token })
 }
 
 export async function logout() {
-  const current = readSession()
   clearSession()
-  if (current) await revokeRefreshToken(current.refreshToken)
+  await revokeSession()
+}
+
+/** Thu hồi mọi phiên của tài khoản, kể cả máy khác */
+export async function logoutAll() {
+  await api('/auth/logout-all', { method: 'POST' })
+  clearSession()
 }
 
 // ================= ảnh =================

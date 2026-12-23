@@ -26,7 +26,8 @@ func respondError(c *gin.Context, err error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 	case errors.Is(err, ErrNotSeller):
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-	case errors.Is(err, ErrAlreadyOwner), errors.Is(err, ErrStoreOwned), errors.Is(err, ErrClaimPending):
+	case errors.Is(err, ErrAlreadyOwner), errors.Is(err, ErrStoreOwned), errors.Is(err, ErrClaimPending),
+		errors.Is(err, ErrStoreHidden), errors.Is(err, ErrTooManyImages):
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case errors.Is(err, gorm.ErrDuplicatedKey):
 		c.JSON(http.StatusConflict, gin.H{"error": "place_id already exists"})
@@ -69,10 +70,10 @@ func (h *Handler) ListStores(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
-// GET /stores/nearby?latitude=&longitude=&radius_m=&food_id=&limit= (JWT)
+// POST /stores/nearby {latitude, longitude, radius_m, food_id, limit} (JWT). GET cùng tham số trên URL: chỉ còn cho bản app cũ.
 func (h *Handler) Nearby(c *gin.Context) {
-	var q NearbyQuery
-	if err := c.ShouldBindQuery(&q); err != nil {
+	q := NearbyQuery{RadiusM: 100, Limit: 30}
+	if err := httpx.BindInput(c, &q); err != nil {
 		httpx.BindError(c, err)
 		return
 	}

@@ -41,10 +41,11 @@ func TestUpdateMeRejectsTakenEmailAndPhone(t *testing.T) {
 		code       int
 		errMsg     string
 	}{
-		{"email of another account", `{"email":"other@x.vn"}`, 409, "email already in use"},
-		{"email of a deleted account", `{"email":"gone@x.vn"}`, 409, "email already in use"},
-		{"phone of another account", `{"phone":"+84901111111"}`, 409, "phone already in use"},
-		{"phone of a deleted account", `{"phone":"+84903333333"}`, 409, "phone already in use"},
+		// email / SĐT của người khác: trả như email / SĐT chưa ai dùng, không cho dò ai có tài khoản (ASVS 6.3.8)
+		{"email of another account", `{"email":"other@x.vn"}`, 400, "email change requires verification"},
+		{"email of a deleted account", `{"email":"gone@x.vn"}`, 400, "email change requires verification"},
+		{"phone of another account", `{"phone":"+84901111111"}`, 400, "phone change requires verification"},
+		{"phone of a deleted account", `{"phone":"+84903333333"}`, 400, "phone change requires verification"},
 		// app luôn gửi lại email + SĐT hiện tại khi lưu hồ sơ
 		{"own email and phone kept", `{"username":"me2","email":"me@x.vn","phone":"+84902222222"}`, 200, ""},
 		{"own email in another letter case kept", `{"email":"ME@X.VN"}`, 200, ""},

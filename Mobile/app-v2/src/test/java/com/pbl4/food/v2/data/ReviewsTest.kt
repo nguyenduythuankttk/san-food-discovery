@@ -26,7 +26,7 @@ class ReviewsTest {
     private fun page(counts: List<Int>, mine: Review? = null) =
         ReviewPage(emptyList(), counts.sum(), 0f, counts.sum(), counts, mine)
 
-    private fun mine(score: Int) = Review("m", "me", "Tôi", null, score, null, emptyList(), null)
+    private fun mine(score: Int, uncounted: Boolean = false) = Review("m", "me", "Tôi", null, score, null, emptyList(), null, uncounted)
 
     @Test
     fun withMineRecountsAfterWriteEditDelete() {
@@ -51,9 +51,26 @@ class ReviewsTest {
         assertEquals(0f, empty.rating, 0.001f)
     }
 
+    // chưa check-in ở quán: đánh giá hiện ra, tính vào tổng số nhưng không đổi điểm quán (Server/internal/review ListResponse)
+    @Test
+    fun uncountedReviewDoesNotChangeRating() {
+        val others = listOf(0, 1, 0, 1, 0) // 4★ và 2★ của người khác
+        val written = page(others).withMine(mine(1, uncounted = true))
+        assertEquals(others, written.scoreCounts)
+        assertEquals(2, written.ratingCount)
+        assertEquals(3, written.total)
+        assertEquals(3f, written.rating, 0.001f)
+        val deleted = page(others, mine(4, uncounted = true)).copy(total = 3).withMine(null)
+        assertEquals(others, deleted.scoreCounts)
+        assertEquals(2, deleted.total)
+    }
+
     @Test
     fun duplicateReviewHasOwnMessage() {
         assertEquals(R.string.error_review_exists, ErrorMessages.of(ApiException(409, "you have already reviewed this item")))
         assertEquals(R.string.error_review_own_store, ErrorMessages.of(ApiException(403, "owners cannot review their own store")))
+        assertEquals(R.string.error_too_many_replies, ErrorMessages.of(ApiException(409, "too many replies")))
+        assertEquals(R.string.error_store_hidden, ErrorMessages.of(ApiException(409, "store is hidden by an admin")))
+        assertEquals(R.string.error_store_images_full, ErrorMessages.of(ApiException(409, "too many images (max 30)")))
     }
 }

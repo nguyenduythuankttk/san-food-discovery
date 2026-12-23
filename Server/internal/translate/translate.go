@@ -22,6 +22,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
+	machine "github.com/nguyenduythuankttk/PBL4/server/internal/translation"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
 )
@@ -136,7 +137,7 @@ func (h *Handler) Translate(c *gin.Context) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": ErrUnavailable.Error()})
 		return
 	}
-	items, err := h.translate(c.Request.Context(), req)
+	items, err := h.translate(c.Request.Context(), user.String(), req)
 	if errors.Is(err, ErrUnavailable) {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": ErrUnavailable.Error()})
 		return
@@ -149,7 +150,7 @@ func (h *Handler) Translate(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"lang": req.Lang, "items": items})
 }
 
-func (h *Handler) translate(ctx context.Context, req Request) ([]Result, error) {
+func (h *Handler) translate(ctx context.Context, user string, req Request) ([]Result, error) {
 	out := []Result{}
 	var miss []int // vị trí trong out chưa có trong cache
 	for _, it := range req.Items {
@@ -180,6 +181,10 @@ func (h *Handler) translate(ctx context.Context, req Request) ([]Result, error) 
 	q := make([]string, len(miss))
 	for i, j := range miss {
 		q[i] = out[j].Text
+	}
+	if !machine.Spend(user, chars(q)) {
+		log.Printf("translate: het ngan sach ky tu trong ngay")
+		return nil, ErrUnavailable
 	}
 	got, err := h.google(ctx, q, req.Lang)
 	if err != nil {

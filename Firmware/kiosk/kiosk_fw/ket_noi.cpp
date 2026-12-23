@@ -142,6 +142,7 @@ static void in_trang_thai() {
          (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
          khoiLonNhatKhiQuet == SIZE_MAX ? "chua do" : String((unsigned)(khoiLonNhatKhiQuet / 1024)).c_str(),
          cam_ten_cam_bien(), CAMERA_BAT);
+  kn_log("MANG: ngan xep task mang con du it nhat %u byte", (unsigned)uxTaskGetStackHighWaterMark(nullptr));
 }
 
 // ================= quet =================
@@ -335,6 +336,6 @@ void kn_khoi_tao() {
   mLog = xSemaphoreCreateMutex();
   qGd = xQueueCreate(12, sizeof(SuKien));
   qLenh = xQueueCreate(6, sizeof(uint8_t));
-  // Loi 0, uu tien 1 (WiFi cua IDF uu tien 23 cung loi 0). Ngan xep 10 KB: HTTPClient + String + doc JSON.
-  xTaskCreatePinnedToCore(mang_task, "mang", 10240, nullptr, 1, nullptr, 0);
+  // Loi 0, uu tien 1 (WiFi cua IDF uu tien 23 cung loi 0). Ngan xep 12 KB: HTTPClient + String + doc JSON + bat tay TLS.
+  xTaskCreatePinnedToCore(mang_task, "mang", 12288, nullptr, 1, nullptr, 0);
 }

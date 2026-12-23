@@ -26,16 +26,16 @@ fun maskEmail(email: String): String {
  */
 fun looksLikeEmail(email: String): Boolean = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""").matches(email.trim())
 
-/** Kiểm tra form đăng ký theo đúng ràng buộc server (username ≥ 3, email, mật khẩu 6–72 byte). Trả câu lỗi hoặc null. */
+/** Kiểm tra form đăng ký theo đúng ràng buộc server (username ≥ 3, email, mật khẩu). Trả câu lỗi hoặc null. */
 fun validateRegister(name: String, email: String, password: String): Int? = when {
     name.trim().length < 3 -> R.string.register_name_short
     !looksLikeEmail(email) -> R.string.register_email_invalid
     else -> validatePassword(password)
 }
 
-/** Mật khẩu 6–72 byte (bcrypt), như server. */
+/** Từ 8 ký tự, tối đa 72 byte (bcrypt), như server. Mật khẩu phổ biến và luật 12 ký tự của quản trị viên: server chặn. */
 fun validatePassword(password: String): Int? = when {
-    password.length < 6 -> R.string.register_password_short
+    password.codePointCount(0, password.length) < 8 -> R.string.register_password_short
     password.toByteArray().size > 72 -> R.string.error_password_too_long
     else -> null
 }
@@ -84,7 +84,7 @@ abstract class OtpFlowViewModel : ViewModel() {
         startSend(email)
     }
 
-    fun submit(otp: String) {
+    fun submit(otp: String, onDone: () -> Unit = {}) {
         val email = _state.value.otpEmail ?: return
         if (_state.value.busy) return
         if (otp.length != 6) {
@@ -96,6 +96,7 @@ abstract class OtpFlowViewModel : ViewModel() {
             try {
                 verify(email, otp)
                 _state.update { it.copy(busy = false, done = true) }
+                onDone()
             } catch (e: Exception) {
                 _state.update { it.copy(busy = false, errorRes = errorOf(e)) }
             }
@@ -208,6 +209,14 @@ class EmailChangeViewModel : OtpFlowViewModel() {
 
 /** Thêm / đổi SĐT (Sửa hồ sơ): [AccountOtpViewModel] xong mới mở ô SĐT; mã [otp] gửi kèm lúc Lưu. Lớp riêng = ViewModel riêng. */
 class PhoneChangeViewModel : AccountOtpViewModel()
+
+/** Xoá tài khoản: hộp "Xoá tài khoản?" -> mã tới email hiện tại -> Trang 19 -> đúng mã thì xoá luôn. */
+class AccountDeleteViewModel : OtpFlowViewModel() {
+    fun start(currentEmail: String) = startSend(currentEmail)
+
+    override suspend fun send(email: String) = AppGraph.account.sendAccountOtp()
+    override suspend fun verify(email: String, otp: String) = AppGraph.account.deleteAccount(otp)
+}
 
 /** Đổi mật khẩu: [AccountOtpViewModel] (mã tới email hiện tại) xong mới mở hộp mật khẩu mới -> [save]. */
 class PasswordChangeViewModel : AccountOtpViewModel() {

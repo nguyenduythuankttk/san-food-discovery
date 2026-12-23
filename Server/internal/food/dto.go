@@ -7,7 +7,7 @@ type CreateRequest struct {
 	Label       string   `json:"label" binding:"required,max=255"` // lưu mã chuẩn CanonicalLabel: "Tàu hũ" -> "tau_hu"
 	SearchKey   []string `json:"search_key" binding:"required,max=255"`
 	Description *string  `json:"description"`
-	ImageURLs   []string `json:"image_urls" binding:"required,min=1,dive,url"`
+	ImageURLs   []string `json:"image_urls" binding:"required,min=1,dive,max=512,url"`
 	Sizes       []string `json:"sizes" binding:"required,min=1,unique,dive,required"`
 	Region      *string  `json:"region" binding:"omitempty,oneof=bac trung nam"`
 	Vegetarian  *string  `json:"vegetarian" binding:"omitempty,oneof=yes no depends"`
@@ -69,7 +69,7 @@ type ImportResponse struct {
 }
 
 type AddPictureRequest struct {
-	URL string `json:"url" binding:"required,url"`
+	URL string `json:"url" binding:"required,max=512,url"`
 }
 type Response struct {
 	FoodID      uint     `json:"food_id" binding:"required"`

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,16 +21,14 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/oauth"
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/ratelimit"
 )
-
-const maxPasswordBytes = 72
 
 const oauthTimeout = 10 * time.Second
 
 var (
 	ErrEmailTaken         = errors.New("email already in use")
 	ErrPhoneTaken         = errors.New("phone already in use")
-	ErrPasswordTooLong    = errors.New("password must be at most 72 bytes")
 	ErrInvalidCredentials = errors.New("invalid email or password")
 	ErrInvalidRefresh     = errors.New("invalid or expired refresh token")
 
@@ -48,6 +47,7 @@ type Service struct {
 	mail      config.SMTPConfig
 	otps      *otpStore
 	mailQueue chan mailJob
+	tries     *ratelimit.Limiter
 }
 
 func NewService(repo *Repository, users *user.Repository, jwt config.JWTConfig, providers []oauth.Provider, mail config.SMTPConfig) *Service {
@@ -56,93 +56,119 @@ func NewService(repo *Repository, users *user.Repository, jwt config.JWTConfig, 
 		m[p.Name()] = p
 	}
 	s := &Service{repo: repo, users: users, jwt: jwt, providers: m, mail: mail, otps: newOTPStore(),
-		mailQueue: make(chan mailJob, mailQueueSize)}
+		mailQueue: make(chan mailJob, mailQueueSize), tries: ratelimit.New()}
 	if mail.Host != "" {
 		go s.sendLoop()
 	}
 	return s
 }
 
+// SendRegisterOTP: email đã có tài khoản vẫn trả như thường (không để người lạ dò ai đã đăng ký, ASVS 6.3.8);
+// chủ hộp thư nhận thư báo thay cho mã.
 func (s *Service) SendRegisterOTP(email string) error {
 	taken, err := s.users.EmailTaken(email, uuid.Nil)
 	if err != nil {
 		return err
 	}
-	if taken {
-		return ErrEmailTaken
-	}
-	key := strings.ToLower(email)
-	code, err := s.otps.issue(key, email, time.Now())
-	if err != nil {
-		return err
-	}
-	return s.sendOTP(key, email, code)
+	return s.sendOwnershipOTP(strings.ToLower(email), email, taken)
 }
 
 func (s *Service) Register(req *RegisterRequest) (*TokenResponse, error) {
-	if len(req.Password) > maxPasswordBytes {
-		return nil, ErrPasswordTooLong
-	}
-	taken, err := s.users.EmailTaken(req.Email, uuid.Nil)
-	if err != nil {
-		return nil, err
-	}
-	if taken {
-		return nil, ErrEmailTaken
-	}
-	if req.Phone != nil {
-		taken, err := s.users.PhoneTaken(*req.Phone, uuid.Nil)
-		if err != nil {
-			return nil, err
-		}
-		if taken {
-			return nil, ErrPhoneTaken
-		}
-	}
-	if !s.otps.check(strings.ToLower(req.Email), req.OTP, time.Now()) {
-		return nil, ErrInvalidOTP
-	}
-
-	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, err
-	}
-	passwordHash := string(hash)
-	verifiedAt := time.Now() // vừa nhập đúng OTP gửi tới email này
+	verifiedAt := time.Now()
 	u := &user.User{
 		UserName:        req.Username,
 		Email:           req.Email,
 		Phone:           req.Phone,
-		PasswordHash:    &passwordHash,
 		Role:            "user",
-		EmailVerifiedAt: &verifiedAt,
+		EmailVerifiedAt: &verifiedAt, // đúng OTP gửi tới email này, kiểm ở dưới
 	}
 	if req.Role == "seller" {
 		u.Role = "seller"
 	}
-	if err := s.users.Create(u); err != nil {
+	if err := checkPolicy(req.Password, u); err != nil {
 		return nil, err
 	}
-	return s.issueTokens(u)
-}
-
-func (s *Service) Login(req *LoginRequest) (*TokenResponse, error) {
-	u, err := s.users.FindByEmail(req.Email)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, ErrInvalidCredentials
+	// kiểm mã trước khi báo email / SĐT đã dùng: chỉ người đọc được hộp thư mới biết
+	key := strings.ToLower(req.Email)
+	if !s.otps.peek(key, req.OTP, verifiedAt) {
+		return nil, ErrInvalidOTP
 	}
+	if taken, err := s.users.EmailTaken(req.Email, uuid.Nil); err != nil {
+		return nil, err
+	} else if taken {
+		return nil, ErrEmailTaken
+	}
+	if req.Phone != nil {
+		if taken, err := s.users.PhoneTaken(*req.Phone, uuid.Nil); err != nil {
+			return nil, err
+		} else if taken {
+			s.otps.strike(key) // 1 mã không dò được quá 5 số điện thoại
+			return nil, ErrPhoneTaken
+		}
+	}
+	if !s.otps.check(key, req.OTP, verifiedAt) {
+		return nil, ErrInvalidOTP
+	}
+	hash, err := hashPassword(req.Password, u)
 	if err != nil {
 		return nil, err
 	}
-	if u.PasswordHash == nil ||
-		bcrypt.CompareHashAndPassword([]byte(*u.PasswordHash), []byte(req.Password)) != nil {
-		return nil, ErrInvalidCredentials
+	u.PasswordHash = &hash
+	if err := s.users.Create(u); err != nil {
+		return nil, err
 	}
-	return s.issueTokens(u)
+	return s.issueTokens(u, nil)
+}
+
+// noPasswordHash: email không có tài khoản, hoặc tài khoản chỉ dùng Google, vẫn so với băm này cho thời gian trả lời
+// như email có thật (ASVS 6.3.8).
+var noPasswordHash, _ = bcrypt.GenerateFromPassword([]byte(rand.Text()), bcrypt.DefaultCost)
+
+func (s *Service) checkPassword(u *user.User, password string) bool {
+	hash, ok := noPasswordHash, false
+	if u != nil && u.PasswordHash != nil {
+		hash, ok = []byte(*u.PasswordHash), true
+	}
+	return bcrypt.CompareHashAndPassword(hash, []byte(password)) == nil && ok
+}
+
+// Login trả cả tài khoản đang thử đăng nhập (nil khi email không có), kể cả lúc lỗi: nhật ký quản trị cần biết là ai.
+func (s *Service) Login(req *LoginRequest) (*TokenResponse, *user.User, error) {
+	u, err := s.users.FindByEmail(req.Email)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, err
+	}
+	if !s.checkPassword(u, req.Password) {
+		return nil, u, ErrInvalidCredentials
+	}
+	if middleware.IsAdminRole(u.Role) {
+		if err := s.checkTOTP(u.UserID, req.Code); err != nil {
+			return nil, u, err
+		}
+	}
+	res, err := s.issueTokens(u, nil)
+	return res, u, err
+}
+
+// Gia hạn mãi vẫn phải đăng nhập lại sau khoảng này kể từ lần đăng nhập (ASVS 7.3.2).
+const (
+	maxSession      = 90 * 24 * time.Hour
+	maxAdminSession = 12 * time.Hour
+)
+
+func sessionEnd(u *user.User, started time.Time) time.Time {
+	if middleware.IsAdminRole(u.Role) {
+		return started.Add(maxAdminSession)
+	}
+	return started.Add(maxSession)
 }
 
 func (s *Service) Refresh(raw string) (*TokenResponse, error) {
-	t, err := s.repo.ConsumeRefreshToken(hashToken(raw), time.Now())
+	now := time.Now()
+	t, reused, err := s.repo.ConsumeRefreshToken(hashToken(raw), now)
+	if reused {
+		log.Printf("auth: refresh token cu bi dung lai, da huy phien cua tai khoan %s", t.UserID)
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrInvalidRefresh
 	}
@@ -156,14 +182,19 @@ func (s *Service) Refresh(raw string) (*TokenResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t.TokenVersion != u.TokenVersion {
+	if t.TokenVersion != u.TokenVersion || !now.Before(sessionEnd(u, *t.SessionStartedAt)) {
 		return nil, ErrInvalidRefresh
 	}
-	return s.issueTokens(u)
+	return s.issueTokens(u, t)
 }
 
 func (s *Service) Logout(raw string) error {
 	return s.repo.RevokeRefreshToken(hashToken(raw), time.Now())
+}
+
+// LogoutAll: đăng xuất mọi máy, kể cả máy đang gọi.
+func (s *Service) LogoutAll(id uuid.UUID) error {
+	return s.repo.RevokeSessions(id, time.Now())
 }
 
 func (s *Service) provider(name string) (oauth.Provider, error) {
@@ -217,7 +248,7 @@ func (s *Service) signInOAuth(provider string, info *oauth.UserInfo, role string
 	if middleware.IsAdminRole(u.Role) {
 		return nil, ErrAdminOAuth
 	}
-	res, err := s.issueTokens(u)
+	res, err := s.issueTokens(u, nil)
 	if res != nil {
 		res.IsNew = created
 	}
@@ -298,55 +329,61 @@ func displayName(info *oauth.UserInfo) string {
 	return name
 }
 
-// SeedAdmin: tài khoản ADMIN_EMAIL trong .env là superadmin (mọi quyền của admin, thêm quyền thêm admin).
-// Server bản cũ đã tạo nó với role admin: nâng lên superadmin, giữ nguyên mật khẩu.
+// SeedAdmin: chưa có superadmin nào thì tài khoản ADMIN_EMAIL trong .env thành superadmin (mọi quyền của admin, thêm quyền
+// thêm admin). Server bản cũ đã tạo nó với role admin: nâng lên superadmin, giữ nguyên mật khẩu.
+// Đã có superadmin thì không đụng gì: superadmin đổi email rồi mà vẫn tạo theo .env là có thêm 1 tài khoản đủ quyền, mang
+// email và mật khẩu cũ, không ai để ý.
 func SeedAdmin(users *user.Repository, a config.AdminSeed) error {
 	if a.Email == "" {
 		return nil
 	}
+	supers, err := users.ListByRoles("superadmin")
+	if err != nil {
+		return err
+	}
+	if len(supers) > 0 {
+		if !slices.ContainsFunc(supers, func(u user.User) bool { return strings.EqualFold(u.Email, a.Email) }) {
+			log.Print("ADMIN_EMAIL: da co superadmin khac, bo qua (mat tai khoan do thi xem muc Xu ly su co trong docs/production.md)")
+		}
+		return nil
+	}
 	u, err := users.FindByEmail(a.Email)
 	if err == nil {
-		switch u.Role {
-		case "superadmin":
-			return nil
-		case "admin":
-			log.Printf("ADMIN_EMAIL %s: nang role admin len superadmin", a.Email)
+		if u.Role == "admin" {
+			log.Print("ADMIN_EMAIL: nang role admin len superadmin")
 			return users.SetRole(u.UserID, "superadmin")
 		}
-		return fmt.Errorf("ADMIN_EMAIL %s đã thuộc tài khoản role %q", a.Email, u.Role)
+		return fmt.Errorf("ADMIN_EMAIL đã thuộc tài khoản role %q", u.Role)
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	// tài khoản đã xoá vẫn giữ email (xoá mềm): tạo mới sẽ trùng khoá, server không khởi động được (SV-ACC-066)
-	if taken, err := users.EmailTaken(a.Email, uuid.Nil); err != nil {
-		return err
-	} else if taken {
-		log.Printf("ADMIN_EMAIL %s thuoc tai khoan da xoa, bo qua tao superadmin (doi ADMIN_EMAIL de tao tai khoan moi)", a.Email)
-		return nil
-	}
-	if len(a.Password) < 6 {
-		return errors.New("ADMIN_PASSWORD phải có ít nhất 6 ký tự")
-	}
-	if len(a.Password) > maxPasswordBytes {
-		return ErrPasswordTooLong
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(a.Password), bcrypt.DefaultCost)
+	// superadmin đã tự xoá tài khoản: khởi động lại không được làm nó sống lại (SV-ACC-066). EmailTaken: tài khoản xoá từ
+	// bản cũ, chưa ẩn danh, dòng users còn giữ email.
+	taken, err := users.EmailTaken(a.Email, uuid.Nil)
 	if err != nil {
 		return err
 	}
-	passwordHash := string(hash)
+	gone, err := users.DeletedAdmin(a.Email)
+	if err != nil {
+		return err
+	}
+	if taken || gone {
+		log.Print("ADMIN_EMAIL thuoc tai khoan da xoa, bo qua tao superadmin (doi ADMIN_EMAIL de tao tai khoan moi)")
+		return nil
+	}
 	verifiedAt := time.Now() // email admin do người cài server khai trong .env
-	return users.Create(&user.User{
-		UserName:        a.Name,
-		Email:           a.Email,
-		PasswordHash:    &passwordHash,
-		Role:            "superadmin",
-		EmailVerifiedAt: &verifiedAt,
-	})
+	u = &user.User{UserName: a.Name, Email: a.Email, Role: "superadmin", EmailVerifiedAt: &verifiedAt}
+	hash, err := hashPassword(a.Password, u)
+	if err != nil {
+		return fmt.Errorf("ADMIN_PASSWORD: %w", err)
+	}
+	u.PasswordHash = &hash
+	return users.Create(u)
 }
 
-func (s *Service) issueTokens(u *user.User) (*TokenResponse, error) {
+// issueTokens: from = token vừa đổi (gia hạn, giữ nguyên chuỗi và mốc đăng nhập), nil = lần đăng nhập mới
+func (s *Service) issueTokens(u *user.User, from *RefreshToken) (*TokenResponse, error) {
 	now := time.Now()
 	claims := middleware.Claims{
 		Role:         u.Role,
@@ -362,12 +399,22 @@ func (s *Service) issueTokens(u *user.User) (*TokenResponse, error) {
 		return nil, err
 	}
 
+	family, started := uuid.NewString(), now
+	if from != nil {
+		family, started = from.FamilyID, *from.SessionStartedAt
+	}
+	expires := now.Add(s.jwt.Refesh)
+	if end := sessionEnd(u, started); end.Before(expires) {
+		expires = end
+	}
 	raw := rand.Text()
 	err = s.repo.CreateRefreshToken(&RefreshToken{
-		UserID:       u.UserID,
-		TokenVersion: u.TokenVersion,
-		TokenHash:    hashToken(raw),
-		ExpiresAt:    now.Add(s.jwt.Refesh),
+		UserID:           u.UserID,
+		TokenVersion:     u.TokenVersion,
+		TokenHash:        hashToken(raw),
+		FamilyID:         family,
+		SessionStartedAt: &started,
+		ExpiresAt:        expires,
 	})
 	if err != nil {
 		return nil, err
@@ -378,6 +425,7 @@ func (s *Service) issueTokens(u *user.User) (*TokenResponse, error) {
 		RefreshToken: raw,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(s.jwt.Access.Seconds()),
+		refreshFor:   expires.Sub(now),
 	}, nil
 }
 

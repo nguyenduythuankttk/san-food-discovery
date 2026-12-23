@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import backup_restore as br
 
-MYSQL = 'mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902'
-MONGO = 'mongo:7@sha256:32979a1189dfdc44da3f5ed40d910495f5ad8f6f7f77556646f890a30b2d3f56'
+MYSQL = 'mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea'
+MONGO = 'mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208'
 # These credentials only exist in --network none fixtures.
 MYSQL_CMD = ['mysql', '-uroot', '-pfixture', '-N', '-B', 'fixture', '-e']
 MONGO_CMD = ['mongosh', '--quiet', '-u', 'root', '-p', 'fixture', '--authenticationDatabase', 'admin', '--eval']

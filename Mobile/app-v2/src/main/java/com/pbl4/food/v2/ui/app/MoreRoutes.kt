@@ -54,6 +54,7 @@ import com.pbl4.food.v2.ui.auth.OtpScreen
 import com.pbl4.food.v2.ui.auth.RegisterScreen
 import com.pbl4.food.v2.ui.auth.RoleChoiceScreen
 import com.pbl4.food.v2.ui.auth.RegisterViewModel
+import com.pbl4.food.v2.ui.auth.AccountDeleteViewModel
 import com.pbl4.food.v2.ui.auth.AccountOtpViewModel
 import com.pbl4.food.v2.ui.auth.EmailChangeViewModel
 import com.pbl4.food.v2.ui.auth.ForgotPasswordScreen
@@ -151,6 +152,7 @@ fun SignedOutRoot() {
                         onRegister = { name, email, password -> vm.start(name, email, password, chosen) },
                         onGoogle = { if (!state.busy) googleRequested = true },
                         onLogin = toLogin,
+                        onPrivacy = { openPrivacy(context) },
                     )
                 }
             }
@@ -190,6 +192,7 @@ fun SignedOutRoot() {
                 onRegister = { screen = "register" },
                 onGoogle = { if (!state.busy) googleRequested = true },
                 onForgot = { screen = "forgot" },
+                onPrivacy = { openPrivacy(context) },
                 initialEmail = loginEmail,
             )
         }
@@ -315,13 +318,30 @@ fun ProfileEditRoute(onBack: () -> Unit, onMyStore: () -> Unit = {}) {
     val phoneVm: PhoneChangeViewModel = viewModel()
     val phone by phoneVm.state.collectAsStateWithLifecycle()
     var entered by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { if (!entered) { phoneVm.backToForm(); entered = true } } // vào màn: khoá lại ô SĐT (ViewModel sống theo Activity)
+    // xoá tài khoản: hộp xác nhận -> mã tới email hiện tại -> Trang 19 -> đúng mã thì xoá
+    val deleteVm: AccountDeleteViewModel = viewModel()
+    val delete by deleteVm.state.collectAsStateWithLifecycle()
+    // vào màn: khoá lại ô SĐT, bỏ lần xoá dở dang (ViewModel sống theo Activity)
+    LaunchedEffect(Unit) { if (!entered) { phoneVm.backToForm(); deleteVm.backToForm(); entered = true } }
     phone.otpEmail?.takeIf { !phone.done }?.let { otpEmail ->
         BackHandler { phoneVm.backToForm() }
         OtpScreen(otpEmail, phone.busy, phone.errorRes, phone.secondsLeft, onBack = phoneVm::backToForm, onSubmit = phoneVm::submit, onResend = phoneVm::resend)
         return
     }
-    LaunchedEffect(phone.errorRes) { if (phone.otpEmail == null) phone.errorRes?.let { toast(context, it) } } // gửi mã lỗi (vd chờ 1 phút)
+    delete.otpEmail?.let { otpEmail ->
+        val cancel = { asking = false; deleteVm.backToForm() }
+        BackHandler(onBack = cancel)
+        OtpScreen(
+            otpEmail, delete.busy, delete.errorRes, delete.secondsLeft, onBack = cancel,
+            // xoá xong phiên mất -> app tự về màn chào (BumpAppRoot thấy session = null)
+            onSubmit = { otp -> deleteVm.submit(otp) { deleteVm.backToForm(); toast(context, R.string.account_deleted) } },
+            onResend = deleteVm::resend,
+        )
+        return
+    }
+    // gửi mã lỗi (vd chờ 1 phút)
+    LaunchedEffect(phone.errorRes) { if (phone.otpEmail == null) phone.errorRes?.let { toast(context, it) } }
+    LaunchedEffect(delete.errorRes) { delete.errorRes?.let { asking = false; toast(context, it) } }
     LaunchedEffect(s.messageRes) {
         val res = s.messageRes ?: return@LaunchedEffect
         toast(context, res)
@@ -377,10 +397,9 @@ fun ProfileEditRoute(onBack: () -> Unit, onMyStore: () -> Unit = {}) {
     )
     if (asking) {
         com.pbl4.food.v2.ui.profile.DeleteAccountDialog(
-            deleting = s.deleting,
-            // xoá xong phiên mất -> app tự về màn chào (BumpAppRoot thấy session = null)
-            onConfirm = { vm.deleteAccount { toast(context, R.string.account_deleted) } },
-            onDismiss = { asking = false },
+            busy = delete.busy,
+            onConfirm = { if (s.email.isNotEmpty()) deleteVm.start(s.email) },
+            onDismiss = { if (!delete.busy) asking = false },
         )
     }
 }
@@ -499,6 +518,7 @@ fun SettingsRoute(onBack: () -> Unit, onTab: (BumpTab) -> Unit) {
         onChangeEmail = { s.me?.email?.let(gate::start) },
         onChangePassword = { s.me?.email?.let(passwordVm::start) },
         onLogout = { dialog = "logout" },
+        onPrivacy = { openPrivacy(context) },
         onSelectTab = onTab,
     )
     when (dialog) {
@@ -507,7 +527,16 @@ fun SettingsRoute(onBack: () -> Unit, onTab: (BumpTab) -> Unit) {
             AppLanguage.set(context, code)
         }, onDismiss = { dialog = null })
         "rotate" -> RotateKeyDialog(onConfirm = { dialog = null; vm.rotateKey() }, onDismiss = { dialog = null })
-        "logout" -> LogoutDialog(onLogout = { dialog = null; scope.launch { AppGraph.auth.logout() } }, onDismiss = { dialog = null })
+        "logout" -> LogoutDialog(
+            onLogout = { dialog = null; scope.launch { AppGraph.auth.logout() } },
+            onLogoutAll = {
+                dialog = null
+                scope.launch {
+                    runCatching { AppGraph.auth.logoutAll() }.onFailure { toast(context, com.pbl4.food.v2.data.ErrorMessages.of(it)) }
+                }
+            },
+            onDismiss = { dialog = null },
+        )
     }
     // đã nhập đúng mã email hiện tại
     if (current.done) {

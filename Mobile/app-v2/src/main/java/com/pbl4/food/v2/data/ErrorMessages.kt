@@ -27,10 +27,15 @@ object ErrorMessages {
         "invalid or expired otp" to R.string.error_otp_invalid,
         "otp requested too recently" to R.string.error_otp_too_soon,
         "password must be at most 72 bytes" to R.string.error_password_too_long,
+        "password must be at least 8 characters" to R.string.register_password_short,
+        "admin password must be at least 12 characters" to R.string.error_password_admin,
+        "password too common" to R.string.error_password_common,
+        "totp required" to R.string.error_totp, // app không có ô nhập mã 2 lớp: quản trị viên dùng web
         "email change requires verification" to R.string.error_otp_invalid,
         "phone change requires verification" to R.string.error_otp_invalid,
         // HOP-DONG-API mục 2, 4 (đề xuất): chuỗi lỗi tiếng Anh của server giữ nguyên, chỉ dịch ở đây
         "too far from store" to R.string.error_too_far,
+        "impossible travel since last check-in" to R.string.error_checkin_travel,
         "invalid qr token" to R.string.error_qr_invalid,
         "scan session not found" to R.string.error_scan_session,
         "scan session finished" to R.string.error_scan_session,
@@ -52,8 +57,11 @@ object ErrorMessages {
         "store already has an owner" to R.string.error_store_owned,
         "you have no store" to R.string.error_no_store,
         "owners cannot review their own store" to R.string.error_review_own_store,
+        "store is hidden by an admin" to R.string.error_store_hidden,
+        "too many images (max 30)" to R.string.error_store_images_full,
         // đánh giá (Server/internal/review): mỗi người 1 đánh giá cho mỗi quán / món
         "you have already reviewed this item" to R.string.error_review_exists,
+        "too many replies" to R.string.error_too_many_replies,
         "menu item already exists" to R.string.error_menu_exists,
         "price must be greater than 0" to R.string.error_price,
         "price must be at most 99999999.99" to R.string.error_price,

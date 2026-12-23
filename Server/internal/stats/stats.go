@@ -347,6 +347,11 @@ func (h *Handler) query(c *gin.Context) (Query, time.Time, time.Time, bool) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "from must not be after to"})
 		return q, from, to, false
 	}
+	// ponytail: load đọc mọi lượt quét trong khoảng vào RAM. Cần xem dài hơn thì tính bằng SQL.
+	if to.Sub(from) > 731*24*time.Hour {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "date range too long (max 2 years)"})
+		return q, from, to, false
+	}
 	return q, from, to, true
 }
 

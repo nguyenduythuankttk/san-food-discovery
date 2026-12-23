@@ -14,12 +14,16 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/clock"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/geo"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var (
 	ErrStoreNotFound = errors.New("store not found")
 	ErrImageNotFound = errors.New("image not found")
+	ErrTooManyImages = fmt.Errorf("too many images (max %d)", maxImages)
 )
+
+const maxImages = 30 // mỗi quán; GET /stores/:id trả hết ảnh trong 1 lần
 
 type Service struct {
 	repo *Reponsitory
@@ -136,7 +140,7 @@ func (svc *Service) GetStore(storeID uint) (*Response, error) {
 	return toResponse(st), nil
 }
 func (svc *Service) ListStore(q ListQuery) (*ListResponse, error) {
-	stores, total, err := svc.repo.List(strings.TrimSpace(q.Q), nil, (q.Page-1)*q.Size, q.Size, q.FoodID)
+	stores, total, err := svc.repo.List(strings.TrimSpace(q.Q), visible, (q.Page-1)*q.Size, q.Size, q.FoodID)
 	if err != nil {
 		return nil, err
 	}
@@ -235,24 +239,36 @@ func (svc *Service) ListImages(storeID uint) ([]ImageResponse, error) {
 	return res, nil
 }
 func (svc *Service) AddImages(storeID uint, uploaderID uuid.UUID, req *AddImagesRequest) ([]ImageResponse, error) {
-	if err := svc.ensureStore(storeID); err != nil {
-		return nil, err
-	}
-	count, maxSort, err := svc.repo.ImageStats(storeID)
-	if err != nil {
-		return nil, err
-	}
 	images := make([]StoreImage, 0, len(req.URLs))
-	for i, url := range req.URLs {
-		images = append(images, StoreImage{
-			StoreID:    storeID,
-			UploaderID: &uploaderID,
-			URL:        url,
-			IsCover:    count == 0 && i == 0,
-			SortOrder:  int(maxSort) + 1 + i,
-		})
-	}
-	if err := svc.repo.CreateImage(images); err != nil {
+	err := svc.repo.db.Transaction(func(tx *gorm.DB) error {
+		// khoá dòng quán: nhiều lần thêm cùng lúc mà cùng đọc 1 số đếm thì vượt trần
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("store_id").Take(&Store{}, storeID).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrStoreNotFound
+		}
+		if err != nil {
+			return err
+		}
+		repo := NewRepository(tx)
+		count, maxSort, err := repo.ImageStats(storeID)
+		if err != nil {
+			return err
+		}
+		if count+int64(len(req.URLs)) > maxImages {
+			return ErrTooManyImages
+		}
+		for i, url := range req.URLs {
+			images = append(images, StoreImage{
+				StoreID:    storeID,
+				UploaderID: &uploaderID,
+				URL:        url,
+				IsCover:    count == 0 && i == 0,
+				SortOrder:  int(maxSort) + 1 + i,
+			})
+		}
+		return repo.CreateImage(images)
+	})
+	if err != nil {
 		return nil, err
 	}
 	res := make([]ImageResponse, len(images))

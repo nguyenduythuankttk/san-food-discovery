@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A11: phần dữ liệu gợi ý quán (API N8 GET /foods/:id/recommend-stores). Hàm đọc JSON (parseRecommendation) và
+ * A11: phần dữ liệu gợi ý quán (API N8 POST /foods/:id/recommend-stores). Hàm đọc JSON (parseRecommendation) và
  * FakeRecommendRepo không test được ở đây: unit test JVM chỉ có org.json rỗng của Android, dự án không thêm thư viện.
  */
 class RecommendTest {
@@ -24,12 +24,12 @@ class RecommendTest {
     }
 
     @Test
-    fun pathSendsLocationOnlyWhenBothPresentAndClampsLimit() {
-        assertEquals("/foods/3/recommend-stores?limit=3&lat=16.05471&lng=108.2022", recommendPath(3, 16.05471, 108.2022, 3))
-        assertEquals("/foods/3/recommend-stores?limit=3", recommendPath(3, 16.05471, null, 3)) // thiếu 1 toạ độ: server trả 400 nên không gửi
-        assertEquals("/foods/3/recommend-stores?limit=3", recommendPath(3, null, null, 3))
-        assertEquals("/foods/3/recommend-stores?limit=20", recommendPath(3, null, null, 50))
-        assertEquals("/foods/3/recommend-stores?limit=1", recommendPath(3, null, null, 0))
+    fun bodySendsLocationOnlyWhenBothPresentAndClampsLimit() {
+        assertEquals(mapOf("limit" to 3, "lat" to 16.05471, "lng" to 108.2022), recommendBody(16.05471, 108.2022, 3))
+        assertEquals(mapOf("limit" to 3), recommendBody(16.05471, null, 3)) // thiếu 1 toạ độ: server trả 400 nên không gửi
+        assertEquals(mapOf("limit" to 3), recommendBody(null, null, 3))
+        assertEquals(mapOf("limit" to 20), recommendBody(null, null, 50))
+        assertEquals(mapOf("limit" to 1), recommendBody(null, null, 0))
     }
 
     @Test

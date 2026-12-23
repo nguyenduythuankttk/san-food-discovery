@@ -2,9 +2,11 @@ package aiclient
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -33,6 +35,53 @@ func TestTimeouts(t *testing.T) {
 		if d := time.Since(start); d > time.Second {
 			t.Fatalf("%s: cho %v, qua han", name, d)
 		}
+	}
+}
+
+// AI service chỉ nhận lời gọi có khoá nội bộ (ASVS 13.2.1): mọi hàm đều phải gửi kèm.
+func TestInternalKey(t *testing.T) {
+	seen := map[string]string{}
+	var mu sync.Mutex
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.Method+" "+r.URL.Path] = r.Header.Get("X-AI-Key")
+		mu.Unlock()
+		fmt.Fprint(w, `{}`)
+	}))
+	defer ai.Close()
+	c := New(ai.URL)
+	c.Key = "khoa-noi-bo"
+	ctx := context.Background()
+	c.Predict(ctx, []byte("x"))
+	c.Frame(ctx, 1, []byte("x"))
+	c.ResetFrames(ctx, 1)
+	c.Models(ctx)
+	c.ActivateModel(ctx, 2)
+	c.Samples(ctx, 3)
+	c.AddSamples(ctx, 3, "pho", "", "image/jpeg", []byte("x"))
+	c.SampleImage(ctx, 3, "abc")
+	c.DeleteSample(ctx, 3, "abc")
+	c.Train(ctx, 4, nil)
+	c.TrainStatus(ctx, 4)
+	if len(seen) != 11 {
+		t.Fatalf("mới thử %d route: %v", len(seen), seen)
+	}
+	for route, key := range seen {
+		if key != c.Key {
+			t.Errorf("%s: khoá gửi đi %q", route, key)
+		}
+	}
+}
+
+// AI từ chối khoá là lỗi cấu hình của server: không được trả 401 ra ngoài, web sẽ tưởng admin hết phiên và đăng xuất.
+func TestWrongKeyIsUnavailable(t *testing.T) {
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprint(w, `{"error":"unauthorized"}`)
+	}))
+	defer ai.Close()
+	if _, err := New(ai.URL).Models(context.Background()); !errors.Is(err, ErrTrainingUnavailable) {
+		t.Fatalf("lỗi %v, muốn ErrTrainingUnavailable", err)
 	}
 }
 

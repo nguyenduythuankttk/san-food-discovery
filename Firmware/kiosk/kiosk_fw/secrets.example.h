@@ -5,7 +5,8 @@
 #pragma once
 #define WIFI_SSID "TEN_WIFI"
 #define WIFI_PASSWORD "MAT_KHAU_WIFI"
-// IP LAN cua may chay server Go (cung WiFi voi kiosk), cong 8080, KHONG co dau / o cuoi. Chi ho tro http://
+// Dia chi server Go, KHONG co dau / o cuoi. Nen dung https://ten-mien (kiem chung chi, khoa thiet bi duoc ma hoa tren duong
+// truyen). http:// chi nhan IP LAN cung WiFi voi kiosk, vi ai cung mang cung doc duoc khoa.
 #define SERVER_URL "http://192.168.1.94:8080"
 // Device key cua thiet bi kiosk (web admin > Thiet bi; hoac POST /admin/devices/:id/rotate-key) - hien 1 lan khi tao
 #define DEVICE_KEY "DAN_DEVICE_KEY_VAO_DAY"

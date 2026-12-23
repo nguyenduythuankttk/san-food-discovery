@@ -95,6 +95,8 @@
     <string name="error_already_owner">You already have a place.</string>
     <string name="error_claim_pending">You already have an ownership request awaiting approval.</string>
     <string name="error_store_owned">This place already has an owner.</string>
+    <string name="error_store_hidden">Quản trị viên đang ẩn quán này nên chưa bỏ quán được.</string>
+    <string name="error_store_images_full">Quán đã đủ 30 ảnh. Xoá bớt ảnh cũ rồi thêm lại.</string>
     <string name="error_no_store">You don\'t have a place yet.</string>
     <string name="error_review_own_store">Owners cannot review their own place.</string>
     <string name="error_menu_exists">This dish and size are already on the menu.</string>

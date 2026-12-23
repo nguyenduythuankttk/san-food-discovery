@@ -50,6 +50,14 @@
               </div>
               <p class="field-error mt-1.5 px-1" data-error="password" role="alert"></p>
             </div>
+            <div id="code-field" hidden>
+              <div class="float-field">
+                <input id="code" name="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="32" placeholder=" " aria-describedby="code-hint" />
+                <label for="code">Mã xác thực</label>
+              </div>
+              <p class="field-error mt-1.5 px-1" data-error="code" role="alert"></p>
+              <p id="code-hint" class="hint mt-1.5 px-1">Mã 6 số trong ứng dụng xác thực, hoặc một mã dự phòng.</p>
+            </div>
             <button type="submit" id="submit" class="btn btn-primary auth-submit"><span id="submit-label">Đăng nhập</span></button>
           </form>
         </div>

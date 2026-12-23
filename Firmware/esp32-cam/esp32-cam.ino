@@ -1,11 +1,13 @@
 #include <Arduino.h>
 #include <DNSServer.h>
 #include <HTTPClient.h>
+#include <NetworkClientSecure.h>
 #include <Preferences.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include "esp_camera.h"
 #include "board_config.h"  // chọn mạch camera (AI Thinker) -> camera_pins.h
+#include "kiem_url.h"      // http chỉ cho IP trong mạng nội bộ, ra Internet phải https
 
 // ===========================================================================
 // MỘT bản firmware cho mọi camera. WiFi của quán, địa chỉ server, device key KHÔNG nằm trong code:
@@ -13,7 +15,8 @@
 //
 //   1. Web admin > Thiết bị > Thêm: đặt tên, chọn vị trí trên bản đồ, nhận device key (hiện 1 lần).
 //   2. Cắm điện. Trong 3 phút đầu (và chừng nào chưa vào được WiFi) camera phát WiFi "PBL4-CAM-xxxx"
-//      (mật khẩu AP_PASSWORD, LED đỏ nhấp nháy). Nối điện thoại vào, trang cài đặt tự bật lên
+//      (LED đỏ nhấp nháy). Mật khẩu WiFi này mỗi camera một khác, tự sinh ở lần chạy đầu và in ra Serial (115200)
+//      mỗi lần cắm điện: nạp xong thì ghi lên nhãn dán ở máy. Nối điện thoại vào, trang cài đặt tự bật lên
 //      (không thì mở http://192.168.4.1): nhập WiFi quán + địa chỉ server + device key -> Lưu -> tự khởi động lại.
 //   3. Chạy: mỗi 0,25-1 giây gửi 1 khung JPEG lên POST <server>/api/v1/devices/frames (header X-Device-Key).
 //      Go chuyển khung sang AI; AI chốt món khi 6 khung liền cùng 1 món; khung chốt được Go lưu thành scan,
@@ -21,11 +24,8 @@
 //   Cài lại (đổi quán, đổi server, dán key mới): rút điện cắm lại, nối vào "PBL4-CAM-xxxx" trong 3 phút đầu.
 // ===========================================================================
 
-#if __has_include("secrets.h")  // tuỳ chọn, gitignored: AP_PASSWORD + giá trị nạp sẵn khi dev (xem secrets.example.h)
+#if __has_include("secrets.h")  // tuỳ chọn, gitignored: giá trị nạp sẵn khi dev (xem secrets.example.h)
 #include "secrets.h"
-#endif
-#ifndef AP_PASSWORD
-#define AP_PASSWORD "pbl4cam123"
 #endif
 #ifndef WIFI_SSID
 #define WIFI_SSID ""
@@ -52,6 +52,7 @@ String ssid, pass, server, key;  // cấu hình đã lưu trong flash
 WebServer portal(80);
 DNSServer dns;
 WiFiClient tcp;  // giữ 1 kết nối TCP cho mọi khung (keep-alive), không bắt tay lại mỗi khung
+NetworkClientSecure tls;  // thay tcp khi địa chỉ server là https://
 HTTPClient http;
 bool camOk = false, portalOn = false;
 uint32_t lastWifiRetry = 0, nextFrameAt = 0;
@@ -123,7 +124,29 @@ String apName() {
   return "PBL4-CAM-" + mac.substring(8);
 }
 
+// Repo công khai nên không để mật khẩu chung trong code: mỗi camera tự sinh một lần rồi giữ trong flash.
+// Chỉ gọi khi WiFi đã bật (WiFi.mode): lúc đó esp_random() mới là số ngẫu nhiên thật.
+String apPassword() {
+  String p = prefs.getString("ap_pass");
+  if (!p.length()) {
+    const char chars[] = "abcdefghjkmnpqrstuvwxyz23456789";  // bỏ i l o 0 1 cho khỏi đọc nhầm
+    for (int i = 0; i < 12; i++) p += chars[esp_random() % (sizeof(chars) - 1)];
+    prefs.putString("ap_pass", p);
+  }
+  return p;
+}
+
+// WebServer nghe cả phía WiFi của quán, nơi khách nào cũng vào được: trang cài đặt chỉ trả lời máy đã nối vào WiFi
+// cài đặt (biết mật khẩu trên nhãn).
+bool tuWifiCaiDat() {
+  IPAddress ap = WiFi.softAPIP(), may = portal.client().remoteIP();
+  if (portal.client().localIP() == ap && may[0] == ap[0] && may[1] == ap[1] && may[2] == ap[2]) return true;
+  portal.send(403, "text/plain", "");
+  return false;
+}
+
 void handleForm() {
+  if (!tuWifiCaiDat()) return;
   int n = WiFi.scanNetworks();  // ~2 giây; gợi ý WiFi quanh đây, vẫn gõ tay được
   String nets;
   for (int i = 0; i < n; i++) nets += "<option value=\"" + esc(WiFi.SSID(i)) + "\">";
@@ -134,7 +157,7 @@ button{margin-top:18px;background:#c2562c;color:#fff;border:0;border-radius:8px}
 <h2>Cài đặt camera )html" + apName() + R"html(</h2><form method=post action=/save>
 <label>WiFi tại quán</label><input name=ssid list=nets required value=")html" + esc(ssid) + R"html("><datalist id=nets>)html" + nets + R"html(</datalist>
 <label>Mật khẩu WiFi</label><input name=pass type=password placeholder="để trống nếu WiFi không có mật khẩu">
-<label>Địa chỉ server</label><input name=server required placeholder="http://ten-mien-hoac-ip:8080" value=")html" + esc(server) + R"html(">
+<label>Địa chỉ server</label><input name=server required placeholder="https://ten-mien hoặc http://192.168.1.10:8080" value=")html" + esc(server) + R"html(">
 <label>Device key (web admin › Thiết bị)</label><input name=key placeholder=")html"
     + (key.length() ? "đã có, để trống = giữ key cũ" : "dán key hiện 1 lần lúc tạo thiết bị") + R"html(">
 <button>Lưu và khởi động lại</button></form>)html";
@@ -142,13 +165,21 @@ button{margin-top:18px;background:#c2562c;color:#fff;border:0;border-radius:8px}
 }
 
 void handleSave() {
+  if (!tuWifiCaiDat()) return;
   String s = portal.arg("ssid"), sv = portal.arg("server"), k = portal.arg("key");
   s.trim();
   sv.trim();
   k.trim();
   while (sv.endsWith("/")) sv.remove(sv.length() - 1);
-  if (!s.length() || !sv.startsWith("http")) {
-    portal.send(400, "text/plain; charset=utf-8", "Thiếu tên WiFi hoặc địa chỉ server (phải bắt đầu bằng http)");
+  const char *loi = url_loi(sv.c_str());
+  if (!s.length() || loi) {
+    portal.send(400, "text/plain; charset=utf-8", s.length() ? String("Dia chi server: ") + loi : String("Thiếu tên WiFi"));
+    return;
+  }
+  // Trang này mở cho ai biết mật khẩu WiFi cài đặt: đổi nơi nhận khung hình mà giữ key cũ thì camera sẽ tự gửi key thật sang
+  // đó. Server http:// là một IP trong mạng, không kiểm được chứng chỉ: đổi WiFi là IP đó thành máy khác.
+  if (key.length() && !k.length() && (sv != server || (s != ssid && sv.startsWith("http://")))) {
+    portal.send(400, "text/plain; charset=utf-8", "Đổi địa chỉ server, hoặc đổi WiFi khi server là http://, thì phải dán lại device key");
     return;
   }
   prefs.putString("ssid", s);
@@ -162,7 +193,8 @@ void handleSave() {
 }
 
 void startPortal() {
-  WiFi.softAP(apName().c_str(), AP_PASSWORD);
+  String matKhau = apPassword();
+  WiFi.softAP(apName().c_str(), matKhau.c_str());
   dns.start(53, "*", WiFi.softAPIP());  // mọi tên miền -> trang cài đặt: điện thoại tự bật "đăng nhập mạng WiFi"
   portal.on("/", handleForm);
   portal.on("/save", HTTP_POST, handleSave);
@@ -172,7 +204,7 @@ void startPortal() {
   });
   portal.begin();
   portalOn = true;
-  Serial.printf("Trang cai dat: noi WiFi \"%s\" (mat khau AP_PASSWORD) roi mo http://%s\n", apName().c_str(),
+  Serial.printf("Trang cai dat: noi WiFi \"%s\" (mat khau: %s) roi mo http://%s\n", apName().c_str(), matKhau.c_str(),
                 WiFi.softAPIP().toString().c_str());
 }
 
@@ -238,7 +270,17 @@ void setup() {
   }
   Serial.printf("Server: %s | device key: %s\n", server.length() ? server.c_str() : "(chua co)", key.length() ? "da co" : "CHUA CO");
 
-  http.begin(tcp, server + "/api/v1/devices/frames");
+  if (const char *loi = url_loi(server.c_str())) {  // cấu hình cũ: không gửi device key qua http ra Internet
+    if (server.length()) Serial.printf("Dia chi server khong dung duoc: %s\n", loi);
+    server = "";
+  }
+  if (server.startsWith("https://")) {
+    tls.useBuiltinCACertBundle();  // kiểm chứng chỉ máy chủ; chứng chỉ sai thì không nối, không lùi về http
+    tls.setHandshakeTimeout(8);
+    http.begin(tls, server + "/api/v1/devices/frames");
+  } else {
+    http.begin(tcp, server + "/api/v1/devices/frames");
+  }
   http.addHeader("Content-Type", "image/jpeg");  // header giữ nguyên cho mọi khung tới khi gọi begin()/end()
   http.addHeader("X-Device-Key", key);
   http.setConnectTimeout(3000);

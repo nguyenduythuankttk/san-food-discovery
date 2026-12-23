@@ -79,8 +79,9 @@ class ApiCheckinRepo(private val auth: AuthRepository) : CheckinRepo {
 
     override suspend fun nearby(latitude: Double?, longitude: Double?, foodId: Long, radiusM: Int): List<NearbyStoreHit> {
         if (latitude == null || longitude == null) return emptyList() // chưa có vị trí: chỉ đóng dấu sticker
-        val path = "/stores/nearby?latitude=$latitude&longitude=$longitude&food_id=$foodId&radius_m=$radiusM"
-        return (auth.authed("GET", path) as JSONArray).objects().map(::parseNearbyHit)
+        // vị trí đi trong body, không để trên URL (ASVS 14.2.1)
+        val body = JSONObject().put("latitude", latitude).put("longitude", longitude).put("food_id", foodId).put("radius_m", radiusM)
+        return (auth.authed("POST", "/stores/nearby", body) as JSONArray).objects().map(::parseNearbyHit)
     }
 }
 

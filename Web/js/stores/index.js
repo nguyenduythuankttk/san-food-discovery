@@ -1,4 +1,4 @@
-import { Check, Eye, ExternalLink, MapPin, Pencil, Phone, Plus, Trash2, UserRound, UtensilsCrossed, X } from 'lucide'
+import { Check, Eye, EyeOff, ExternalLink, MapPin, Pencil, Phone, Plus, Trash2, UserRound, UtensilsCrossed, X } from 'lucide'
 import { api, errorMessage } from '../shared/api.js'
 import { initAdmin } from '../shared/layout.js'
 import { openBadge, openingHours, rating } from './form.js'
@@ -10,7 +10,10 @@ initAdmin('stores')
 const PAGE_SIZE = 10 // backend cho tối đa 30
 const list = document.getElementById('list')
 const onlyHidden = document.getElementById('only-hidden')
-onlyHidden.checked = new URLSearchParams(location.search).has('hidden') // mở từ ô "Quán đang bị ẩn" ở Tổng quan
+const onlyLow = document.getElementById('only-low')
+const opened = new URLSearchParams(location.search) // mở từ "Việc cần xử lý" ở Tổng quan: ?hidden=1, ?low=1
+onlyLow.checked = opened.has('low')
+onlyHidden.checked = !onlyLow.checked && opened.has('hidden')
 
 const stores = searchableList({
   list,
@@ -19,34 +22,39 @@ const stores = searchableList({
   unit: 'quán',
   pageSize: PAGE_SIZE,
   loadingLabel: 'Đang tải danh sách quán…',
-  filters: () => onlyHidden.checked ? { hidden: '1' } : {},
+  filters: () => onlyLow.checked ? { low: '1' } : onlyHidden.checked ? { hidden: '1' } : {},
   // /admin/stores: có cả quán bị ẩn (điểm thấp) và người chủ; danh sách công khai /stores không có quán ẩn
-  fetch: ({ q, page }) => api('/admin/stores', { query: { q, page, size: PAGE_SIZE, hidden: onlyHidden.checked || undefined } }),
+  fetch: ({ q, page }) => api('/admin/stores', { query: { q, page, size: PAGE_SIZE, hidden: onlyHidden.checked || undefined, low_rated: onlyLow.checked || undefined } }),
   draw,
 })
 
-onlyHidden.addEventListener('change', stores.applyFilters)
+for (const [box, other] of [[onlyHidden, onlyLow], [onlyLow, onlyHidden]]) {
+  box.addEventListener('change', () => {
+    other.checked = false
+    stores.applyFilters()
+  })
+}
 
-// tool quét: ẩn quán ≥ 10 đánh giá và < 3.5 điểm (server tự chạy hằng tuần)
-document.getElementById('scan-low').addEventListener('click', async (e) => {
-  const b = e.currentTarget
-  setBusy(b, true)
-  try {
-    const { hidden } = await api('/admin/stores/hide-low-rated', { method: 'POST' })
-    toast(hidden ? `Đã ẩn ${hidden} quán điểm thấp` : 'Không có quán nào cần ẩn', hidden ? 'success' : 'info')
-    stores.load()
-  } catch (err) {
-    toast(errorMessage(err), 'danger')
-  } finally {
-    setBusy(b, false)
-  }
-})
+// Quán ≥ 10 đánh giá và < 3.5 điểm vào hàng chờ, server không tự ẩn: một nhóm tài khoản có thể dìm điểm quán tốt
+const hideStore = (s) =>
+  confirmDialog({
+    title: 'Ẩn quán?',
+    confirmLabel: 'Ẩn quán',
+    body: h`<p>Quán <strong class="text-fg">“${s.name}”</strong> sẽ không còn trên bản đồ, tìm kiếm và gợi ý của ứng dụng. Dữ liệu giữ nguyên, mở lại được bất cứ lúc nào.</p>
+      <p class="mt-3">Hãy <a href="/stores/detail.html?id=${s.store_id}" class="font-medium text-primary hover:underline">đọc các đánh giá</a> trước: điểm thấp có thể do một nhóm tài khoản cố tình dìm quán.</p>`,
+    onConfirm: async () => {
+      await api(`/admin/stores/${s.store_id}/hide`, { method: 'POST' })
+      toast(`Đã ẩn quán “${s.name}”`)
+      stores.load()
+    },
+  })
 
+/** Mở lại quán bị ẩn, hoặc giữ lại quán trong hàng chờ: 30 ngày sau mới vào hàng chờ tiếp */
 const unhideStore = async (s, b) => {
   setBusy(b, true)
   try {
     await api(`/admin/stores/${s.store_id}/unhide`, { method: 'POST' })
-    toast(`Đã mở lại quán “${s.name}” (miễn quét 30 ngày)`)
+    toast(`${s.hidden_at ? 'Đã mở lại' : 'Đã giữ lại'} quán “${s.name}”, 30 ngày sau mới xét lại điểm`)
     stores.load()
   } catch (err) {
     toast(errorMessage(err), 'danger')
@@ -58,6 +66,13 @@ const unhideStore = async (s, b) => {
 const ownerLine = (s) =>
   (s.owner || s.hidden_at) &&
   h`<span class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">${s.owner && h`<span class="inline-flex items-center gap-1" title="${s.owner.email}">${icon(UserRound, 'size-3.5')}Chủ quán: ${s.owner.username}</span>`}${s.hidden_at && badge(`Đang ẩn từ ${formatDateTime(s.hidden_at)}`, 'danger')}</span>`
+
+/** Nút xét quán: quán bị ẩn thì mở lại; đang xem hàng chờ điểm thấp thì ẩn hoặc giữ lại */
+const reviewActions = (s, i) =>
+  s.hidden_at
+    ? h`<button type="button" class="${btn('secondary', 'sm')}" data-unhide="${i}">${icon(Eye)}Mở lại</button>`
+    : onlyLow.checked && h`<button type="button" class="${btn('danger-ghost', 'sm')}" data-hide="${i}">${icon(EyeOff)}Ẩn quán</button>
+      <button type="button" class="${btn('secondary', 'sm')}" data-unhide="${i}">${icon(Check)}Giữ lại</button>`
 
 const deleteStore = (s) =>
   confirmDialog({
@@ -78,8 +93,10 @@ function draw(data, q) {
       q
         ? emptyState({ art: 'search', title: 'Không có quán phù hợp', description: `Không tìm thấy quán nào có tên hoặc địa chỉ chứa “${q}”.`, action: h`<button type="button" class="${btn()}" data-clear>Xoá từ khoá</button>` })
         : onlyHidden.checked
-          ? emptyState({ art: 'search', title: 'Không có quán nào đang bị ẩn', description: 'Quán có từ 10 đánh giá và dưới 3.5 điểm sẽ bị ẩn sau lần quét.' })
-          : emptyState({ art: 'stall', title: 'Chưa có quán nào', description: 'Thêm quán đầu tiên để bắt đầu xây dựng menu.', action: h`<a href="/stores/new.html" class="${btn('primary')}">${icon(Plus)}Thêm quán</a>` }),
+          ? emptyState({ art: 'search', title: 'Không có quán nào đang bị ẩn', description: 'Quán bị ẩn không hiện trên ứng dụng.' })
+          : onlyLow.checked
+            ? emptyState({ art: 'search', title: 'Không có quán nào cần xem', description: 'Quán có từ 10 đánh giá và dưới 3.5 điểm sẽ vào đây để bạn quyết định ẩn hay giữ lại.' })
+            : emptyState({ art: 'stall', title: 'Chưa có quán nào', description: 'Thêm quán đầu tiên để bắt đầu xây dựng menu.', action: h`<a href="/stores/new.html" class="${btn('primary')}">${icon(Plus)}Thêm quán</a>` }),
     )
     list.querySelector('[data-clear]')?.addEventListener('click', stores.clear)
     return
@@ -114,7 +131,7 @@ function draw(data, q) {
             <td class="px-4 py-3 whitespace-nowrap">${rating(s)}</td>
             <td class="px-4 py-3">
               <div class="flex justify-end gap-1">
-                ${s.hidden_at && h`<button type="button" class="${btn('secondary', 'sm')}" data-unhide="${i}">${icon(Eye)}Mở lại</button>`}
+                ${reviewActions(s, i)}
                 <a href="/stores/menu.html?id=${s.store_id}" class="${btn('secondary', 'sm')}">${icon(UtensilsCrossed)}Menu</a>
                 <a href="/stores/detail.html?id=${s.store_id}&edit=1" class="${btn('ghost', 'icon-sm')}" aria-label="Sửa ${s.name}" title="Sửa">${icon(Pencil)}</a>
                 <button type="button" class="${btn('danger-ghost', 'icon-sm')}" data-delete="${i}" aria-label="Xoá ${s.name}" title="Xoá quán">${icon(Trash2)}</button>
@@ -137,7 +154,7 @@ function draw(data, q) {
           </div>
         </div>
         <div class="mt-3 flex flex-wrap gap-2">
-          ${s.hidden_at && h`<button type="button" class="${btn('secondary', 'sm')}" data-unhide="${i}">Mở lại</button>`}
+          ${reviewActions(s, i)}
           <a href="/stores/menu.html?id=${s.store_id}" class="${btn('primary', 'sm')}">Menu</a>
           <a href="/stores/detail.html?id=${s.store_id}" class="${btn('secondary', 'sm')}">Chi tiết</a>
           <button type="button" class="${btn('danger-ghost', 'sm')}" data-delete="${i}">Xoá</button>
@@ -148,6 +165,7 @@ function draw(data, q) {
     <div class="border-t border-line px-5 py-4 sm:px-6" data-pages></div>`,
   )
   list.querySelectorAll('[data-delete]').forEach((b) => b.addEventListener('click', () => deleteStore(data.items[Number(b.dataset.delete)])))
+  list.querySelectorAll('[data-hide]').forEach((b) => b.addEventListener('click', () => hideStore(data.items[Number(b.dataset.hide)])))
   list.querySelectorAll('[data-unhide]').forEach((b) => b.addEventListener('click', () => unhideStore(data.items[Number(b.dataset.unhide)], b)))
 }
 

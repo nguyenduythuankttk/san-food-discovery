@@ -1,0 +1,62 @@
+# Quét khoá lộ và thư viện có lỗ hổng đã biết. Chạy ở mỗi PR và 8 giờ sáng thứ Hai hằng tuần, vì lỗ hổng mới được
+# công bố cả khi code không đổi.
+# Đỏ ở "Khoá, mật khẩu lộ": đừng chỉ xoá dòng đó. Khoá đã đẩy lên GitHub coi như đã lộ, phải tạo khoá mới trên hệ thống
+# thật rồi mới dọn code. Báo nhầm thì ghi vào .gitleaksignore.
+# Đỏ ở bốn bước sau: nâng thư viện lên bản "Fixed in" / "Fixed version" ghi trong log.
+name: Bảo mật
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 1 * * 1"
+
+jobs:
+  scan:
+    name: Khoá lộ + thư viện có lỗ hổng
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks đọc cả lịch sử, không chỉ commit cuối
+      - name: Khoá, mật khẩu lộ (gitleaks)
+        run: docker run --rm --network none -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact --no-banner --verbose
+      # !cancelled(): bước trước đỏ vẫn chạy tiếp để thấy đủ các lỗi trong một lần
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !cancelled() }}
+        with:
+          go-version-file: Server/go.mod
+          cache-dependency-path: Server/go.sum
+      - name: Thư viện Go (govulncheck)
+        if: ${{ !cancelled() }}
+        working-directory: Server
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.4.0 ./...
+      - name: Thư viện web (npm audit)
+        if: ${{ !cancelled() }}
+        working-directory: Web
+        run: npm audit --audit-level=high
+      # chỉ bản chạy thật (image Docker); requirements.txt là cho máy lập trình viên. Lỗ hổng chưa có bản vá: osv-scanner.toml
+      - name: Thư viện Python của dịch vụ AI (osv-scanner)
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD/AI/ai-service:/ai:ro" ghcr.io/google/osv-scanner:v2.8.0@sha256:ac5adadd5ad1bedcb2b09b68f7955084237754dbcc2cb77220fdb05d3d71cb7e scan source --lockfile requirements.txt:/ai/requirements-headless.txt
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: ${{ !cancelled() }}
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: ${{ !cancelled() }}
+      # Repo không có file khoá phiên bản của Gradle: cho Gradle ghi danh sách thư viện nằm trong bản phát hành rồi quét
+      - name: Thư viện app Android (osv-scanner)
+        if: ${{ !cancelled() }}
+        working-directory: Mobile
+        run: |
+          echo 'allprojects { configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach { resolutionStrategy.activateDependencyLocking() } }' > "$RUNNER_TEMP/khoa.gradle"
+          ./gradlew -q -I "$RUNNER_TEMP/khoa.gradle" :app-v2:dependencies --configuration releaseRuntimeClasspath --write-locks --no-daemon > /dev/null
+          docker run --rm -v "$PWD/app-v2:/app:ro" ghcr.io/google/osv-scanner:v2.8.0@sha256:ac5adadd5ad1bedcb2b09b68f7955084237754dbcc2cb77220fdb05d3d71cb7e scan source --lockfile gradle.lockfile:/app/gradle.lockfile

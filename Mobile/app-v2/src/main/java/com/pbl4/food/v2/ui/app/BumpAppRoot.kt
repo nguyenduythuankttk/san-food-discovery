@@ -579,6 +579,11 @@ private fun StoreCardRoute(
 
 private fun openDirections(context: Context, store: Store) = openDirections(context, store.latitude, store.longitude, store.name)
 
+/** Chính sách dữ liệu do server trả (Server/routes/privacy.html), mở bằng trình duyệt của máy. */
+internal fun openPrivacy(context: Context) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, "${AppGraph.apiUrl}/privacy".toUri())) }
+}
+
 /** Mở ứng dụng bản đồ trên máy (geo:), không có thì Google Maps trên trình duyệt. Dùng cả ở màn "Bạn đang ở xa quán". */
 internal fun openDirections(context: Context, latitude: Double, longitude: Double, name: String) {
     val geo = "geo:$latitude,$longitude?q=$latitude,$longitude(${Uri.encode(name)})".toUri()

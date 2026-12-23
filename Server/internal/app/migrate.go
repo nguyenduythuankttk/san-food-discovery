@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/audit"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/auth"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/checkin"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/device"
@@ -39,7 +40,7 @@ func Migrate(ctx context.Context, db *gorm.DB, mdb *mongo.Database, cfg *config.
 		return fmt.Errorf("Migrate bang users loi: %w", err)
 	}
 	if err := db.AutoMigrate(
-		&auth.RefreshToken{}, &auth.OAuthAccount{},
+		&auth.RefreshToken{}, &auth.OAuthAccount{}, &auth.TOTP{},
 		&store.Store{}, &store.StoreImage{},
 		&food.Food{}, &food.FoodImage{}, &food.Size{}, &food.FoodVariant{},
 		&food.FoodTranslation{}, &food.FoodAllergen{},
@@ -67,6 +68,7 @@ func Migrate(ctx context.Context, db *gorm.DB, mdb *mongo.Database, cfg *config.
 		&scan.Scan{}, &scan.ScanResult{},
 		&checkin.Checkin{},
 		&training.TrainingJob{},
+		&audit.Entry{},
 	); err != nil {
 		return fmt.Errorf("Migrate loi: %w", err)
 	}

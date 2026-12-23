@@ -55,7 +55,11 @@ strings_app.xml	error_upload_unavailable	Máy chủ chưa bật tải ảnh.	The
 strings_app.xml	error_otp_invalid	Mã xác thực sai hoặc đã hết hạn.	The code is wrong or has expired.	認証コードが違うか、期限が切れています。		app		0	
 strings_app.xml	error_otp_too_soon	Vừa gửi mã rồi, chờ 1 phút rồi gửi lại nhé.	A code was just sent. Wait 1 minute before sending again.	コードを送ったばかりです。1分待ってから再送してください。		app		0	
 strings_app.xml	error_password_too_long	Mật khẩu quá dài.	Password is too long.	パスワードが長すぎます。		app		0	
+strings_app.xml	error_password_common	Mật khẩu này quá phổ biến, dễ bị đoán. Hãy chọn mật khẩu khác.				app	400 "password too common"	0	
+strings_app.xml	error_password_admin	Mật khẩu quản trị cần ít nhất 12 ký tự.				app	400 "admin password must be at least 12 characters"	0	
+strings_app.xml	error_totp	Tài khoản quản trị bật xác thực 2 lớp chỉ đăng nhập được ở trang quản trị.				app	401 "totp required"	0	
 strings_app.xml	error_too_far	Bạn đang ở xa quán (cần đứng trong 100 m) nên chưa check-in được.	You're too far from the store to check in (you need to be within 100 m).	お店から離れているためチェックインできません（100 m以内に近づいてください）。		app	100 m = CHECKIN_RADIUS_M mặc định	0	
+strings_app.xml	error_checkin_travel	Vị trí này quá xa lần check-in trước. Bạn thử lại sau.				app	403 "impossible travel since last check-in"	0	
 strings_app.xml	error_qr_invalid	Mã QR của quán không đúng hoặc đã cũ.	This store QR code is wrong or out of date.	お店のQRコードが正しくないか、古くなっています。		app		0	
 strings_app.xml	error_scan_session	Phiên quét đã hết, hãy quét lại.	The scan session has ended. Please scan again.	スキャンの時間が終わりました。もう一度スキャンしてください。		app		0	
 strings_app.xml	error_claim_invalid	Mã đã hết hạn hoặc không đúng. Quét lại món trên máy quét để có mã mới.	This code is invalid or expired. Scan the dish again at the kiosk to get a new code.	コードが無効か期限切れです。端末でもう一度料理をスキャンしてください。		app	POST /scans/claim 404 | EN/JA: dịch máy Google lúc chạy	0	
@@ -77,7 +81,7 @@ strings_auth.xml	register_name	Tên	Name	名前		app		0
 strings_auth.xml	register_button	Đăng ký	Sign up	登録		app		0	
 strings_auth.xml	register_name_short	Tên cần ít nhất 3 ký tự.	Name needs at least 3 characters.	名前は3文字以上にしてください。		app		0	
 strings_auth.xml	register_email_invalid	Email chưa đúng định dạng.	Email address isn't valid.	メールアドレスの形式が正しくありません。		app		0	
-strings_auth.xml	register_password_short	Mật khẩu cần ít nhất 6 ký tự.	Password needs at least 6 characters.	パスワードは6文字以上にしてください。		app		0	
+strings_auth.xml	register_password_short	Mật khẩu cần ít nhất 8 ký tự.	Password needs at least 8 characters.	パスワードは8文字以上にしてください。		app		0	
 strings_auth.xml	otp_title	Xác thực	Verify	認証		app		0	
 strings_auth.xml	otp_confirm	Xác nhận	Confirm	確認		app		0	
 strings_auth.xml	#	 Đồng hồ chờ gửi lại mã: "0:45" 							
@@ -349,6 +353,8 @@ strings_settings.xml	settings_copy	Sao chép	Copy	コピー		app		0
 strings_settings.xml	settings_key_copied	Đã chép khóa.	Key copied.	キーをコピーしました。		app		0	
 strings_settings.xml	settings_stay	Ở lại	Stay	このまま		app	nút "Ở lại" trong hộp Đăng xuất? = không đăng xuất | D1: JA cũ やめる dễ hiểu thành 'thoát' — chờ người dùng chọn	0	
 strings_settings.xml	settings_logout_body	Bạn sẽ cần đăng nhập lại.	You'll need to log in again.	もう一度ログインが必要になります。		app		0	
+strings_settings.xml	settings_logout_all	Đăng xuất mọi thiết bị				app	POST /auth/logout-all	0	
+strings_settings.xml	settings_privacy	Chính sách dữ liệu				app	mở <API>/privacy; dùng cả ở màn Đăng ký	0	
 strings_store_card.xml	#!	 Chuỗi Trang 9 Thẻ quán. Bản gốc tiếng Việt. 							
 strings_store_card.xml	store_directions	Chỉ đường	Directions	ルート案内		app		0	
 strings_store_card.xml	#	 Giờ mở cửa: "6h – 22h" 							
@@ -513,6 +519,8 @@ strings_seller.xml	error_not_seller	Chỉ chủ quán làm được việc này.
 strings_seller.xml	error_already_owner	Bạn đã có quán rồi.	You already have a place.	すでにお店を管理しています。		app		0	
 strings_seller.xml	error_claim_pending	Bạn đang có yêu cầu nhận quán chờ duyệt.	You already have an ownership request awaiting approval.	承認待ちの管理権限申請があります。		app		0	
 strings_seller.xml	error_store_owned	Quán này đã có chủ.	This place already has an owner.	このお店にはすでにオーナーがいます。		app		0	
+strings_seller.xml	error_store_hidden	Quản trị viên đang ẩn quán này nên chưa bỏ quán được.				app	409 "store is hidden by an admin"	0	
+strings_seller.xml	error_store_images_full	Quán đã đủ 30 ảnh. Xoá bớt ảnh cũ rồi thêm lại.				app	409 "too many images (max 30)"	0	
 strings_seller.xml	error_no_store	Bạn chưa có quán.	You don't have a place yet.	まだお店がありません。		app		0	
 strings_seller.xml	error_review_own_store	Chủ quán không đánh giá quán của mình.	Owners cannot review their own place.	自分のお店はレビューできません。		app		0	
 strings_seller.xml	error_menu_exists	Món này (cỡ này) đã có trong menu.	This dish and size are already on the menu.	この料理とサイズはすでにメニューにあります。		app		0	
@@ -560,6 +568,8 @@ strings_reviews.xml	reviews_deleted	Đã xoá đánh giá.	Review deleted.	レ�
 strings_reviews.xml	reviews_delete_title	Xoá đánh giá?	Delete review?	レビューを削除しますか？		app		0	
 strings_reviews.xml	reviews_delete_body	Đánh giá của bạn sẽ bị xoá hẳn.	Your review will be permanently deleted.	レビューが完全に削除されます。		app		0	
 strings_reviews.xml	error_review_exists	Bạn đã đánh giá rồi.	You have already reviewed this.	すでにレビュー済みです。		app	server 409 you have already reviewed this item	0	
+strings_reviews.xml	error_too_many_replies	Chỗ này đã đủ 500 trả lời, không thêm được nữa.				app	409 "too many replies"	0	
+strings_reviews.xml	reviews_uncounted	Chưa tính vào điểm quán. Check-in tại quán để được tính.				app	đánh giá của mình có uncounted = true	0	
 strings_reviews.xml	#	 Mô tả cho trình đọc màn hình 							
 strings_reviews.xml	reviews_average	Trung bình %1$s sao	Average %1$s stars	平均%1$sつ星		app	con dấu điểm trung bình, %1$s = 4,2	0	
 strings_reviews.xml	reviews_bar#one		%1$d star: %2$s			app		0	

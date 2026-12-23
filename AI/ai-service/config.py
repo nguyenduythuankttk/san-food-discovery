@@ -2,6 +2,9 @@
 import os
 from pathlib import Path
 
+# onnxruntime từ bản 1.31 mặc định gửi số liệu sử dụng về Microsoft. Chỉ tắt được trước khi nó khởi động (Privacy.md của nó).
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "model"
 # Dữ liệu train thêm món: models/ (version), samples/ (ảnh), base/ (đặc trưng 30 món gốc), jobs/ (lượt train).
@@ -60,3 +63,6 @@ HEAD_DUNG_SOM = 20      # top-1 val không tăng ngần này vòng thì dừng
 #   PBL4_DEVICE_KEY = device key lấy ở web admin, mục "Thiết bị ESP" (trống = không gửi)
 GO_URL = os.environ.get("PBL4_GO_URL", "http://localhost:8080")
 DEVICE_KEY = os.environ.get("PBL4_DEVICE_KEY", "")
+
+# Khoá Go gửi kèm khi gọi service này (header X-AI-Key, server.py). Cùng tên biến với .env của Go, KHÔNG ghi khoá vào file.
+API_KEY = os.environ.get("AI_INTERNAL_KEY", "")

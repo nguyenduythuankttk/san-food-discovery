@@ -50,7 +50,7 @@ type SuggestionGroup struct {
 type SuggestRequest struct {
 	Name        string   `json:"name" binding:"required,max=255"`
 	Description *string  `json:"description" binding:"omitempty,max=2000"`
-	ImageURLs   []string `json:"image_urls" binding:"omitempty,max=5,dive,url"`
+	ImageURLs   []string `json:"image_urls" binding:"omitempty,max=5,dive,max=512,url"`
 }
 
 var (

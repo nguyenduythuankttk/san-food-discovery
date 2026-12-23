@@ -1,0 +1,5 @@
+# Lỗ hổng đã xem và tạm bỏ qua trong job "Bảo mật". Hết ngày effectiveUntil thì job đỏ lại để xem lần nữa.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+effectiveUntil = 2027-03-31
+reason = "Chi o ImageMath cua Pillow (ma AI khong dung); den 23/12/2026 chua co ban va"

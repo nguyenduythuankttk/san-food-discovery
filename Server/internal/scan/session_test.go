@@ -22,6 +22,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/aiclient"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/storage"
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/testdb"
 )
 
 func top(pairs ...any) []aiclient.Prediction {
@@ -169,7 +170,7 @@ func (e *sessionEnv) frame(id string, user uuid.UUID, reply string) (int, map[st
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
 	part, _ := w.CreateFormFile("file", "frame.jpg")
-	part.Write(append([]byte{0xFF, 0xD8, 0xFF}, bytes.Repeat([]byte{0}, 32)...))
+	part.Write(testdb.JPEG())
 	w.Close()
 	return e.do("POST", "/scan-sessions/"+id+"/frames", user, 0, &body, w.FormDataContentType())
 }
@@ -295,7 +296,7 @@ func TestDeviceRescanSameFood(t *testing.T) {
 	}
 	dev := created.DeviceID
 	env.r.POST("/devices/frames", env.s.h.UploadFrame)
-	jpeg := append([]byte{0xFF, 0xD8, 0xFF}, bytes.Repeat([]byte{0}, 32)...)
+	jpeg := testdb.JPEG()
 	var ids []any
 	for luot := 1; luot <= 2; luot++ {
 		time.Sleep(5 * time.Millisecond) // scan lượt trước nằm hẳn trước lúc bấm "Quét" lượt này
@@ -332,7 +333,7 @@ func TestKioskScanClaimedByQR(t *testing.T) {
 	env.r.POST("/devices/frames", env.s.h.UploadFrame)
 	env.r.GET("/scans", env.s.h.List)
 	env.r.POST("/scans/claim", env.s.h.Claim)
-	jpeg := append([]byte{0xFF, 0xD8, 0xFF}, bytes.Repeat([]byte{0}, 32)...)
+	jpeg := testdb.JPEG()
 	env.do("POST", "/devices/scan-start", uuid.Nil, dev, nil, "")
 	var frame map[string]any
 	for i := 0; i < 5; i++ {
@@ -367,6 +368,14 @@ func TestKioskScanClaimedByQR(t *testing.T) {
 	}
 	if _, got := env.do("GET", "/devices/me/latest", uuid.Nil, dev, nil, ""); got["status"] != "confirmed" || got["qr_content"] != nil {
 		t.Fatalf("me/latest sau khi da co nguoi nhan van tra ma: %v", got)
+	}
+	// máy và chủ máy không được biết ai vừa nhận: GET /users/:id đổi mã này ra tên và ảnh
+	_, atKiosk := env.do("GET", "/devices/me/latest", uuid.Nil, dev, nil, "")
+	_, atWeb := env.do("GET", fmt.Sprintf("/devices/%d/latest", dev), owner, 0, nil, "")
+	for _, got := range []map[string]any{atKiosk, atWeb} {
+		if sc := got["scan"].(map[string]any); sc["user_id"] != nil {
+			t.Errorf("may quet biet nguoi nhan: %v", sc["user_id"])
+		}
 	}
 	// mã sai, mã quá 10 phút: 404; thiếu mã: 400
 	old := "MaCu_123456789"

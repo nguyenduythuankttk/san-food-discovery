@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include "bi_mat.h"
+#include "kiem_url.h"
 
 #define NVS_TEN "kiosk"  // namespace NVS rieng cua firmware kiosk (vung nvs 20 KB trong partitions.csv)
 
@@ -36,6 +37,10 @@ void ch_doc() {
     }
   }
   if (mo) p.end();
+  if (const char *l = url_loi(muc[M_URL].gt)) {  // cau hinh cu / secrets.h sai: thoi goi, khong gui khoa thiet bi ra ngoai
+    Serial.printf("CAU HINH LOI: url %s -> %s\n", muc[M_URL].gt, l);
+    muc[M_URL].gt[0] = 0;
+  }
 }
 
 bool ch_co_that() { return strcmp(muc[M_SSID].nguon, "NVS") == 0 || CO_SECRETS; }
@@ -48,6 +53,8 @@ void ch_in() {
   for (const Muc &m : muc)
     Serial.printf("CAU HINH %-4s = %s  [nguon: %s]\n", m.khoaNvs, m.bimat ? (m.gt[0] ? "(da dat, an)" : "(trong)") : m.gt,
                   m.nguon);
+  if (!strncmp(ch_url(), "http://", 7))
+    Serial.println("CANH BAO: http khong ma hoa, ai cung mang WiFi deu doc duoc khoa thiet bi. Nen dung https://");
 }
 
 bool ch_lenh(const char *dong) {
@@ -72,8 +79,8 @@ bool ch_lenh(const char *dong) {
     v.trim();  // SSID co dau cach o giua van giu
     if (m.khoaNvs[0] == 'u') {
       while (v.endsWith("/")) v.remove(v.length() - 1);
-      if (!v.startsWith("http://")) {
-        Serial.println("CAU HINH LOI: url phai bat dau bang http:// (vd !url http://192.168.1.94:8080)");
+      if (const char *l = url_loi(v.c_str())) {
+        Serial.printf("CAU HINH LOI: url %s (vd !url https://api.quan.vn hoac !url http://192.168.1.94:8080)\n", l);
         return false;
       }
     }
@@ -95,6 +102,6 @@ bool ch_lenh(const char *dong) {
     Serial.printf("CAU HINH: da luu %s vao NVS%s\n", m.khoaNvs, m.bimat ? " (gia tri an)" : "");
     return true;
   }
-  Serial.println("CAU HINH: lenh la. Dung: !ssid <ten> | !pass <mk> | !url <http://IP:8080> | !key <key> | !xoa | !cauhinh");
+  Serial.println("CAU HINH: lenh la. Dung: !ssid <ten> | !pass <mk> | !url <https://ten-mien | http://IP:8080> | !key <key> | !xoa | !cauhinh");
   return false;
 }

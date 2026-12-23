@@ -3,6 +3,7 @@
 package checkin
 
 import (
+	"context"
 	"crypto/subtle"
 	"errors"
 	"log"
@@ -12,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/store"
@@ -21,7 +23,21 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/httpx"
 )
 
-const maxDistanceM = 100 // phải đứng trong bán kính này quanh quán mới check-in được
+const MaxDistanceM = 100 // phải đứng trong bán kính này quanh quán mới check-in được
+
+var errTooFast = errors.New("impossible travel since last check-in")
+
+// tooFast: từ lần check-in trước tới đây trong elapsed thì phải đi nhanh hơn xe (dưới 100 km) hay máy bay (xa hơn).
+// Vị trí do điện thoại gửi nên sửa được; luật này chặn 1 tài khoản "có mặt" khắp nơi trong vài phút.
+// ponytail: chỉ so với lần check-in ngay trước. Muốn chắc hơn phải kiểm tính toàn vẹn của máy (Play Integrity).
+func tooFast(distanceM float64, elapsed time.Duration) bool {
+	const near = 1000 // quán sát nhau, GPS lệch
+	kmh := 120.0
+	if distanceM > 100_000 {
+		kmh = 900
+	}
+	return distanceM > near && distanceM/1000 > kmh*elapsed.Hours()
+}
 
 // Checkin: mỗi user chỉ có 1 dòng cho 1 quán (lần đầu). Check-in lại trả dòng cũ với first_time = false.
 type Checkin struct {
@@ -49,6 +65,8 @@ type Request struct {
 type Handler struct {
 	db    *gorm.DB
 	scans *scan.Repository
+	// Visited chạy sau lần check-in đầu tiên ở 1 quán: đánh giá quán đó viết từ trước bắt đầu được tính điểm (routes/checkin.go)
+	Visited func(ctx context.Context, storeID uint, userID uuid.UUID) error
 }
 
 func NewHandler(db *gorm.DB) *Handler {
@@ -111,7 +129,7 @@ func (h *Handler) Create(c *gin.Context) {
 			return
 		}
 	}
-	if geo.DistanceM(*req.Latitude, *req.Longitude, st.Latitude, st.Longitude) > maxDistanceM {
+	if geo.DistanceM(*req.Latitude, *req.Longitude, st.Latitude, st.Longitude) > MaxDistanceM {
 		fail(c, http.StatusForbidden, "too far from store")
 		return
 	}
@@ -120,20 +138,43 @@ func (h *Handler) Create(c *gin.Context) {
 	if req.Method == "scan" {
 		ck.ScanID = req.ScanID
 	}
-	err := h.db.Create(&ck).Error
-	if err == nil {
+	first := true
+	err := h.db.Transaction(func(tx *gorm.DB) error {
+		// khoá dòng users của người gọi: nhiều check-in gửi cùng lúc chạy lần lượt, cái sau thấy cái trước nên không cái nào
+		// né được luật đi quá nhanh, bấm 2 lần không ra 2 dòng. SQLite bỏ qua FOR UPDATE.
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("user_id").Take(&user.User{}, "user_id = ?", userID).Error; err != nil {
+			return err
+		}
+		var old []Checkin // mọi quán đã check-in, mới trước
+		if err := tx.Where("user_id = ?", userID).Order("created_at DESC, checkin_id DESC").Find(&old).Error; err != nil {
+			return err
+		}
+		for i := range old {
+			if old[i].StoreID == st.StoreID {
+				ck, first = old[i], false
+				return nil
+			}
+		}
+		if len(old) > 0 && tooFast(geo.DistanceM(ck.Latitude, ck.Longitude, old[0].Latitude, old[0].Longitude), time.Since(old[0].CreatedAt)) {
+			return errTooFast
+		}
+		return tx.Create(&ck).Error
+	})
+	switch {
+	case errors.Is(err, errTooFast):
+		fail(c, http.StatusForbidden, err.Error())
+	case err != nil:
+		internal(c, err)
+	case !first:
+		c.JSON(http.StatusOK, toJSON(&ck, false))
+	default:
+		if h.Visited != nil {
+			if err := h.Visited(c.Request.Context(), st.StoreID, userID); err != nil { // check-in đã lưu
+				log.Printf("checkin: tinh lai diem quan %d: %v", st.StoreID, err)
+			}
+		}
 		c.JSON(http.StatusCreated, toJSON(&ck, true))
-		return
 	}
-	if !errors.Is(err, gorm.ErrDuplicatedKey) { // trùng (user, quán) = đã check-in từ trước
-		internal(c, err)
-		return
-	}
-	if err := h.db.Where("user_id = ? AND store_id = ?", userID, st.StoreID).First(&ck).Error; err != nil {
-		internal(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, toJSON(&ck, false))
 }
 
 type listItem struct {

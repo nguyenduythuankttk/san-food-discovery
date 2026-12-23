@@ -44,8 +44,9 @@ func TestCleanup(t *testing.T) {
 	t.Cleanup(func() { mdb.Drop(ctx); client.Disconnect(ctx) })
 
 	db := testdb.Open(t)
-	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &scan.Scan{}))
-	bob, carol := user.User{UserName: "bob", Email: "b@x.vn"}, user.User{UserName: "carol", Email: "c@x.vn"}
+	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &food.Suggestion{}, &scan.Scan{}))
+	phone := "0900000001"
+	bob, carol := user.User{UserName: "bob", Email: "b@x.vn"}, user.User{UserName: "carol", Email: "c@x.vn", Phone: &phone}
 	must(db.Create(&bob).Error)
 	must(db.Create(&carol).Error)
 	must(db.Delete(&carol).Error) // xoá mềm, như tài khoản xoá trước khi có N5-H1
@@ -66,6 +67,7 @@ func TestCleanup(t *testing.T) {
 	file("le.jpg", 48*time.Hour) // không ai dùng, cũ -> xoá
 	// ảnh minh chứng yêu cầu nhận quán (cả yêu cầu bị từ chối vẫn giữ để chủ quán xem lý do)
 	must(db.Create(&store.Claim{StoreID: quan.StoreID, UserID: bob.UserID, Phone: "0900", Images: []string{file("claim.jpg", 48*time.Hour)}}).Error)
+	must(db.Create(&food.Suggestion{UserID: bob.UserID, Key: "bun_mam", Name: "Bún mắm", Images: []string{file("goi-y-mon.jpg", 48*time.Hour)}}).Error)
 	file("moi.jpg", time.Minute) // không ai dùng nhưng vừa tải lên -> giữ
 
 	text := func(s string) *string { return &s }
@@ -95,12 +97,13 @@ func TestCleanup(t *testing.T) {
 	all := strings.Join(c.report, "\n")
 	t.Log("danh sách:\n" + all)
 	for _, want := range []string{"Claude thu binh luan", "carol trả lời", "bài đã mất", "quán 99 không còn", "món 1",
-		"react của người dùng không còn ghost", "[bài] " + carolPost.ID.Hex(), "le.jpg"} {
+		"react của người dùng không còn ghost", "[bài] " + carolPost.ID.Hex(), "le.jpg",
+		"[tài khoản] 1 tài khoản đã xoá còn giữ email, tên, SĐT"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("danh sách thiếu %q:\n%s", want, all)
 		}
 	}
-	for _, not := range []string{"moi.jpg", "dung.jpg", "bình luận còn lại"} {
+	for _, not := range []string{"moi.jpg", "dung.jpg", "goi-y-mon.jpg", "bình luận còn lại"} {
 		if strings.Contains(all, not) {
 			t.Errorf("danh sách không được có %q:\n%s", not, all)
 		}
@@ -117,10 +120,15 @@ func TestCleanup(t *testing.T) {
 	if len(again.report) != 0 {
 		t.Fatalf("sau --apply vẫn còn:\n%s", strings.Join(again.report, "\n"))
 	}
-	for name, kept := range map[string]bool{"dung.jpg": true, "moi.jpg": true, "claim.jpg": true, "le.jpg": false, "carol.jpg": false} {
+	for name, kept := range map[string]bool{"dung.jpg": true, "moi.jpg": true, "claim.jpg": true, "goi-y-mon.jpg": true, "le.jpg": false, "carol.jpg": false} {
 		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != kept {
 			t.Errorf("ảnh %s: còn = %v, muốn %v", name, err == nil, kept)
 		}
+	}
+	var left user.User
+	must(db.Unscoped().First(&left, "user_id = ?", carol.UserID).Error)
+	if left.Email == "c@x.vn" || left.UserName == "carol" || left.Phone != nil {
+		t.Errorf("tài khoản đã xoá vẫn còn %s, %s, %v", left.Email, left.UserName, left.Phone)
 	}
 	if n, _ := mdb.Collection("post_comments").CountDocuments(ctx, bson.M{}); n != 1 {
 		t.Fatalf("còn %d bình luận, muốn 1 (bình luận của bob dưới bài của bob)", n)

@@ -3,28 +3,35 @@ package routes
 import (
 	"bytes"
 	"encoding/json"
+	"log"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/auth"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/device"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/testdb"
 )
 
-// Superadmin (tài khoản ADMIN_EMAIL) dùng được mọi API admin và thêm được tài khoản admin; admin thường thì không.
-func TestSuperadminAddsAdmins(t *testing.T) {
+// Superadmin (tài khoản ADMIN_EMAIL) dùng được mọi API admin, thêm và gỡ được admin; admin thường thì không.
+func TestSuperadminManagesAdmins(t *testing.T) {
+	var logs bytes.Buffer // chưa cấu hình SMTP thì thư báo in ra log
+	log.SetOutput(&logs)
+	defer log.SetOutput(os.Stderr)
 	db := testdb.Open(t)
-	if err := db.AutoMigrate(&user.User{}, &auth.RefreshToken{}, &auth.OAuthAccount{}); err != nil {
+	if err := db.AutoMigrate(&user.User{}, &auth.RefreshToken{}, &auth.OAuthAccount{}, &auth.TOTP{}, &device.Device{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := auth.SeedAdmin(user.NewRepository(db), config.AdminSeed{Email: "boss@x.vn", Password: "matkhau1", Name: "boss"}); err != nil {
+	if err := auth.SeedAdmin(user.NewRepository(db), config.AdminSeed{Email: "boss@x.vn", Password: "ba con meo den", Name: "boss"}); err != nil {
 		t.Fatal(err)
 	}
 	root := &user.User{UserName: "root", Email: "root@x.vn", Role: "admin"}
@@ -77,22 +84,23 @@ func TestSuperadminAddsAdmins(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	boss := login("boss@x.vn", "matkhau1", "superadmin")
+	boss := login("boss@x.vn", "ba con meo den", "superadmin")
 	call(boss, "GET", "/admin/ping", nil, 204)
 	call(rootTok, "GET", "/admin/ping", nil, 204)
 
 	// chỉ superadmin xem / thêm admin
-	newbie := map[string]string{"username": "newbie", "email": "new@x.vn", "password": "matkhau2"}
+	newbie := map[string]string{"username": "newbie", "email": "new@x.vn", "password": "hai con meo den"}
 	call("", "GET", "/admin/admins", nil, 401)
 	call(rootTok, "GET", "/admin/admins", nil, 403)
 	call(rootTok, "POST", "/admin/admins", newbie, 403)
 	call(boss, "POST", "/admin/admins", map[string]string{"username": "newbie", "email": "new@x.vn", "password": "123"}, 400)
+	call(boss, "POST", "/admin/admins", map[string]string{"username": "newbie", "email": "new@x.vn", "password": "bon con meo"}, 400) // quản trị: 12 ký tự
 	created := call(boss, "POST", "/admin/admins", newbie, 201).(map[string]any)
 	if created["role"] != "admin" || created["email"] != "new@x.vn" || created["username"] != "newbie" {
 		t.Fatalf("admin vua them: %v", created)
 	}
-	call(boss, "POST", "/admin/admins", newbie, 409)                                                                             // trùng email
-	call(boss, "POST", "/admin/admins", map[string]string{"username": "x22", "email": "root@x.vn", "password": "matkhau2"}, 409) // email của tài khoản khác
+	call(boss, "POST", "/admin/admins", newbie, 409)                                                                                    // trùng email
+	call(boss, "POST", "/admin/admins", map[string]string{"username": "x22", "email": "root@x.vn", "password": "hai con meo den"}, 409) // email của tài khoản khác
 
 	var got []string
 	for _, a := range call(boss, "GET", "/admin/admins", nil, 200).([]any) {
@@ -104,7 +112,34 @@ func TestSuperadminAddsAdmins(t *testing.T) {
 	}
 
 	// admin vừa thêm đăng nhập được, có quyền admin nhưng không thêm được admin
-	nt := login("new@x.vn", "matkhau2", "admin")
+	nt := login("new@x.vn", "hai con meo den", "admin")
 	call(nt, "GET", "/admin/ping", nil, 204)
-	call(nt, "POST", "/admin/admins", map[string]string{"username": "x3", "email": "x3@x.vn", "password": "matkhau3"}, 403)
+	call(nt, "POST", "/admin/admins", map[string]string{"username": "x3", "email": "x3@x.vn", "password": "nam con meo den"}, 403)
+
+	// gỡ quyền (nghỉ việc, lộ tài khoản): hết quyền ngay, phiên cũ hết hiệu lực, tài khoản còn là người dùng thường
+	id := created["user_id"].(string)
+	bossID := call(boss, "GET", "/admin/admins", nil, 200).([]any)[0].(map[string]any)["user_id"].(string)
+	db.Create(&auth.TOTP{UserID: uuid.MustParse(id)})
+	db.Create(&device.Device{OwnerID: uuid.MustParse(id), Name: "Kiosk quầy", KeyHash: "x"})
+	call(rootTok, "DELETE", "/admin/admins/"+id, nil, 403)  // admin thường
+	call(boss, "DELETE", "/admin/admins/"+bossID, nil, 403) // chính mình: hết người quản lý
+	call(boss, "DELETE", "/admin/admins/khong-phai-id", nil, 400)
+	call(boss, "DELETE", "/admin/admins/"+uuid.NewString(), nil, 404)
+	call(boss, "DELETE", "/admin/admins/"+id, nil, 204)
+	call(nt, "GET", "/admin/ping", nil, 401)
+	call(boss, "DELETE", "/admin/admins/"+id, nil, 403) // không còn là admin
+	call(login("new@x.vn", "hai con meo den", "user"), "GET", "/admin/ping", nil, 403)
+	var left int64
+	if db.Model(&auth.TOTP{}).Where("user_id = ?", id).Count(&left); left != 0 {
+		t.Fatal("con khoa 2 lop cua tai khoan da go quyen")
+	}
+	// chủ máy đổi được khoá và xoá được máy: để lại thì người vừa bị gỡ quyền vẫn tắt được kiosk đang chạy
+	var kiosk device.Device
+	if db.First(&kiosk); kiosk.OwnerID.String() != bossID {
+		t.Errorf("may quet cua admin bi go quyen thuoc ve %s, muon superadmin %s", kiosk.OwnerID, bossID)
+	}
+	// ai lấy được phiên của superadmin rồi tự thêm admin để ở lại thì hộp thư của superadmin phải biết
+	if want := "Thư cho boss@x.vn: Vừa thêm một quản trị viên"; !strings.Contains(logs.String(), want) {
+		t.Errorf("log khong co %q", want)
+	}
 }

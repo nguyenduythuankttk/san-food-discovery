@@ -121,8 +121,8 @@ Hướng dẫn chạy AI và quản lý phiên bản model: [AI/ai-service/READM
 | Công cụ | Phiên bản | Dùng cho |
 |---|---|---|
 | Docker + Docker Compose | — | Chạy cả hệ thống bằng 1 lệnh |
-| Go | theo `Server/go.mod` (1.26.5) | Server; test cần CGO (gcc) vì dùng SQLite |
-| Python | 3.10 trở lên | AI service |
+| Go | theo `Server/go.mod` (1.26.12) | Server; test cần CGO (gcc) vì dùng SQLite |
+| Python | 3.11 trở lên (Docker dùng 3.12) | AI service, script sao lưu |
 | Node.js | 20.19+ hoặc 22.12+ | Web quản trị |
 | MySQL 8 + MongoDB 7 | — | Database (nếu không dùng Docker) |
 | Arduino IDE / arduino-cli + **esp32 by Espressif** 3.x | — | Nạp firmware (thư viện kiosk: xem `Firmware/kiosk/README.txt`) |
@@ -136,7 +136,7 @@ Hướng dẫn chạy AI và quản lý phiên bản model: [AI/ai-service/READM
 | `Server/.env` | `Server/.env.example` | MySQL, MongoDB, `JWT_SECERT`, tài khoản admin, R2 hoặc `UPLOAD_DIR`, `AI_URL`, SMTP, Google OAuth |
 | `Web/.env` | `Web/.env.example` | `VITE_API_URL`, `VITE_AI_URL` |
 | `Firmware/kiosk/kiosk_fw/secrets.h` | `secrets.example.h` cùng thư mục | WiFi, địa chỉ server, device key (hoặc gõ lệnh Serial `!ssid` / `!pass` / `!url` / `!key`) |
-| `Firmware/esp32-cam/secrets.h` | `secrets.example.h` cùng thư mục | Như trên; không có thì cấu hình qua điểm phát `PBL4-CAM-xxxx` |
+| `Firmware/esp32-cam/secrets.h` | `secrets.example.h` cùng thư mục | Như trên; không có thì cấu hình qua điểm phát `PBL4-CAM-xxxx` (mật khẩu riêng từng máy, in ra Serial lúc bật) |
 | `Mobile/local.properties` | — | `API_URL=https://<máy chủ API>`, key Vietmap. Xem [Đăng nhập Google trên Android](docs/google-android.txt) |
 
 **Device key bị lộ:** web quản trị → Thiết bị ESP → **Tạo lại khoá**. Key cũ hết hiệu lực ngay; nạp key mới vào máy.

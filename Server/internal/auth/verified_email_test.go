@@ -16,7 +16,7 @@ import (
 func newTestService(t *testing.T) (*Service, *gorm.DB) {
 	t.Helper()
 	db := testdb.Open(t)
-	if err := db.AutoMigrate(&user.User{}, &RefreshToken{}, &OAuthAccount{}); err != nil {
+	if err := db.AutoMigrate(&user.User{}, &RefreshToken{}, &OAuthAccount{}, &TOTP{}); err != nil {
 		t.Fatal(err)
 	}
 	jwt := config.JWTConfig{Secert: "test", Access: time.Minute, Refesh: time.Hour}
@@ -75,7 +75,7 @@ func TestRegisterAndSeedAdminMarkEmailVerified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Register(&RegisterRequest{Username: "reg", Email: "reg@x.vn", Password: "matkhau1", OTP: code}); err != nil {
+	if _, err := svc.Register(&RegisterRequest{Username: "reg", Email: "reg@x.vn", Password: "ba con meo den", OTP: code}); err != nil {
 		t.Fatal(err)
 	}
 	// đăng ký với tư cách chủ quán
@@ -83,10 +83,10 @@ func TestRegisterAndSeedAdminMarkEmailVerified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Register(&RegisterRequest{Username: "seller", Email: "seller@x.vn", Password: "matkhau1", OTP: code, Role: "seller"}); err != nil {
+	if _, err := svc.Register(&RegisterRequest{Username: "seller", Email: "seller@x.vn", Password: "ba con meo den", OTP: code, Role: "seller"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := SeedAdmin(user.NewRepository(db), config.AdminSeed{Email: "admin@x.vn", Password: "matkhau1", Name: "admin"}); err != nil {
+	if err := SeedAdmin(user.NewRepository(db), config.AdminSeed{Email: "admin@x.vn", Password: "ba con meo den", Name: "admin"}); err != nil {
 		t.Fatal(err)
 	}
 	for email, role := range map[string]string{"reg@x.vn": "user", "seller@x.vn": "seller", "admin@x.vn": "superadmin"} {
@@ -114,15 +114,15 @@ func TestSeedAdminPromotesOldAdmin(t *testing.T) {
 		}
 	}
 	seed := func(email string) error {
-		return SeedAdmin(users, config.AdminSeed{Email: email, Password: "matkhau1", Name: "x"})
+		return SeedAdmin(users, config.AdminSeed{Email: email, Password: "ba con meo den", Name: "x"})
+	}
+	if err := seed("khach@x.vn"); err == nil {
+		t.Error("ADMIN_EMAIL trung tai khoan khach: muon bao loi, khong nang quyen")
 	}
 	for range 2 { // lần 2: đã là superadmin thì thôi
 		if err := seed("cu@x.vn"); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := seed("khach@x.vn"); err == nil {
-		t.Error("ADMIN_EMAIL trung tai khoan khach: muon bao loi, khong nang quyen")
 	}
 	for email, role := range map[string]string{"cu@x.vn": "superadmin", "khac@x.vn": "admin", "khach@x.vn": "user"} {
 		if u, err := users.FindByEmail(email); err != nil || u.Role != role {
@@ -131,11 +131,44 @@ func TestSeedAdminPromotesOldAdmin(t *testing.T) {
 	}
 }
 
+// Đã có superadmin thì khởi động lại không thêm ai: superadmin đổi email xong, ADMIN_EMAIL + ADMIN_PASSWORD cũ trong .env
+// không được thành superadmin thứ hai. Tài khoản ADMIN_EMAIL bị gỡ quyền thì server vẫn khởi động được.
+func TestSeedAdminKeepsOneSuperadmin(t *testing.T) {
+	_, db := newTestService(t)
+	users := user.NewRepository(db)
+	seed := func(email string) error {
+		return SeedAdmin(users, config.AdminSeed{Email: email, Password: "ba con meo den", Name: "x"})
+	}
+	if err := seed("sa@x.vn"); err != nil {
+		t.Fatal(err)
+	}
+	sa, err := users.FindByEmail("sa@x.vn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.SetEmail(sa.UserID, "moi@x.vn", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []*user.User{{UserName: "khac", Email: "khac@x.vn", Role: "admin"}, {UserName: "bi go quyen", Email: "cu@x.vn", Role: "user"}} {
+		if err := users.Create(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, email := range []string{"sa@x.vn", "khac@x.vn", "cu@x.vn", "moi@x.vn"} {
+		if err := seed(email); err != nil {
+			t.Errorf("ADMIN_EMAIL=%s: %v", email, err)
+		}
+	}
+	if all, err := users.ListByRoles("superadmin"); err != nil || len(all) != 1 || all[0].Email != "moi@x.vn" {
+		t.Errorf("superadmin sau khi khoi dong lai: %+v %v", all, err)
+	}
+}
+
 // SV-ACC-066: superadmin (ADMIN_EMAIL) tự xoá tài khoản, dòng users còn giữ email: khởi động lại không được lỗi trùng email.
 func TestSeedAdminSkipsDeletedAccount(t *testing.T) {
 	_, db := newTestService(t)
 	users := user.NewRepository(db)
-	seed := config.AdminSeed{Email: "sa@x.vn", Password: "matkhau1", Name: "sa"}
+	seed := config.AdminSeed{Email: "sa@x.vn", Password: "ba con meo den", Name: "sa"}
 	if err := SeedAdmin(users, seed); err != nil {
 		t.Fatal(err)
 	}

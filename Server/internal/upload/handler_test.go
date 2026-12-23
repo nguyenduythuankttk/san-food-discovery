@@ -22,7 +22,7 @@ func TestImagesSizeLimit(t *testing.T) {
 	r := gin.New()
 	r.POST("/uploads", u.Upload)
 
-	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0} // http.DetectContentType nhận là image/jpeg
+	jpeg := jpegBytes(photo(64, 64)) // byte thừa sau ảnh không làm hỏng ảnh
 	for _, tc := range []struct {
 		size int
 		want int

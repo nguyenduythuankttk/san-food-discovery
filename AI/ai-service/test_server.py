@@ -1,5 +1,6 @@
 """Kiểm tra server.py không cần file model: python test_server.py"""
 import json
+import os
 import tempfile
 import threading
 import urllib.request
@@ -49,8 +50,8 @@ def multipart(field, data):
     return "multipart/form-data; boundary=BOUNDARY", body
 
 
-def post(url, ctype, body):
-    req = urllib.request.Request(url, body, {"Content-Type": ctype})
+def post(url, ctype, body, key="", method=None):
+    req = urllib.request.Request(url, body, {"Content-Type": ctype, "X-AI-Key": key}, method=method)
     try:
         with urllib.request.urlopen(req) as r:
             return r.status, json.loads(r.read())
@@ -59,6 +60,8 @@ def post(url, ctype, body):
 
 
 if __name__ == "__main__":
+    # đặt từ lúc import config, trước khi classifier nạp onnxruntime: sau đó mới đặt thì không còn tác dụng
+    assert os.environ.get("ORT_DISABLE_TELEMETRY") == "1", "onnxruntime sẽ gửi số liệu sử dụng về Microsoft"
     jpg = cv2.imencode(".jpg", np.zeros((240, 320, 3), np.uint8))[1].tobytes()
     assert server.read_image(*multipart("file", jpg)) == jpg
     assert server.read_image(*multipart("other", jpg)) is None
@@ -75,6 +78,28 @@ if __name__ == "__main__":
     assert out["threshold"] == config.CONF_THRESHOLD and out["model_version"] == 1, out
     assert post(url, "image/jpeg", jpg)[0] == 200
     assert post(url, "image/jpeg", b"not an image")[0] == 400
+
+    # file vài chục KB nhưng hơn 25 triệu điểm ảnh: từ chối trước khi giải mã (ASVS 5.2.6)
+    vua, qua = (cv2.imencode(".png", np.zeros((5000, w), np.uint8))[1].tobytes() for w in (5000, 5001))
+    assert len(qua) < 200_000, len(qua)
+    assert post(url, "image/png", vua)[0] == 200
+    assert post(url, "image/png", qua)[0] == 400
+
+    # khoá nội bộ Go <-> AI (ASVS 13.2.1): có khoá thì mọi route trừ /health đều cần
+    root = url.removesuffix("/predict")
+    config.API_KEY = "k" * 32
+    for method, path in (("POST", "/predict"), ("POST", "/frames/7"), ("POST", "/frames/7/reset"), ("GET", "/models"),
+                         ("POST", "/models/1/activate"), ("POST", "/train"), ("DELETE", "/samples/1/" + "0" * 40)):
+        body = None if method == "GET" else jpg
+        for key in ("", "sai", "k" * 31):
+            assert post(root + path, "image/jpeg", body, key, method)[0] == 401, (method, path, key)
+        assert post(root + path, "image/jpeg", body, "k" * 32, method)[0] != 401, (method, path)
+    assert post(root + "/health", "", None)[0] == 200
+    config.API_KEY = ""
+    server.deciders.clear()
+    # chưa đặt khoá: máy khác chỉ đoán món được, không train / xoá ảnh / đổi model được
+    assert server.allowed("/train", "127.0.0.1", "") and server.allowed("/predict", "172.18.0.5", "")
+    assert not any(server.allowed(p, "172.18.0.5", "") for p in ("/train", "/models", "/models/1/activate", "/samples/1", "/predictx"))
 
     assert post(url, "multipart/form-data; boundary=bad", b"broken")[0] == 400
     import http.client

@@ -90,9 +90,9 @@ class AccountRepository(private val auth: AuthRepository) {
     suspend fun uploadAvatar(jpeg: ByteArray): Me =
         parseMe(auth.authedUpload("PUT", "/users/me/avatar", jpeg), auth.currentUserId().orEmpty())
 
-    /** Xoá tài khoản (DELETE /users/me, 204) rồi xoá phiên trên máy (không gọi /auth/logout: tài khoản đã mất). */
-    suspend fun deleteAccount() {
-        auth.authed("DELETE", "/users/me")
+    /** Xoá tài khoản (DELETE /users/me, 204) bằng mã [sendAccountOtp] vừa gửi, rồi xoá phiên trên máy (không gọi /auth/logout: tài khoản đã mất). */
+    suspend fun deleteAccount(otp: String) {
+        auth.authed("DELETE", "/users/me", JSONObject().put("otp", otp))
         auth.forgetSession()
     }
 

@@ -19,9 +19,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/checkin"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/post"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/store"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
@@ -50,14 +52,18 @@ func TestMongoReviewsAndPosts(t *testing.T) {
 	t.Cleanup(func() { mdb.Drop(ctx); client.Disconnect(ctx) })
 
 	db := testdb.Open(t)
-	must(db.AutoMigrate(&user.User{}, &store.Store{}, &food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}))
-	alice, bob := user.User{UserName: "alice", Email: "a@x.vn"}, user.User{UserName: "bob", Email: "b@x.vn"}
+	must(db.AutoMigrate(&user.User{}, &store.Store{}, &food.Food{}, &food.FoodTranslation{}, &food.FoodAllergen{}, &checkin.Checkin{}, &scan.Scan{}))
+	week := time.Now().AddDate(0, 0, -7) // tài khoản dưới 1 ngày bị giới hạn chặt hơn (routes/limits.go)
+	alice, bob := user.User{UserName: "alice", Email: "a@x.vn", CreatedAt: week}, user.User{UserName: "bob", Email: "b@x.vn", CreatedAt: week}
 	must(db.Create(&alice).Error)
 	must(db.Create(&bob).Error)
 	root := user.User{UserName: "root", Email: "r@x.vn", Role: "admin"}
 	must(db.Create(&root).Error)
 	must(db.Create(&store.Store{Name: "Quán", Address: "Đà Nẵng"}).Error)
 	must(db.Create(&food.Food{Name: "Phở", Label: "pho"}).Error)
+	for _, u := range []user.User{alice, bob} { // đã tới quán thì đánh giá mới tính điểm (TestOnlyVisitorsCountTowardsStoreScore)
+		must(db.Omit("Store", "User").Create(&checkin.Checkin{UserID: u.UserID, StoreID: 1, Method: "qr"}).Error)
+	}
 
 	// bảng đánh giá cũ bên MySQL: chép sang MongoDB đúng 1 lần dù Migrate chạy lại
 	must(db.Exec(`CREATE TABLE review_stores (review_id INTEGER PRIMARY KEY, store_id INTEGER, user_id TEXT,

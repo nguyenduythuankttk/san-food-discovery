@@ -19,6 +19,7 @@ Nhóm đã được dùng cho 1 version thì giữ nguyên tập (khoa_tap); th�
 bỏ qua khi kiểm trùng, xoá ở lần ghi sau.
 """
 import hashlib
+import io
 import json
 import threading
 from datetime import datetime, timezone
@@ -26,10 +27,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from model_store import doc_npz, doc_text, file_tam, thay_file
 
 SOURCES = {"folder", "video", "kiosk", "scan", "cli"}
+SO_DIEM_ANH_TOI_DA = 25_000_000  # như maxPixels của Go (Server/internal/upload/clean.go)
 
 
 def now_iso():
@@ -55,8 +58,16 @@ def _don_vi(f):
 
 
 def doc_anh(data):
-    """bytes ảnh bất kỳ -> BGR, None khi không đọc được."""
-    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR) if data else None
+    """bytes ảnh -> BGR, None khi không đọc được hoặc quá SO_DIEM_ANH_TOI_DA. PIL đọc cỡ ở phần đầu file rồi mới giải mã:
+    file vài trăm KB có thể nở ra nhiều GB."""
+    try:
+        with Image.open(io.BytesIO(data or b"")) as im:
+            w, h = im.size
+    except Exception:  # không phải ảnh, hoặc PIL tự từ chối (DecompressionBombError)
+        return None
+    if w * h > SO_DIEM_ANH_TOI_DA:
+        return None
+    return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
 
 
 def chia_tap(groups, cfg, locked=None):

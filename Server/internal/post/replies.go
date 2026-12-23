@@ -3,6 +3,7 @@ package post
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"maps"
 	"net/http"
@@ -20,7 +21,13 @@ import (
 // Trả lời 1 lớp (kiểu Facebook) + react, dùng chung cho bình luận bài đăng và đánh giá quán/món:
 // cả hai đều là document cha có mảng replies và map reactions, mỗi thao tác là 1 lệnh update.
 
-var ErrReplyNotFound = errors.New("reply not found")
+var (
+	ErrReplyNotFound  = errors.New("reply not found")
+	ErrTooManyReplies = errors.New("too many replies")
+)
+
+// maxReplies: trả lời nằm trong document cha (MongoDB tối đa 16 MB) và lần nào đọc cha cũng đọc hết
+const maxReplies = 500
 
 // Parent: document cha, tìm bằng Filter trong Coll
 type Parent struct {
@@ -57,11 +64,15 @@ func (p Parent) React(ctx context.Context, userID, kind string) (map[string]stri
 }
 
 func (p Parent) AddReply(ctx context.Context, r *Reply) error {
-	res, err := p.Coll.UpdateOne(ctx, p.Filter, bson.M{"$push": bson.M{"replies": r}})
-	if err == nil && res.MatchedCount == 0 {
-		return mongo.ErrNoDocuments
+	room := bson.M{fmt.Sprintf("replies.%d", maxReplies-1): bson.M{"$exists": false}}
+	res, err := p.Coll.UpdateOne(ctx, p.with(room), bson.M{"$push": bson.M{"replies": r}})
+	if err != nil || res.MatchedCount > 0 {
+		return err
 	}
-	return err
+	if err := p.Coll.FindOne(ctx, p.Filter, options.FindOne().SetProjection(bson.M{"_id": 1})).Err(); err != nil {
+		return err // không còn document cha
+	}
+	return ErrTooManyReplies
 }
 
 // find: trả lời có id trong document cha vừa đọc
@@ -197,6 +208,8 @@ func (h *Replies) fail(c *gin.Context, err, notFound error) {
 		c.JSON(http.StatusNotFound, gin.H{"error": notFound.Error()})
 	case errors.Is(err, ErrEmptyComment):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	case errors.Is(err, ErrTooManyReplies):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	default:
 		log.Printf("replies: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})

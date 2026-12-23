@@ -126,6 +126,12 @@ class AuthRepository(
         }
     }
 
+    /** Đăng xuất mọi thiết bị (POST /auth/logout-all). Lỗi mạng thì ném lỗi và giữ phiên: các máy khác vẫn chưa bị đăng xuất. */
+    suspend fun logoutAll() {
+        authed("POST", "/auth/logout-all")
+        forgetSession()
+    }
+
     /** Xoá phiên trên máy, KHÔNG gọi server (vd vừa xoá tài khoản: refresh token đã vô hiệu cùng tài khoản). */
     suspend fun forgetSession() {
         clear()

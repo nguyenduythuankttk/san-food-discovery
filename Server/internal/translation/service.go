@@ -10,8 +10,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/text/language"
+
+	"github.com/nguyenduythuankttk/PBL4/server/pkg/ratelimit"
 )
 
 const (
@@ -59,6 +62,25 @@ func (r *Request) Validate() error {
 	return nil
 }
 
+// Ngân sách ký tự gửi nhà cung cấp mỗi ngày: Google tính 20 USD / 1 triệu ký tự mà khách chưa đăng nhập cũng gọi được
+// POST /translations. Dùng chung cho POST /translate (internal/translate) vì cùng một khoá. Trần cứng về tiền: đặt thêm hạn
+// mức "characters per day" của Cloud Translation API trong Google Cloud Console.
+const (
+	callerDaily = 200_000 // dịch hết chữ của app sang vài ngôn ngữ
+	serverDaily = 500_000 // tối đa 10 USD / ngày
+)
+
+// ponytail: đếm trong RAM của 1 server như pkg/ratelimit, khởi động lại là đếm lại từ đầu.
+var budget = ratelimit.New()
+
+// Spend: false = hết ngân sách hôm nay (của người gọi hoặc của cả server), đừng gọi nhà cung cấp.
+func Spend(caller string, chars int) bool {
+	return budget.TakeN("caller|"+caller, chars, ratelimit.Rule{Max: callerDaily, Per: 24 * time.Hour}) == 0 &&
+		budget.TakeN("server", chars, ratelimit.Rule{Max: serverDaily, Per: 24 * time.Hour}) == 0
+}
+
+var errBudget = errors.New("daily translation budget used up")
+
 type key struct{ source, target, text string }
 type cached struct {
 	key     key
@@ -89,7 +111,8 @@ func NewService(provider Provider) *Service {
 
 // Translate preserves input ordering and returns null for a failed item. The
 // client keeps its source text visible and may retry; successes are reusable.
-func (s *Service) Translate(ctx context.Context, req Request) []*string {
+// caller pays from its daily budget (Spend).
+func (s *Service) Translate(ctx context.Context, caller string, req Request) []*string {
 	ctx, cancel := context.WithTimeout(ctx, BatchTimeout)
 	defer cancel()
 	out := make([]*string, len(req.Texts))
@@ -98,7 +121,7 @@ func (s *Service) Translate(ctx context.Context, req Request) []*string {
 		wg.Add(1)
 		go func(i int, source string) {
 			defer wg.Done()
-			text, err := s.translate(ctx, key{req.Source, req.Target, source})
+			text, err := s.translate(ctx, caller, key{req.Source, req.Target, source})
 			if err == nil {
 				out[i] = &text
 			}
@@ -108,7 +131,7 @@ func (s *Service) Translate(ctx context.Context, req Request) []*string {
 	return out
 }
 
-func (s *Service) translate(ctx context.Context, k key) (string, error) {
+func (s *Service) translate(ctx context.Context, caller string, k key) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -145,7 +168,10 @@ func (s *Service) translate(ctx context.Context, k key) (string, error) {
 	case <-ctx.Done():
 		err = ctx.Err()
 	case s.slots <- struct{}{}:
-		if err = ctx.Err(); err == nil {
+		if err = ctx.Err(); err == nil && !Spend(caller, utf8.RuneCountInString(k.text)) {
+			err = errBudget
+		}
+		if err == nil {
 			text, err = s.provider.Translate(ctx, k.source, k.target, k.text)
 		}
 		<-s.slots

@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
 """Backup/verify/restore MySQL, MongoDB, local uploads and AI data. See docs/phuc-hoi-du-lieu.md."""
 import argparse
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
+try:
+    import fcntl
+except ImportError:  # Windows: no lock, run one backup at a time
+    fcntl = None
 
 FILES = ('mysql.sql', 'mongo.archive.gz', 'uploads.tar.gz', 'ai_data.tar.gz')
 HELPER = 'alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f'
@@ -98,6 +105,7 @@ def backup(args):
     directory = args.directory
     directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     started = time.monotonic()
+    restart_error = None
     try:
         if running:
             run(['stop', *running], stdout=subprocess.DEVNULL)
@@ -110,7 +118,12 @@ def backup(args):
                 volume(container, path, 'tar czf - .', stdout=out)
     finally:
         if running:
-            run(['start', *running], stdout=subprocess.DEVNULL)
+            # not start: a stop cut short by SIGTERM still finishes inside the daemon, after which start was a no-op
+            try:
+                run(['restart', *running], stdout=subprocess.DEVNULL)
+            except subprocess.CalledProcessError as error:  # the dumps are still good: publish them, then fail
+                restart_error = error
+                print('RESTART FAILED, start these containers by hand:', *running, file=sys.stderr)
     # Hash the immutable dumps after restarting. Publish the manifest only when all are complete.
     if any(not (directory / name).stat().st_size for name in FILES):
         raise ValueError('Empty backup file')
@@ -122,6 +135,35 @@ def backup(args):
     temp.replace(directory / 'manifest.json')
     verify(directory)
     print('Backup verified:', directory)
+    if restart_error:
+        raise restart_error
+
+
+def prune(root):
+    """Keep the newest copy of each of the latest 7 days and 4 weeks. Only removes complete YYYYMMDD-HHMM copies."""
+    copies = sorted((d for d in root.iterdir() if re.fullmatch(r'\d{8}-\d{4}', d.name)
+                     and not d.is_symlink() and (d / 'manifest.json').is_file()), reverse=True)
+    days, weeks = {}, {}
+    for copy in copies:
+        day = datetime.strptime(copy.name[:8], '%Y%m%d')
+        days.setdefault(day, copy)
+        weeks.setdefault(day.isocalendar()[:2], copy)
+    for copy in set(copies) - {*list(days.values())[:7], *list(weeks.values())[:4]}:
+        shutil.rmtree(copy)
+
+
+def daily(args):
+    root = args.directory
+    args.directory = root / time.strftime('%Y%m%d-%H%M')
+    if args.directory.exists():
+        raise ValueError('This minute already has a backup')
+    try:
+        backup(args)
+    finally:
+        if (args.directory / 'manifest.json').is_file():
+            prune(root)
+        else:
+            shutil.rmtree(args.directory, ignore_errors=True)  # failing every night must not fill the disk
 
 
 def restore(args):
@@ -150,14 +192,17 @@ def restore(args):
 
 def main():
     check_runtime()
+    # Shutdown, logout, cron stop or closed terminal: still run backup()'s finally, which starts API/AI/web again.
+    for sig in (signal.SIGTERM, getattr(signal, 'SIGHUP', signal.SIGTERM)):  # Windows has no SIGHUP
+        signal.signal(sig, lambda *_: sys.exit(143))
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['backup', 'verify', 'restore'])
-    parser.add_argument('directory', type=Path)
+    parser.add_argument('action', choices=['backup', 'daily', 'verify', 'restore'])
+    parser.add_argument('directory', type=Path, help='daily: parent directory of the YYYYMMDD-HHMM copies')
     for name in ['mysql', 'mongo', 'api', 'ai', 'web']:
         parser.add_argument('--' + name)
     parser.add_argument('--mongo-db', help='Application database name (MONGO_DB in API configuration); required for backup')
     args = parser.parse_args()
-    if args.action == 'backup' and not args.mongo_db:
+    if args.action in ('backup', 'daily') and not args.mongo_db:
         parser.error('--mongo-db is required; administrative databases are not backed up')
     if args.action == 'verify':
         verify(args.directory)
@@ -165,6 +210,13 @@ def main():
     else:
         if not all([args.mysql, args.mongo, args.api, args.ai]):
             parser.error('--mysql --mongo --api --ai are required container names')
+        # The second of two runs would find API already stopped, leave it alone and dump while the first restarts it.
+        lock = open(__file__)
+        try:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('Another backup or restore is running') from None
         globals()[args.action](args)
 
 

@@ -25,6 +25,7 @@ import (
 
 type otpAPI struct {
 	db     *gorm.DB
+	r      *gin.Engine
 	me     *user.User
 	other  *user.User
 	logs   *bytes.Buffer
@@ -36,7 +37,7 @@ type otpAPI struct {
 func newOTPAPI(t *testing.T) *otpAPI {
 	t.Helper()
 	db := testdb.Open(t)
-	if err := db.AutoMigrate(&user.User{}, &auth.RefreshToken{}, &auth.OAuthAccount{}); err != nil {
+	if err := db.AutoMigrate(&user.User{}, &auth.RefreshToken{}, &auth.OAuthAccount{}, &auth.TOTP{}); err != nil {
 		t.Fatal(err)
 	}
 	hash, _ := bcrypt.GenerateFromPassword([]byte("cu123456"), bcrypt.MinCost)
@@ -49,17 +50,19 @@ func newOTPAPI(t *testing.T) *otpAPI {
 			t.Fatal(err)
 		}
 	}
-	cfg := &config.Config{JWT: config.JWTConfig{Secert: "test", Access: time.Minute, Refesh: time.Hour}}
+	cfg := &config.Config{JWT: config.JWTConfig{Secert: "test", Access: time.Minute, Refesh: time.Hour},
+		AdminWebURLs: []string{"https://admin.example.org"}}
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
 	api := r.Group("/api/v1")
-	registerAuth(api, api.Group("/admin"), db, cfg)
+	account := registerAuth(api, api.Group("/admin"), db, cfg)
 	registerUser(api, db, nil, cfg, nil)
+	registerDeleteMe(api, db, nil, cfg, nil, account.ConfirmOTP)
 
 	var logs bytes.Buffer
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	a := &otpAPI{db: db, me: me, other: other, logs: &logs}
+	a := &otpAPI{db: db, r: r, me: me, other: other, logs: &logs}
 	a.otpFor = func(email string) string {
 		t.Helper()
 		m := regexp.MustCompile(`OTP cho `+regexp.QuoteMeta(email)+`: (\d{6})`).FindAllStringSubmatch(logs.String(), -1)

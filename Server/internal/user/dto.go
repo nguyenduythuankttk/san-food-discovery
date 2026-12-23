@@ -10,7 +10,7 @@ type UpdateRequest struct {
 	// Chỉ nhận email trùng email hiện tại (app/web gửi lại cả hồ sơ). Đổi email: POST /users/me/email/otp + /users/me/email
 	Email     *string `json:"email"      binding:"omitempty,email"`
 	Phone     *string `json:"phone"      binding:"omitempty,e164"`
-	AvatarURL *string `json:"avatar_url" binding:"omitempty,url"`
+	AvatarURL *string `json:"avatar_url" binding:"omitempty,max=512,url"`
 }
 
 type Profile struct {

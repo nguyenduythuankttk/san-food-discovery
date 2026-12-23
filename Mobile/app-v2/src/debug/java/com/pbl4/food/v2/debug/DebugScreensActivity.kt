@@ -287,13 +287,13 @@ class DebugScreensActivity : ComponentActivity() {
                     "login" -> LoginScreen(LoginUiState(), "http://192.168.1.19:8080", { _, _ -> }, onBack = { screen = "welcome" }, onRegister = { screen = "register" }, onForgot = { screen = "forgot" })
                     "register" -> {
                         BackHandler { screen = "login" }
-                        RegisterScreen(false, null, onBack = { screen = "login" }, onRegister = { _, _, _ -> screen = "otp" }, onGoogle = {}, onLogin = { screen = "login" })
+                        RegisterScreen(false, null, onBack = { screen = "login" }, onRegister = { _, _, _ -> screen = "otp" }, onGoogle = {}, onLogin = { screen = "login" }, onPrivacy = {})
                     }
                     "otp" -> {
                         BackHandler { screen = "register" }
                         OtpScreen("minhanh@gmail.com", false, null, 45, onBack = { screen = "register" }, onSubmit = {}, onResend = {})
                     }
-                    "settings" -> SettingsScreen(PreviewSettings.copy(language = languageSelection()), onBack = { screen = "profile" }, onLanguage = { screen = "dlg-language" }, onRotateKey = {}, onChangeEmail = { screen = "otp" }, onChangePassword = {}, onLogout = {}, onSelectTab = debugTab)
+                    "settings" -> SettingsScreen(PreviewSettings.copy(language = languageSelection()), onBack = { screen = "profile" }, onLanguage = { screen = "dlg-language" }, onRotateKey = {}, onChangeEmail = { screen = "otp" }, onChangePassword = {}, onLogout = {}, onPrivacy = {}, onSelectTab = debugTab)
                     "search" -> SearchScreen(PreviewSearch, onBack = { screen = "home" }, onQuery = {}, onToggleFoods = {}, onToggleStores = {}, onFood = { screen = "detail" }, onStore = { screen = "store-card" }, onScanQr = { screen = "qr" }, onSelectTab = debugTab)
                     "qr" -> QrScreen(QrUiState(resultName = "Bún bò mụ Rơi"), onBack = { screen = "search" }, onScan = {}, onOpenResult = { screen = "store-card" })
                     "profile" -> ProfileScreen(
@@ -336,7 +336,7 @@ class DebugScreensActivity : ComponentActivity() {
                     "error" -> StatusScreen("Bản đồ", "Không kết nối được", onMenu = { screen = "menu" }, onRetry = {}, selectedTab = BumpTab.Explore, onSelectTab = debugTab)
                     "loading" -> StatusScreen("Bản đồ", null, loading = true, onMenu = {}, selectedTab = BumpTab.Explore, onSelectTab = debugTab)
                     "dlg-language", "dlg-email", "dlg-password", "dlg-rotate", "dlg-key", "dlg-logout" -> {
-                        SettingsScreen(PreviewSettings.copy(language = languageSelection()), onBack = {}, onLanguage = {}, onRotateKey = {}, onChangeEmail = {}, onChangePassword = {}, onLogout = {}, onSelectTab = debugTab)
+                        SettingsScreen(PreviewSettings.copy(language = languageSelection()), onBack = {}, onLanguage = {}, onRotateKey = {}, onChangeEmail = {}, onChangePassword = {}, onLogout = {}, onPrivacy = {}, onSelectTab = debugTab)
                         val close = { screen = "settings" }
                         when (screen) {
                             "dlg-language" -> LanguageDialog(languageSelection(), onPick = { AppLanguage.set(this@DebugScreensActivity, it); close() }, onDismiss = close)
@@ -344,7 +344,7 @@ class DebugScreensActivity : ComponentActivity() {
                             "dlg-password" -> ChangePasswordDialog(false, null, onSave = { _, _ -> close() }, onDismiss = close)
                             "dlg-rotate" -> RotateKeyDialog(onConfirm = { screen = "dlg-key" }, onDismiss = close)
                             "dlg-key" -> NewKeyDialog("k3J9xP-7QmT2-a8Lw0-Zr4Vb", onCopy = {}, onDismiss = close)
-                            else -> LogoutDialog(onLogout = close, onDismiss = close)
+                            else -> LogoutDialog(onLogout = close, onLogoutAll = close, onDismiss = close)
                         }
                     }
                     "community-empty" -> CommunityScreen(emptyList(), false, null, onMenu = { screen = "menu" }, onCreate = { screen = "compose" }, onOpen = {}, onReact = { _, _ -> }, onSelectTab = debugTab)

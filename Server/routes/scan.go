@@ -15,6 +15,7 @@ import (
 // newAIClient: client gọi AI service với hạn trong .env. Register tạo 1 cái cho cả scan và training.
 func newAIClient(cfg *config.Config) *aiclient.Client {
 	ai := aiclient.New(cfg.AIURL)
+	ai.Key = cfg.AIKey
 	if cfg.AITimeoutPredict > 0 { // test dựng Config tay thì giữ hạn mặc định của aiclient
 		ai.PredictTimeout = cfg.AITimeoutPredict
 	}

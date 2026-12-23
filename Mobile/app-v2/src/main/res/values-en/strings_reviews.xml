@@ -31,6 +31,8 @@
     <string name="reviews_delete_title">Delete review?</string>
     <string name="reviews_delete_body">Your review will be permanently deleted.</string>
     <string name="error_review_exists">You have already reviewed this.</string>
+    <string name="error_too_many_replies">Chỗ này đã đủ 500 trả lời, không thêm được nữa.</string>
+    <string name="reviews_uncounted">Chưa tính vào điểm quán. Check-in tại quán để được tính.</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="reviews_average">Average %1$s stars</string>
     <plurals name="reviews_bar">

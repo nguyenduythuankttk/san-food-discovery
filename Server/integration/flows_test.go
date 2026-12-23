@@ -13,7 +13,11 @@ package integration
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base32"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -56,6 +60,12 @@ func (l *logBuf) Write(p []byte) (int, error) {
 	return l.b.Write(p)
 }
 
+func (l *logBuf) count(sub string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Count(l.b.String(), sub)
+}
+
 func (l *logBuf) otp(t *testing.T, email string) string {
 	re := regexp.MustCompile(`OTP cho ` + regexp.QuoteMeta(email) + `: (\d{6})`)
 	for i := 0; i < 50; i++ { // OTP gửi nền (N5-H2): chờ tối đa 5 giây
@@ -68,6 +78,18 @@ func (l *logBuf) otp(t *testing.T, email string) string {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatalf("khong thay OTP cua %s trong log", email)
+	return ""
+}
+
+// nextOTP: mã gửi sau mã old (cùng 1 email xin mã 2 lần, thư gửi nền)
+func (l *logBuf) nextOTP(t *testing.T, email, old string) string {
+	for i := 0; i < 50; i++ {
+		if code := l.otp(t, email); code != old {
+			return code
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("%s khong nhan ma moi", email)
 	return ""
 }
 
@@ -105,6 +127,8 @@ func fakeAI() *httptest.Server {
 	}))
 }
 
+const adminPassword = "Admin-kiem-thu-2026"
+
 func setup(t *testing.T) *env {
 	dsn, muri := os.Getenv("PBL4_IT_MYSQL_DSN"), os.Getenv("PBL4_IT_MONGO_URI")
 	if dsn == "" || muri == "" {
@@ -139,7 +163,7 @@ func setup(t *testing.T) *env {
 	t.Cleanup(ai.Close)
 	cfg := &config.Config{
 		JWT:             config.JWTConfig{Secert: "integration-secret", Access: 15 * time.Minute, Refesh: time.Hour},
-		Admin:           config.AdminSeed{Email: "admin@it.local", Password: "Admin12345", Name: "Admin IT"},
+		Admin:           config.AdminSeed{Email: "admin@it.local", Password: adminPassword, Name: "Admin IT"},
 		Upload:          config.UploadConfig{Dir: t.TempDir(), PublicURL: "http://img.local/uploads"},
 		AIURL:           ai.URL,
 		AIMinConfidence: 0.6,
@@ -238,7 +262,7 @@ func num(v any) uint { return uint(v.(float64)) }
 
 func TestFlows(t *testing.T) {
 	e := setup(t)
-	admin := e.login("admin@it.local", "Admin12345")
+	admin := e.login("admin@it.local", adminPassword)
 
 	// dữ liệu chung: món phở (+ bản en), quán ở Đà Nẵng bán phở, máy quét đặt tại quán
 	food := e.do("POST", "/admin/foods", admin, map[string]any{"name": "Phở", "label": "pho", "search_key": []string{"pho"},
@@ -259,8 +283,8 @@ func TestFlows(t *testing.T) {
 		e.t = t
 		e.want(e.do("POST", "/auth/register/otp", "", map[string]string{"email": "khach@it.local"}), 204, "xin OTP")
 		code := e.log.otp(t, "khach@it.local")
-		e.want(e.do("POST", "/auth/register", "", map[string]string{"username": "khach", "email": "khach@it.local", "password": "Khach12345", "otp": code}), 201, "dang ky")
-		user = e.login("khach@it.local", "Khach12345")
+		e.want(e.do("POST", "/auth/register", "", map[string]string{"username": "khach", "email": "khach@it.local", "password": "Pho-bo-tai-chin", "otp": code}), 201, "dang ky")
+		user = e.login("khach@it.local", "Pho-bo-tai-chin")
 	})
 	if user == "" {
 		t.Fatal("khong co tai khoan khach, dung cac luong sau")
@@ -296,6 +320,80 @@ func TestFlows(t *testing.T) {
 		e.want(e.do("POST", "/checkins", user, map[string]any{"store_id": storeID, "method": "scan", "scan_id": scanID, "latitude": lat + 0.0003, "longitude": lng}), 201, "check-in cach ~33 m")
 	})
 
+	t.Run("3b nhieu check-in cung luc o cac quan xa nhau chi duoc 1", func(t *testing.T) {
+		e.t = t
+		e.want(e.do("POST", "/auth/register/otp", "", map[string]string{"email": "nhanh@it.local"}), 204, "xin OTP")
+		e.want(e.do("POST", "/auth/register", "", map[string]string{"username": "nhanh", "email": "nhanh@it.local",
+			"password": "Mi-quang-ga-ta", "otp": e.log.otp(t, "nhanh@it.local")}), 201, "dang ky")
+		tok := e.login("nhanh@it.local", "Mi-quang-ga-ta")
+		var bodies []map[string]any
+		for i := range 12 { // mỗi quán cách nhau ~100 km
+			at := lat - 1 - float64(i)
+			st := e.do("POST", "/admin/stores", admin, map[string]any{"name": fmt.Sprint("Quán xa ", i), "address": "Xa", "latitude": at, "longitude": lng, "open_time": "00:00", "close_time": "23:59"})
+			e.want(st, 201, "tao quan xa")
+			qr := e.do("GET", fmt.Sprintf("/admin/stores/%d/qr-token", num(st.body["store_id"])), admin, nil)
+			bodies = append(bodies, map[string]any{"store_id": st.body["store_id"], "method": "qr", "qr_token": qr.body["qr_token"], "latitude": at, "longitude": lng})
+		}
+		codes, start := make(chan int, len(bodies)), make(chan struct{})
+		for _, body := range bodies {
+			go func() {
+				e.do("GET", "/checkins", tok, nil) // mở sẵn kết nối
+				<-start
+				codes <- e.do("POST", "/checkins", tok, body).code
+			}()
+		}
+		time.Sleep(200 * time.Millisecond)
+		close(start)
+		got := map[int]int{}
+		for range bodies {
+			got[<-codes]++
+		}
+		if got[201] != 1 || got[403] != 9 || got[429] != 2 { // tài khoản mới: 10 lần / phút
+			t.Errorf("12 check-in cung luc: %v, muon 1 lan 201, 9 lan 403, 2 lan 429", got)
+		}
+	})
+
+	t.Run("3b2 them anh quan cung luc khong vuot 30", func(t *testing.T) {
+		e.t = t
+		st := e.do("POST", "/admin/stores", admin, map[string]any{"name": "Quán nhiều ảnh", "address": "Xa", "latitude": lat, "longitude": lng, "open_time": "00:00", "close_time": "23:59"})
+		e.want(st, 201, "tao quan")
+		path := fmt.Sprintf("/stores/%d", num(st.body["store_id"]))
+		urls := make([]string, 10)
+		for i := range urls {
+			urls[i] = fmt.Sprintf("http://img.local/%d.jpg", i)
+		}
+		codes, start := make(chan int, 12), make(chan struct{})
+		for range cap(codes) {
+			go func() {
+				e.do("GET", path, "", nil) // mở sẵn kết nối
+				<-start
+				codes <- e.do("POST", "/admin"+path+"/images", admin, map[string]any{"urls": urls}).code
+			}()
+		}
+		time.Sleep(200 * time.Millisecond)
+		close(start)
+		got := map[int]int{}
+		for range cap(codes) {
+			got[<-codes]++
+		}
+		if n := len(e.do("GET", path, "", nil).body["images"].([]any)); n != 30 || got[201] != 3 || got[409] != 9 {
+			t.Errorf("12 lan x 10 anh: %d anh, %v, muon 30 anh, 3 lan 201, 9 lan 409", n, got)
+		}
+	})
+
+	// MySQL so sánh email không phân biệt dấu và bỏ qua ký tự ẩn: "khách@it.local" = "khach@it.local"
+	t.Run("3c email co dau khong phai email cua nguoi khac", func(t *testing.T) {
+		e.t = t
+		for _, email := range []string{"kháCh@it.local", "khach\u00ad@it.local"} {
+			e.want(e.do("POST", "/auth/login", "", map[string]string{"email": email, "password": "Pho-bo-tai-chin"}), 401, "dang nhap "+email)
+			sent := e.log.count("OTP cho khach@it.local")
+			e.want(e.do("POST", "/auth/password/otp", "", map[string]string{"email": email}), 204, "quen mat khau "+email)
+			if e.log.count("OTP cho khach@it.local") != sent {
+				t.Errorf("%s: gui ma toi khach@it.local", email)
+			}
+		}
+	})
+
 	t.Run("4 bai dang, binh luan, sua, xoa", func(t *testing.T) {
 		e.t = t
 		up := e.form("/uploads", user, "image")
@@ -317,11 +415,18 @@ func TestFlows(t *testing.T) {
 		e.t = t
 		e.want(e.do("POST", "/auth/register/otp", "", map[string]string{"email": "tam@it.local"}), 204, "xin OTP")
 		code := e.log.otp(t, "tam@it.local")
-		e.want(e.do("POST", "/auth/register", "", map[string]string{"username": "tamthoi", "email": "tam@it.local", "password": "Tam123456", "otp": code}), 201, "dang ky")
-		tok := e.login("tam@it.local", "Tam123456")
+		e.want(e.do("POST", "/auth/register", "", map[string]string{"username": "tamthoi", "email": "tam@it.local", "password": "Bun-cha-Ha-Noi", "otp": code}), 201, "dang ky")
+		tok := e.login("tam@it.local", "Bun-cha-Ha-Noi")
 		url := e.form("/uploads", tok, "image").body["url"].(string)
 		pid := e.do("POST", "/posts", tok, map[string]any{"caption": "Sẽ bị xoá", "image_urls": []string{url}}).body["post_id"].(string)
-		e.want(e.do("DELETE", "/users/me", tok, nil), 204, "xoa tai khoan")
+		e.want(e.do("DELETE", "/users/me", tok, nil), 400, "xoa tai khoan khong co OTP")
+		e.want(e.do("POST", "/users/me/otp", tok, nil), 204, "xin OTP xoa tai khoan")
+		e.want(e.do("DELETE", "/users/me", tok, map[string]string{"otp": e.log.nextOTP(t, "tam@it.local", code)}), 204, "xoa tai khoan")
+		var left int64
+		e.db.Raw("SELECT COUNT(*) FROM users WHERE email = ? OR user_name = ?", "tam@it.local", "tamthoi").Scan(&left)
+		if left != 0 {
+			t.Fatal("tai khoan da xoa van con email, ten trong MySQL")
+		}
 		var doc bson.M
 		oid, _ := bson.ObjectIDFromHex(pid)
 		if err := e.mdb.Collection("posts").FindOne(context.Background(), bson.M{"_id": oid}).Decode(&doc); err != mongo.ErrNoDocuments {
@@ -345,11 +450,11 @@ func TestFlows(t *testing.T) {
 		e.t = t
 		e.want(e.do("POST", "/auth/register/otp", "", map[string]string{"email": "khoa@it.local"}), 204, "xin OTP")
 		code := e.log.otp(t, "khoa@it.local")
-		e.want(e.do("POST", "/auth/register", "", map[string]string{"username": "khoa", "email": "khoa@it.local", "password": "Dung12345", "otp": code}), 201, "dang ky")
+		e.want(e.do("POST", "/auth/register", "", map[string]string{"username": "khoa", "email": "khoa@it.local", "password": "Cao-lau-Hoi-An", "otp": code}), 201, "dang ky")
 		for i := 1; i <= 5; i++ {
 			e.want(e.do("POST", "/auth/login", "", map[string]string{"email": "khoa@it.local", "password": "sai-mat-khau"}), 401, fmt.Sprintf("sai lan %d", i))
 		}
-		r := e.do("POST", "/auth/login", "", map[string]string{"email": "khoa@it.local", "password": "Dung12345"})
+		r := e.do("POST", "/auth/login", "", map[string]string{"email": "khoa@it.local", "password": "Cao-lau-Hoi-An"})
 		if r.code != 429 || r.body["error"] != "too many requests" {
 			t.Fatalf("lan 6 (dung mat khau) phai 429: %d %s", r.code, r.raw)
 		}
@@ -391,7 +496,7 @@ func TestFlows(t *testing.T) {
 
 	t.Run("9 goi y quan", func(t *testing.T) {
 		e.t = t
-		r := e.do("GET", fmt.Sprintf("/foods/%d/recommend-stores?lat=%f&lng=%f&limit=3", phoID, lat+0.001, lng), "", nil)
+		r := e.do("POST", fmt.Sprintf("/foods/%d/recommend-stores", phoID), "", map[string]any{"lat": lat + 0.001, "lng": lng, "limit": 3})
 		items, _ := r.body["items"].([]any)
 		if r.code != 200 || len(items) != 1 {
 			t.Fatalf("goi y: %d %s", r.code, r.raw)
@@ -401,4 +506,81 @@ func TestFlows(t *testing.T) {
 			t.Fatalf("quan goi y: %v", it)
 		}
 	})
+	t.Run("10 quan diem thap vao hang doi, admin an / giu lai", func(t *testing.T) {
+		e.t = t
+		e.db.Exec("UPDATE stores SET rating = 2.1, rating_count = 12 WHERE store_id = ?", storeID)
+		queue := func() float64 { return e.do("GET", "/admin/stores?low_rated=true", admin, nil).body["total"].(float64) }
+		shown := func(code int, what string) {
+			t.Helper()
+			e.want(e.do("GET", fmt.Sprintf("/stores/%d", storeID), "", nil), code, what)
+		}
+		if n := queue(); n != 1 {
+			t.Fatalf("hang doi co %v quan, muon 1", n)
+		}
+		shown(200, "quan diem thap khong tu bi an")
+		e.want(e.do("POST", fmt.Sprintf("/admin/stores/%d/hide", storeID), admin, nil), 200, "an quan")
+		shown(404, "quan da an")
+		e.want(e.do("POST", fmt.Sprintf("/admin/stores/%d/unhide", storeID), admin, nil), 200, "mo lai quan")
+		shown(200, "quan da mo lai")
+		if n := queue(); n != 0 {
+			t.Fatalf("vua giu lai ma van trong hang doi: %v", n)
+		}
+	})
+
+	t.Run("11 xac thuc 2 lop va nhat ky quan tri", func(t *testing.T) {
+		e.t = t
+		setup := e.do("POST", "/users/me/totp/setup", admin, map[string]string{"password": adminPassword})
+		e.want(setup, 200, "lay khoa")
+		secret := setup.body["secret"].(string)
+		on := e.do("POST", "/users/me/totp/enable", admin, map[string]string{"code": totp(t, secret, 0)})
+		e.want(on, 200, "bat")
+		if codes, _ := on.body["recovery_codes"].([]any); len(codes) != 8 {
+			t.Fatalf("ma du phong: %s", on.raw)
+		}
+		cred := map[string]string{"email": "admin@it.local", "password": adminPassword}
+		if r := e.do("POST", "/auth/login", "", cred); r.code != 401 || r.body["error"] != "totp required" {
+			t.Fatalf("dang nhap thieu ma: %d %s", r.code, r.raw)
+		}
+		cred["code"] = totp(t, secret, 1) // mã của 30 giây kế tiếp: mã đang chạy đã dùng để bật
+		again := e.do("POST", "/auth/login", "", cred)
+		e.want(again, 200, "dang nhap co ma")
+		admin = again.body["access_token"].(string)
+		e.want(e.do("GET", "/admin/audit-logs", user, nil), 403, "khach xem nhat ky")
+		page := e.do("GET", "/admin/audit-logs?size=100", admin, nil)
+		e.want(page, 200, "xem nhat ky")
+		seen := map[string]bool{}
+		for _, it := range page.body["items"].([]any) {
+			row := it.(map[string]any)
+			seen[fmt.Sprintf("%v %v %v", row["method"], row["path"], row["status"])] = true
+		}
+		for _, want := range []string{"POST /api/v1/admin/foods 201", "POST /api/v1/auth/login 401", "POST /api/v1/users/me/totp/enable 200",
+			fmt.Sprintf("POST /api/v1/admin/stores/%d/hide 200", storeID)} {
+			if !seen[want] {
+				t.Errorf("nhat ky thieu %q", want)
+			}
+		}
+	})
+
+	t.Run("12 dang xuat moi noi", func(t *testing.T) {
+		e.t = t
+		cred := map[string]string{"email": "khach@it.local", "password": "Pho-bo-tai-chin"}
+		a, b := e.do("POST", "/auth/login", "", cred), e.do("POST", "/auth/login", "", cred)
+		e.want(e.do("POST", "/auth/logout-all", a.body["access_token"].(string), nil), 204, "dang xuat moi noi")
+		e.want(e.do("GET", "/users/me", b.body["access_token"].(string), nil), 401, "may kia con dung access token")
+		e.want(e.do("POST", "/auth/refresh", "", map[string]any{"refresh_token": b.body["refresh_token"]}), 401, "may kia con refresh")
+	})
+}
+
+// totp: mã 6 số RFC 6238 của khoá base32, lệch step khoảng 30 giây so với hiện tại
+func totp(t *testing.T, secret string, step int64) string {
+	t.Helper()
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mac := hmac.New(sha1.New, key)
+	binary.Write(mac, binary.BigEndian, time.Now().Unix()/30+step)
+	sum := mac.Sum(nil)
+	at := sum[19] & 15
+	return fmt.Sprintf("%06d", binary.BigEndian.Uint32(sum[at:at+4])&0x7fffffff%1_000_000)
 }

@@ -19,13 +19,14 @@ import (
 
 	"github.com/nguyenduythuankttk/PBL4/server/config"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/app"
-	"github.com/nguyenduythuankttk/PBL4/server/internal/store"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/auth"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/routes"
 )
 
 func main() {
 	check := flag.Bool("check-production", false, "validate production settings and exit without opening databases")
+	resetTOTP := flag.String("reset-totp", "", "go xac thuc 2 lop cua tai khoan quan tri co email nay roi thoat (mat dien thoai va ma du phong)")
 	flag.Parse()
 	cfg := config.Load()
 	if *check {
@@ -35,16 +36,24 @@ func main() {
 		log.Print("Production configuration accepted. No database connections opened.")
 		return
 	}
-	dbConfig := &gorm.Config{TranslateError: true}
+	level := logger.Warn
 	if cfg.Production {
 		gin.SetMode(gin.ReleaseMode)
-		dbConfig.Logger = logger.New(log.Default(), logger.Config{
-			LogLevel: logger.Error, ParameterizedQueries: true, IgnoreRecordNotFoundError: true,
-		})
+		level = logger.Error
 	}
-	db, err := gorm.Open(mysql.Open(cfg.DB.DSN()), dbConfig)
+	// ParameterizedQueries: câu SQL trong log để "?" thay giá trị. Logger mặc định của GORM in cả email và mật khẩu đã băm.
+	db, err := gorm.Open(mysql.Open(cfg.DB.DSN()), &gorm.Config{TranslateError: true, Logger: logger.New(log.Default(), logger.Config{
+		LogLevel: level, SlowThreshold: 200 * time.Millisecond, ParameterizedQueries: true, IgnoreRecordNotFoundError: true})})
 	if err != nil {
 		log.Fatalf("Khong ket noi duoc DB: %v", err)
+	}
+
+	if *resetTOTP != "" {
+		if err := auth.ResetTOTP(db, *resetTOTP); err != nil {
+			log.Fatalf("Khong go duoc xac thuc 2 lop: %v", err)
+		}
+		log.Print("Da go xac thuc 2 lop va dang xuat moi phien cua tai khoan. Dang nhap lai roi bat lai o trang Ho so.")
+		return
 	}
 
 	// UseLocalTimeZone: trả giờ theo múi giờ máy chủ như MySQL (loc=Local), app đang hiện thẳng chuỗi giờ
@@ -65,21 +74,8 @@ func main() {
 		log.Fatalf("Migrate loi: %v", err)
 	}
 
-	go store.ScanWeekly(db) // ẩn quán điểm thấp, 3 giờ sáng thứ Hai
-
 	r := gin.New()
-	if cfg.Production {
-		// Log route templates only. OAuth codes and user queries must stay out of access logs.
-		r.Use(func(c *gin.Context) {
-			c.Next()
-			log.Printf("%s %s %d", c.Request.Method, c.FullPath(), c.Writer.Status())
-		})
-		if err := r.SetTrustedProxies(nil); err != nil {
-			log.Fatal(err)
-		}
-	} else {
-		r.Use(gin.Logger())
-	}
+	r.Use(middleware.AccessLog(cfg.Production))
 	r.Use(gin.Recovery())
 	r.Use(middleware.CORS(cfg.AdminWebURLs))
 	routes.Register(r, db, mdb, cfg)

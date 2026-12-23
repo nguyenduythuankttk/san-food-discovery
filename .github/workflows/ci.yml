@@ -37,8 +37,9 @@ jobs:
     name: Server Go (test tích hợp MySQL + MongoDB)
     runs-on: ubuntu-latest
     timeout-minutes: 6
-    # 8 luồng thật qua HTTP (Server/integration/flows_test.go): đăng ký OTP, quét điện thoại, check-in 100 m, bài đăng,
-    # xoá tài khoản (Mongo), giới hạn đăng nhập, máy quét mức 2, gợi ý quán (luồng ngôn ngữ thêm khi N2 vào). AI giả, SMTP tắt.
+    # 12 luồng thật qua HTTP (Server/integration/flows_test.go): đăng ký OTP, quét điện thoại, check-in 100 m, bài đăng,
+    # xoá tài khoản (Mongo), ngôn ngữ, giới hạn đăng nhập, máy quét mức 2, gợi ý quán, hàng đợi quán điểm thấp,
+    # xác thực 2 lớp + nhật ký quản trị, đăng xuất mọi nơi. AI giả, SMTP tắt.
     services:
       mysql:
         image: mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b
@@ -48,7 +49,7 @@ jobs:
         ports: ["3306:3306"]
         options: --health-cmd="mysqladmin ping -ptest" --health-interval=5s --health-timeout=5s --health-retries=20
       mongo:
-        image: mongo:7@sha256:32979a1189dfdc44da3f5ed40d910495f5ad8f6f7f77556646f890a30b2d3f56
+        image: mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208
         ports: ["27017:27017"]
         options: --health-cmd="mongosh --quiet --eval 'db.runCommand({ping:1})'" --health-interval=5s --health-timeout=5s --health-retries=20
     defaults:
@@ -87,8 +88,8 @@ jobs:
       - run: python scripts/test_release.py
       - name: Diễn tập với container không có mạng
         run: |
-          docker pull mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
-          docker pull mongo:7@sha256:32979a1189dfdc44da3f5ed40d910495f5ad8f6f7f77556646f890a30b2d3f56
+          docker pull mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+          docker pull mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208
           docker pull alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
           python scripts/recovery_drill.py
 
@@ -175,7 +176,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Browser smoke (HTTP fixtures)
         run: |
-          npm run dev -- --host 127.0.0.1 > /tmp/pbl4-vite.log 2>&1 &
+          # bản đã build ở trên: chính sách CSP chỉ có trong bản build
+          npm run preview -- --host 127.0.0.1 --port 8000 --strictPort > /tmp/pbl4-vite.log 2>&1 &
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/login.html > /dev/null; then break; fi
             sleep 1

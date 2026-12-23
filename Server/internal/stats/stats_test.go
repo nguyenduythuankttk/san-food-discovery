@@ -124,6 +124,12 @@ func TestScanStatsAndExport(t *testing.T) {
 		t.Fatalf("by_food ngưỡng từng lượt: %+v", v2.ByFood)
 	}
 
+	// thống kê đọc mọi lượt quét trong khoảng ngày vào RAM: khoảng quá rộng thì từ chối
+	for _, path := range []string{"/stats", "/export"} {
+		if w := call(path + "?from=2000-01-01&to=2026-11-17"); w.Code != 400 || !strings.Contains(w.Body.String(), "date range too long") {
+			t.Errorf("%s 26 nam: %d", path, w.Code)
+		}
+	}
 	w := call("/stats?from=2026-11-15&to=2026-11-17")
 	var st Stats
 	json.Unmarshal(w.Body.Bytes(), &st)

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,15 +143,17 @@ func TestRecommendEndpoint(t *testing.T) {
 	h := NewHandler(db, Default)
 	h.now = func() time.Time { return noon }
 	r.GET("/foods/:id/recommend-stores", h.Recommend)
-	get := func(path string) (int, Response, map[string]any) {
+	r.POST("/foods/:id/recommend-stores", h.Recommend)
+	call := func(method, path, body string) (int, Response, map[string]any) {
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
 		var res Response
 		var raw map[string]any
 		json.Unmarshal(w.Body.Bytes(), &res)
 		json.Unmarshal(w.Body.Bytes(), &raw)
 		return w.Code, res, raw
 	}
+	get := func(path string) (int, Response, map[string]any) { return call("GET", path, "") }
 
 	var queries int
 	db.Callback().Query().Before("gorm:query").Register("dem", func(*gorm.DB) { queries++ })
@@ -187,5 +191,29 @@ func TestRecommendEndpoint(t *testing.T) {
 		if code, _, _ := get(tc.path); code != tc.code {
 			t.Fatalf("%s: %d, muon %d", tc.path, code, tc.code)
 		}
+	}
+
+	// POST: app gửi vị trí người dùng trong body, không để trên URL (ASVS 14.2.1). Kết quả và số quán mặc định như GET.
+	path := fmt.Sprintf("/foods/%d/recommend-stores", pho.FoodID)
+	_, want, _ := get(path + "?lat=16.0600&lng=108.2200")
+	if code, res, _ := call("POST", path, `{"lat":16.0600,"lng":108.2200}`); code != 200 || len(res.Items) != 5 || !reflect.DeepEqual(res, want) {
+		t.Fatalf("POST co toa do: %d %+v, muon nhu GET %+v", code, res, want)
+	}
+	for _, tc := range []struct {
+		path, body string
+		code       int
+	}{
+		{path, `{}`, 200}, // chưa cho quyền vị trí
+		{path, `{"lat":16.06}`, 400},
+		{path, `{"lat":999,"lng":108.22}`, 400},
+		{path, `{"limit":21}`, 400},
+		{path, ``, 400},
+	} {
+		if code, _, _ := call("POST", tc.path, tc.body); code != tc.code {
+			t.Fatalf("POST %q: %d, muon %d", tc.body, code, tc.code)
+		}
+	}
+	if code, res, _ := call("POST", path+"?lat=16.0600&lng=108.2200", `{}`); code != 200 || res.Items[0].DistanceM != nil {
+		t.Fatalf("POST khong duoc doc vi tri tren URL: %d %+v", code, res)
 	}
 }

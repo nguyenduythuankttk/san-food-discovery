@@ -17,29 +17,33 @@ label = mã món (labels_map.to_dish_code), phải khớp cột foods.label tron
 threshold, model_version (thêm 26/11, có ở cả /predict và /frames): ngưỡng "Chưa rõ" và số version của model đã đoán ra
 kết quả (cùng 1 gói model với predictions, kể cả khi admin đổi version giữa lượt đoán).
 Mỗi version có ngưỡng riêng (nguong.py); Go nên dùng threshold này thay cho AI_MIN_CONFIDENCE cố định (việc của Go).
-Train thêm món: /models, /samples, /train (train_api.py). KHÔNG có xác thực -> chỉ chạy --host 127.0.0.1 trên máy demo,
-Docker chỉ mở 127.0.0.1:8001; không bao giờ mở cổng AI ra ngoài.
+Train thêm món: /models, /samples, /train (train_api.py).
+
+Khoá: đặt biến môi trường AI_INTERNAL_KEY giống nhau ở Go và ở đây (openssl rand -hex 32); Go gửi kèm trong header
+X-AI-Key, thiếu hay sai thì 401 (trừ /health). Chưa đặt khoá thì chỉ máy này gọi được mọi route, máy khác chỉ gọi được
+/predict và /frames. Dù có khoá cũng không mở cổng AI ra Internet: mặc định chỉ nghe 127.0.0.1.
 
 Chạy:
-  python server.py                  # http://0.0.0.0:8001, backend đặt AI_URL=http://localhost:8001
+  python server.py                  # http://127.0.0.1:8001, backend đặt AI_URL=http://localhost:8001
   python server.py --port 9000
+  python server.py --host 0.0.0.0   # Go ở máy / container khác (Dockerfile): phải đặt AI_INTERNAL_KEY
 Cổng 8000 đã dành cho web admin (Vite) nên mặc định dùng 8001.
 """
 import argparse
+import hmac
+import ipaddress
 import json
 import threading
 import time
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler
 
-import cv2
-import numpy as np
-
 import config
 from console import use_utf8_output
 from decision import DecisionMaker
 from http_util import bind_or_exit
 from labels_map import to_dish_code
+from sample_store import doc_anh
 
 TOPK = 5
 MAX_BODY = 6 << 20  # backend giới hạn ảnh 5 MB, chừa thêm cho header multipart
@@ -58,6 +62,15 @@ MAX_DECIDERS = 1024
 class RequestError(Exception):
     def __init__(self, status, message):
         self.status, self.message = status, message
+
+
+def allowed(path, client, key):
+    """Request này có được phục vụ không (xem phần "Khoá" ở đầu file)."""
+    if path == "/health":
+        return True
+    if config.API_KEY:
+        return hmac.compare_digest(key.encode(), config.API_KEY.encode())
+    return ipaddress.ip_address(client).is_loopback or path == "/predict" or path.startswith(FRAMES)
 
 
 def read_image(content_type, body):
@@ -183,7 +196,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json(code, obj)
         return True
 
+    def _allowed(self):
+        if allowed(self.path, self.client_address[0], self.headers.get("X-AI-Key", "")):
+            return True
+        self._json(401, {"error": "unauthorized"})
+        return False
+
     def do_GET(self):
+        if not self._allowed():
+            return
         if self.path == "/health":
             return self._json(200, {"status": "ok"})
         if self._train("GET"):
@@ -191,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_DELETE(self):
-        if not self._train("DELETE"):
+        if self._allowed() and not self._train("DELETE"):
             self._json(404, {"error": "not found"})
 
     def log_message(self, fmt, *args):
@@ -199,6 +220,8 @@ class Handler(BaseHTTPRequestHandler):
             super().log_message(fmt, *args)
 
     def do_POST(self):
+        if not self._allowed():
+            return
         if not self.path.startswith((FRAMES, "/predict")) and self._train("POST"):
             return
         device = self.path[len(FRAMES):] if self.path.startswith(FRAMES) else ""
@@ -213,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
         if not body:
             return self._json(400, {"error": "image required (max 5MB)"})
         image = body if device else read_image(self.headers.get("Content-Type", ""), body)
-        frame = cv2.imdecode(np.frombuffer(image or b"", np.uint8), cv2.IMREAD_COLOR) if image else None
+        frame = doc_anh(image)
         if frame is None:
             return self._json(400, {"error": "cannot decode image"})
         st = clf.snapshot()  # đọc gói model 1 lần: kết quả, ngưỡng, version luôn của cùng 1 version
@@ -244,7 +267,7 @@ def make_train_api(clf, prep):
 def main():
     use_utf8_output()  # chuyển hướng log ra file thì print tiếng Việt không làm dừng service
     ap = argparse.ArgumentParser(description="AI service nhận diện món cho backend Go")
-    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 = cho máy khác gọi, phải đặt AI_INTERNAL_KEY")
     ap.add_argument("--port", type=int, default=8001)
     args = ap.parse_args()
     # mở cổng trước khi nạp model: cổng bị trùng thì báo lỗi ngay
@@ -257,9 +280,9 @@ def main():
     prep = Preprocessor(config.MODEL_DIR / "preprocess.json")
     clf = make_classifier()
     train_api = make_train_api(clf, prep)
-    if args.host not in ("127.0.0.1", "localhost", "::1"):
-        print(f"[CẢNH BÁO] AI service nghe {args.host}: route /samples, /train, /models (xoá ảnh, đổi model) KHÔNG có "
-              f"xác thực. Máy demo chạy --host 127.0.0.1; Docker chỉ mở cổng 127.0.0.1:8001.")
+    if not config.API_KEY:
+        print("[CẢNH BÁO] Chưa đặt AI_INTERNAL_KEY: chỉ máy này train / xoá ảnh / đổi model được, máy khác vẫn gọi được "
+              "/predict và /frames. Đặt cùng 1 khoá ở Go và ở đây (openssl rand -hex 32).")
     # ponytail: onnxruntime chạy song song từ nhiều luồng được; tải nặng thì đặt sau hàng đợi / nhiều process
     print(f"AI service: http://{args.host}:{args.port}  /predict (ảnh app), /frames/<device_id> (camera)  (Ctrl+C để dừng)")
     try:

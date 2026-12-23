@@ -14,5 +14,7 @@ func registerRecommend(api *gin.RouterGroup, db *gorm.DB, cfg *config.Config) {
 	if p == (recommend.Params{}) { // test dựng Config tay, không qua config.Load
 		p = recommend.Default
 	}
-	api.GET("/foods/:id/recommend-stores", recommend.NewHandler(db, p).Recommend)
+	h := recommend.NewHandler(db, p)
+	api.GET("/foods/:id/recommend-stores", h.Recommend)
+	api.POST("/foods/:id/recommend-stores", h.Recommend) // vị trí người dùng nằm trong body
 }

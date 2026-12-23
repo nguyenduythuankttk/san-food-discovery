@@ -216,7 +216,7 @@ private fun FieldError(text: String, width: androidx.compose.ui.unit.Dp) {
  * nút đỏ gạch "Xoá" + nút viền "Hủy" (chữ 0,097W). Đo mockup 15/11: chữ hoa câu 0,065W, nút 0,069W.
  */
 @Composable
-fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun DeleteAccountDialog(busy: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val c = BumpTheme.colors
     val w = BumpScale.w().dp
     val buttonSize = BumpScale.sp(0.097f, 30f, 38f)
@@ -238,7 +238,7 @@ fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDismiss: () 
             }
         },
         buttons = {
-            BumpDangerButton(stringResource(R.string.profile_delete_confirm), { if (!deleting) onConfirm() }, Modifier.fillMaxWidth(), textSize = buttonSize)
+            BumpDangerButton(stringResource(R.string.profile_delete_confirm), { if (!busy) onConfirm() }, Modifier.fillMaxWidth(), textSize = buttonSize)
             BumpOutlineButton(stringResource(R.string.common_cancel), onDismiss, Modifier.fillMaxWidth(), textSize = buttonSize)
         },
     ) {
@@ -246,7 +246,7 @@ fun DeleteAccountDialog(deleting: Boolean, onConfirm: () -> Unit, onDismiss: () 
             stringResource(R.string.profile_delete_body),
             style = scaled(BumpScale.sp(0.091f, 28f, 36f), FontWeight.Normal), color = c.ink, textAlign = TextAlign.Center,
         )
-        if (deleting) CircularProgressIndicator(color = c.brick, modifier = Modifier.padding(top = 4.dp))
+        if (busy) CircularProgressIndicator(color = c.brick, modifier = Modifier.padding(top = 4.dp))
     }
 }
 
@@ -260,4 +260,4 @@ private fun ProfileEditPreview() = BumpTheme {
 
 @Preview(name = "Xoá tài khoản 360×800", widthDp = 360, heightDp = 800)
 @Composable
-private fun DeleteAccountPreview() = BumpTheme { DeleteAccountDialog(deleting = false, onConfirm = {}, onDismiss = {}) }
+private fun DeleteAccountPreview() = BumpTheme { DeleteAccountDialog(busy = false, onConfirm = {}, onDismiss = {}) }

@@ -26,9 +26,9 @@ func NewHandler(db *gorm.DB, p Params) *Handler {
 }
 
 type Query struct {
-	Lat   *float64 `form:"lat" binding:"omitempty,latitude"`
-	Lng   *float64 `form:"lng" binding:"omitempty,longitude"`
-	Limit int      `form:"limit,default=5" binding:"min=1,max=20"`
+	Lat   *float64 `form:"lat"   json:"lat"   binding:"omitempty,latitude"`
+	Lng   *float64 `form:"lng"   json:"lng"   binding:"omitempty,longitude"`
+	Limit int      `form:"limit" json:"limit" binding:"min=1,max=20"`
 }
 
 type Response struct {
@@ -38,15 +38,16 @@ type Response struct {
 	Items   []Item             `json:"items"`
 }
 
-// GET /foods/:id/recommend-stores?lat=&lng=&limit=5[&lang=]  (công khai)
+// POST /foods/:id/recommend-stores {lat, lng, limit} (công khai): app, vị trí người dùng nằm trong body.
+// GET cùng tham số trên URL: màn kiosk trên web (vị trí máy quét, không phải của người) và bản app cũ. ?lang= dùng được cả hai.
 // 3 truy vấn cho mọi số quán: món có tồn tại, điểm trung bình mọi quán (m), các quán có món trong thực đơn.
 func (h *Handler) Recommend(c *gin.Context) {
 	id, ok := httpx.ParseID(c, "id")
 	if !ok {
 		return
 	}
-	var q Query
-	if err := c.ShouldBindQuery(&q); err != nil {
+	q := Query{Limit: 5}
+	if err := httpx.BindInput(c, &q); err != nil {
 		httpx.BindError(c, err)
 		return
 	}
