@@ -21,6 +21,12 @@ const stores = [
   { store_id: 1, name: 'Mì Quảng', address: 'Đà Nẵng' },
   { store_id: 2, name: 'Phở', address: 'Hà Nội' },
 ]
+// lượt huấn luyện: kaggle_url không phải trang Kaggle thì trang không được làm thành link
+const trainingJob = (over) => ({ job_id: 7, mode: 'full', status: 'Running', created_at: new Date().toISOString(), finished_at: null, version: null, error: null, progress: 'Kaggle đang train, xong vòng 3/10', kaggle_url: 'https://www.kaggle.com/code/qa/san-train-toan-bo', skipped: [], metrics: null, ...over })
+let trainingJobs = [
+  trainingJob({ job_id: 6, status: 'Failed', error: payload, progress: null, kaggle_url: 'javascript:window.__injected=1' }),
+  trainingJob({ job_id: 5, status: 'Done', version: 2, progress: null, metrics: { base_top1: 0.891, base_top1_before: 0.873, foods: [], added_base: { images: 40, top1_before: 0.6, top1: 0.85 } } }),
+]
 const device = (id) => ({ device_id: id, name: id === 31 ? payload : `Scanner ${id}`, enabled: id === 31 ? enabled : true, latitude: 16, longitude: 108, role: 'admin', owner_id: 'qa', last_seen_at: null, created_at: new Date().toISOString() })
 await context.addInitScript((session) => { if (!location.pathname.endsWith('/login.html')) localStorage.setItem('pbl4.admin.session', JSON.stringify(session)) }, session)
 await context.route('**/*', async route => {
@@ -71,6 +77,17 @@ await context.route('**/*', async route => {
     body = ok ? { access_token: token } : { error: 'totp required' }
   } else if (path === '/api/v1/auth/refresh') body = { access_token: token }
   else if (path === '/api/v1/auth/logout' || path === '/api/v1/auth/logout-all') return route.fulfill({ status: 204 })
+  else if (path === '/api/v1/admin/models') body = { current: 2, base_labels: ['pho'], versions: [
+    { version: 2, created_at: new Date().toISOString(), source: 'kaggle', job_id: 5, base_top1: 0.891, foods: [] },
+    { version: 1, created_at: new Date().toISOString(), source: 'factory', job_id: null, base_top1: 0.873, foods: [] },
+  ] }
+  else if (path === '/api/v1/admin/training-jobs') {
+    if (method === 'POST') trainingJobs = [trainingJob({ mode: route.request().postDataJSON()?.mode ?? 'head' }), ...trainingJobs]
+    body = method === 'POST' ? trainingJobs[0] : trainingJobs
+  } else if (path === '/api/v1/admin/training-jobs/7/cancel') {
+    Object.assign(trainingJobs[0], { status: 'Failed', error: 'Đã dừng lượt này', progress: null })
+    body = trainingJobs[0]
+  }
   else if (path.startsWith('/api/v1/')) body = { items: [], total: 0 }
   else if (url.origin === new URL(base).origin) return route.continue()
   else return route.abort()
@@ -207,6 +224,49 @@ try {
       return rect.left >= card.left && rect.right <= card.right
     })), `training action clipped at ${width}px`)
   }
+
+  // huấn luyện toàn bộ ảnh (Kaggle): hỏi trước khi gửi, hiện tiến độ, dừng được giữa chừng
+  await page.goto(`${base}/training/`)
+  const train = page.locator('#train')
+  const full = train.getByRole('button', { name: 'Huấn luyện toàn bộ ảnh' })
+  const jobRow = (id) => page.locator('#jobs tbody tr').filter({ hasText: `#${id}` })
+  await jobRow(6).waitFor()
+  assert.equal(await jobRow(6).locator('a').count(), 0, 'only real Kaggle pages become links')
+  assert.equal(await page.evaluate(() => window.__injected), undefined)
+  assert.match(await jobRow(5).innerText(), /Toàn bộ ảnh[\s\S]*v2[\s\S]*87\.3% → 89\.1%[\s\S]*60\.0% → 85\.0%/)
+  assert.equal(await jobRow(5).getByRole('link', { name: /Kaggle/ }).getAttribute('rel'), 'noreferrer noopener')
+  const trainingPosts = () => sent.filter(([p]) => p.startsWith('/admin/training-jobs'))
+  await full.click()
+  assert.match(await page.locator('dialog').innerText(), /Kaggle[\s\S]*riêng tư[\s\S]*phi thương mại/)
+  await page.keyboard.press('Escape')
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  assert.deepEqual(trainingPosts(), [], 'closing the dialog must not start anything')
+  await full.click()
+  await page.locator('dialog [data-confirm]').click()
+  await train.getByText('Kaggle đang train, xong vòng 3/10').waitFor()
+  assert.deepEqual(trainingPosts(), [['/admin/training-jobs', { mode: 'full' }]])
+  assert.equal(await train.getByRole('button', { name: /Huấn luyện/ }).count(), 0, 'one run at a time')
+  assert(await train.getByRole('button', { name: 'Dừng lượt này' }).evaluate((b) => b === document.activeElement), 'focus must follow the button that was pressed')
+  assert.equal(await train.getByRole('link', { name: /Kaggle/ }).getAttribute('href'), trainingJobs[0].kaggle_url)
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+  const scrolled = await page.evaluate(() => scrollY)
+  assert(scrolled > 0, 'the page must be long enough to scroll')
+  trainingJobs[0].progress = 'Kaggle đang train, xong vòng 4/10'
+  await train.getByText('xong vòng 4/10').waitFor({ timeout: 15000 })
+  assert.equal(await page.evaluate(() => scrollY), scrolled, 'a progress update must not scroll the page')
+  assert(await train.getByRole('button', { name: 'Dừng lượt này' }).evaluate((b) => b === document.activeElement), 'a progress update must not steal focus')
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 0), false, `training page overflows at ${width}px`)
+  }
+  await train.getByRole('button', { name: 'Dừng lượt này' }).click()
+  await page.locator('dialog [data-confirm]').click()
+  await full.waitFor()
+  assert.match(await jobRow(7).innerText(), /Đã dừng lượt này/)
+  await train.getByRole('button', { name: 'Huấn luyện lại' }).click()
+  await train.getByRole('button', { name: /Huấn luyện/ }).first().waitFor({ state: 'detached' })
+  assert.deepEqual(trainingPosts().slice(1), [['/admin/training-jobs/7/cancel', null], ['/admin/training-jobs', { mode: 'head' }]])
+  assert.equal(await train.getByRole('button', { name: 'Dừng lượt này' }).count(), 0, 'the quick run cannot be stopped')
   // A login next value containing backslashes must stay on the admin origin.
   await context.clearCookies()
   await page.evaluate(() => localStorage.clear())

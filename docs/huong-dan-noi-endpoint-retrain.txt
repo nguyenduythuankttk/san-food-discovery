@@ -23,7 +23,8 @@ Quy ước chung (giống các API admin khác)
 - Thời gian: chuỗi RFC 3339 như các API khác (Go time.Time mặc định).
 - Go không lưu ảnh huấn luyện, chỉ kiểm quyền rồi chuyển sang AI service (cfg.AIURL, gói Server/pkg/aiclient).
   AI chỉ mở 127.0.0.1:8001 + mạng Docker, không có xác thực: KHÔNG mở cổng AI ra ngoài.
-- Thêm món, gợi ý món KHÔNG kích hoạt train lại. Chỉ nút "Train lại" mới gọi POST /admin/training-jobs.
+- Thêm món, gợi ý món KHÔNG kích hoạt train lại. Chỉ 2 nút "Huấn luyện lại" và "Huấn luyện toàn bộ ảnh" mới gọi
+  POST /admin/training-jobs.
 - Label món = MÃ CHUẨN, giống hệt AI/ai-service/labels_map.to_dish_code (Go: food.CanonicalLabel): đ/Đ -> d, bỏ dấu (NFKD),
   bỏ ký tự ngoài ASCII, viết thường, mỗi đoạn ký tự ngoài [a-z0-9] thành 1 "_", bỏ "_" hai đầu.
   "Tàu hũ", "Tau-Hu", "Tau_Hu" -> "tau_hu"; " Bún bò Huế " -> "bun_bo_hue"; "Đậu đỏ" -> "dau_do".
@@ -42,7 +43,7 @@ GET /api/v1/admin/models
       {
         "version": 2,
         "created_at": "2026-11-21T09:10:00+07:00",
-        "source": "system",                         // "factory" = model gốc | "system" = train lớp cuối | "kaggle" = cả model
+        "source": "system",                         // "factory" = model gốc | "system" = train lớp cuối | "kaggle" = toàn bộ ảnh
         "job_id": 4,                                // null với model gốc hoặc version nạp từ Kaggle
         "base_top1": 0.8692,                        // top-1 trên tập val của 30 món gốc (0..1)
         "foods": [                                  // món MỚI (ngoài 30 món gốc) có trong version này
@@ -68,20 +69,32 @@ POST /api/v1/admin/models/:version/activate
 
 2. Lượt train
 -------------
-POST /api/v1/admin/training-jobs              (body rỗng)
-  Go: tạo dòng training_jobs (Server/internal/training/model.go, NHỚ thêm vào AutoMigrate trong internal/app/migrate.go),
-      gửi AI POST /train {"job_id": 12, "foods": [{"food_id": 31, "label": "bun_cha", "name": "Bún chả"}, ...mọi món có label]}.
+POST /api/v1/admin/training-jobs              {"mode": "head" | "full"}   (body rỗng = "head")
+  "head": chỉ học lớp cuối trên máy chạy AI, khoảng 30 giây. Nút "Huấn luyện lại".
+  "full": học lại từ toàn bộ ảnh trên Kaggle, khoảng 2 giờ. Nút "Huấn luyện toàn bộ ảnh". Gửi model đang dùng và ảnh huấn luyện
+      lên tài khoản Kaggle đã đăng nhập trên máy chạy AI, ở chế độ riêng tư. Cách cài: AI/ai-service/README.txt mục 7.
+  Go: tạo dòng training_jobs (Server/internal/training/model.go, NHỚ thêm vào AutoMigrate trong internal/app/migrate.go), gửi AI
+      POST /train {"job_id": 12, "mode": "head", "foods": [{"food_id": 31, "label": "bun_cha", "name": "Bún chả"}, ...mọi món có label]}.
   "label" là mã chuẩn (mục Quy ước chung). 2 dòng cũ cùng mã chỉ gửi 1 món, đúng món scan dùng (food.FoodsByCode): dòng
   lưu đúng mã, không có thì món food_id nhỏ nhất.
   Go lấy name tiếng Việt từ foods.name để AI có thể hiển thị tên món trong câu lỗi. AI cũ có thể bỏ qua trường này.
   201: một job (dạng như phần tử ở GET dưới), status "Running" hoặc "Pending".
+  400: mode khác 2 giá trị trên.
   409: {"error": "training already running"}  - đã có job Pending/Running, hoặc AI trả 409 (đang bận).
-  503: {"error": "ai service unavailable"}     - AI tắt, quá giờ, trả lỗi khác hoặc trả dữ liệu hỏng.
-  AI không nhận lượt (409 / 503 ở trên) thì Go KHÔNG để lại dòng training_jobs nào: bấm "Train lại" lúc AI tắt không thêm
-  lượt "Không đạt" vào lịch sử. Câu Go tự ghi vào "error" của lượt là tiếng Việt ("AI khởi động lại giữa lượt, bấm Train
-  lại"); câu do AI gửi (lý do không đạt) giữ nguyên.
-  Web dùng: nút "Train lại". Bấm xong web hỏi GET /admin/training-jobs mỗi 3 giây tới khi không còn job Pending/Running,
-  rồi tải lại GET /admin/models.
+  503: {"error": "ai service unavailable"}     - AI từ chối vì lý do khác (4xx).
+  AI từ chối rõ ràng (4xx, kể cả 409 của AI): Go giữ dòng đó trong lịch sử, status "Failed". AI tắt, quá giờ hoặc trả 5xx: chưa biết
+  AI đã nhận hay chưa nên Go trả 201, giữ lượt ở "Pending" kèm "error", rồi GET đối soát với AI. Câu Go tự ghi vào "error" là
+  tiếng Việt ("AI khởi động lại giữa lượt, bấm Train lại"); câu do AI gửi (lý do không đạt) giữ nguyên.
+  Web dùng: 2 nút trong thẻ "Mô hình đang dùng"; nút "Huấn luyện toàn bộ ảnh" hỏi lại trước khi gửi. Bấm xong web hỏi
+  GET /admin/training-jobs mỗi 3 giây tới khi không còn job Pending/Running, rồi tải lại GET /admin/models.
+
+POST /api/v1/admin/training-jobs/:id/cancel
+  Go: AI POST /train/<job_id>/cancel, ghi trạng thái AI trả về.
+  200: lượt đó. Lượt "full" dừng thì status "Failed", error "Đã dừng lượt này, model đang dùng không đổi. ..." Lượt đã kết thúc:
+       trả nguyên. Lượt "head" (khoảng 30 giây) không dừng giữa chừng: trả trạng thái lúc đó.
+  404: {"error": "training job not found"}     503: {"error": "ai service unavailable"} (chưa chắc đã dừng, lượt giữ nguyên)
+  Kaggle không có lệnh dừng từ xa: phần đã giao vẫn chạy tới khi xong. Muốn dừng hẳn thì mở kaggle_url và bấm dừng ở đó.
+  Web dùng: nút "Dừng lượt này", chỉ hiện với lượt "full" đang chạy.
 
 GET /api/v1/admin/training-jobs
   Go: 20 job mới nhất. Job còn "Pending" hoặc "Running" thì hỏi AI GET /train/<job_id> để cập nhật; AI trả 404 (AI khởi động lại giữa
@@ -90,17 +103,22 @@ GET /api/v1/admin/training-jobs
   [
     {
       "job_id": 5,
+      "mode": "full",                              // "head" | "full"
       "status": "Done",                            // Pending | Running | Done | Failed (đúng StatusEnum sẵn có)
       "created_at": "2026-11-22T11:24:00+07:00",
       "finished_at": "2026-11-22T11:24:06+07:00",  // null khi chưa xong
       "version": 3,                                // version mới tạo ra; null nếu Failed / chưa xong
+      "progress": null,                            // câu tiến độ tiếng Việt của AI khi đang chạy, vd "Đã tải về, máy chủ đang kiểm lại model mới"
+      "kaggle_url": "https://www.kaggle.com/code/...",   // trang của lượt trên Kaggle; null với "head" hoặc khi chưa gửi xong
       "error": null,                               // Failed: lý do, vd "Bún chả chỉ đạt 71% trên 18 ảnh kiểm tra (cần ≥ 80%)"
       "skipped": [                                 // món chưa đủ ảnh nên không vào lượt này
         {"food_id": 32, "label": "banh_can_moi", "name": "Bánh căn", "images": 12, "groups": 1,
          "reason": "có 12 ảnh (cần ≥ 100)"}      // câu tiếng Việt của AI, Go giữ nguyên tới web; web hiện nguyên câu
       ],
       "metrics": {                                 // null khi chưa xong / Failed
-        "base_top1": 0.868,
+        "base_top1": 0.891,
+        "base_top1_before": 0.873,                 // chỉ lượt "full": điểm của model cũ trên CÙNG bộ ảnh kiểm tra; web hiện "87.3% → 89.1%"
+        "added_base": {"images": 40, "top1_before": 0.6, "top1": 0.85},   // chỉ lượt "full" có thêm ảnh cho 30 món gốc
         "foods": [{"food_id": 31, "name": "Bún chả", "top1": 0.893}]
       }
     }

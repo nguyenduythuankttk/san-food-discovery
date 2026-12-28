@@ -1,7 +1,7 @@
-// Trang Huấn luyện AI: thu ảnh, duyệt ảnh quét, huấn luyện lại lớp cuối và chọn phiên bản mô hình.
+// Trang Huấn luyện AI: thu ảnh, duyệt ảnh quét, huấn luyện lại (nhanh: lớp cuối; toàn bộ ảnh: trên Kaggle), chọn phiên bản mô hình.
 // Chỉ chế độ mẫu hỗ trợ thu ảnh trực tiếp từ kiosk.
 // Hợp đồng JSON + cách nối: docs/huong-dan-noi-endpoint-retrain.txt. Xem thử với dữ liệu mẫu: /training/?demo=1
-import { Camera, Check, CirclePlay, Film, FolderOpen, ImagePlus, Plus, RotateCcw, Trash2, X } from 'lucide'
+import { Camera, Check, CirclePlay, CircleStop, ExternalLink, Film, FolderOpen, ImagePlus, Images, Plus, RotateCcw, Trash2, X } from 'lucide'
 import { api as realApi, apiBlob as realBlob, errorMessage, isApiError } from '../shared/api.js'
 import { dishCode } from '../shared/dish-code.js'
 import { initAdmin } from '../shared/layout.js'
@@ -60,10 +60,16 @@ function failed(el, err, endpoint, retry) {
   )
 }
 
-const MODEL_SOURCE = { factory: 'Mô hình gốc', kaggle: 'Kaggle', system: 'Hệ thống (lớp cuối)' }
+const MODEL_SOURCE = { factory: 'Mô hình gốc', kaggle: 'Toàn bộ ảnh (Kaggle)', system: 'Hệ thống (lớp cuối)' }
+const MODE = { head: 'Lớp cuối', full: 'Toàn bộ ảnh' }
 const percent = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`)
+/** Điểm trước và sau lượt train; lượt nhanh không có điểm trước */
+const change = (before, after) => (before == null ? percent(after) : `${percent(before)} → ${percent(after)}`)
+/** Trang của lượt trên Kaggle: nơi duy nhất dừng hẳn được lượt đã giao */
+const kaggleLink = (url, cls) =>
+  /^https:\/\/([\w-]+\.)?kaggle\.com\//.test(url ?? '') && h`<a href="${url}" target="_blank" rel="noreferrer noopener" class="${cls}" aria-label="Trang Kaggle (tab mới)">Trang Kaggle ${icon(ExternalLink, 'size-3.5')}</a>`
 
-// ================= model đang dùng + nút Train lại =================
+// ================= model đang dùng + 2 nút huấn luyện =================
 
 const trainEl = document.getElementById('train')
 const STATUS = {
@@ -92,13 +98,17 @@ async function loadModels() {
 
 async function loadJobs() {
   clearTimeout(pollTimer)
+  const before = JSON.stringify(jobs)
   try {
     jobs = await api('/admin/training-jobs')
   } catch (err) {
     jobs = { error: err }
   }
-  drawTrain()
-  drawJobs()
+  // lượt toàn bộ ảnh chạy cả giờ: không có gì đổi thì không vẽ lại, người dùng bàn phím không bị mất chỗ đang đứng
+  if (jobs.error || JSON.stringify(jobs) !== before) {
+    drawTrain()
+    drawJobs()
+  }
   // lượt đang chạy: hỏi lại mỗi 3 giây, kể cả khi 1 lần hỏi lỗi (AI / Go chập chờn); vừa xong (Done / Failed) thì tải lại model
   if (jobs.error ? watching : running()) {
     watching = true
@@ -117,41 +127,98 @@ const reloadAll = () => {
 
 const running = () => (Array.isArray(jobs) ? jobs.find((j) => j.status === 'Pending' || j.status === 'Running') : null)
 
+/** Bắt đầu 1 lượt; lỗi thì ném ra cho nơi gọi hiện */
+async function startJob(mode) {
+  try {
+    const job = await api('/admin/training-jobs', { method: 'POST', body: { mode } })
+    toast(`Đã bắt đầu lượt huấn luyện #${job.job_id}`)
+    watching = true // lần hỏi ngay sau đó có lỗi thì vẫn hỏi tiếp
+  } finally {
+    loadJobs() // cả khi lỗi, vd 409 (đã có lượt chạy ở tab khác), 503: bảng lượt train vẫn khớp server
+  }
+}
+
+const confirmFull = () =>
+  confirmDialog({
+    title: 'Huấn luyện toàn bộ ảnh?',
+    confirmLabel: 'Bắt đầu huấn luyện',
+    body: h`<ul class="list-disc space-y-2 pl-4 leading-relaxed">
+      <li>AI học lại từ ảnh của 30 món gốc và ảnh trong mục Ảnh huấn luyện. Mất khoảng 2 giờ, tuỳ Kaggle bắt xếp hàng lâu hay nhanh.</li>
+      <li>Ảnh huấn luyện được gửi lên tài khoản Kaggle đã đăng nhập trên máy chủ AI, ở chế độ riêng tư. Ảnh khách quét không được gửi.</li>
+      <li>Kaggle chỉ cho chính chủ tài khoản dùng, vào việc phi thương mại. Không phải chủ tài khoản thì nhờ người đó bấm.</li>
+      <li>Trong lúc chạy, AI vẫn nhận diện bình thường. Chưa đổi phiên bản hay chạy lượt khác được.</li>
+    </ul>`,
+    onConfirm: () => startJob('full'),
+  })
+
+const confirmStop = (id) =>
+  confirmDialog({
+    title: `Dừng lượt #${id}?`,
+    confirmLabel: 'Dừng lượt này',
+    body: 'Mô hình đang dùng không đổi. Phần đã giao cho Kaggle vẫn chạy tới khi xong. Muốn dừng hẳn thì bấm dừng cả trên trang Kaggle của lượt này.',
+    onConfirm: async () => {
+      const job = await api(`/admin/training-jobs/${id}/cancel`, { method: 'POST' })
+      toast({ Failed: `Đã dừng lượt #${id}`, Done: `Lượt #${id} vừa xong nên không dừng nữa` }[job.status] ?? 'Đã gửi yêu cầu dừng, chờ vài giây')
+      loadJobs()
+    },
+  })
+
+const startButtons = () => h`<div class="grid gap-5 sm:grid-cols-2">
+  <div class="space-y-2">
+    <button type="button" class="${btn('primary')}" data-train="head">${icon(CirclePlay)}Huấn luyện lại</button>
+    <p class="text-sm leading-relaxed text-muted">Khoảng 30 giây. Dạy các món mới đã đủ ảnh, chỉ sửa lớp cuối.</p>
+  </div>
+  <div class="space-y-2">
+    <button type="button" class="${btn()}" data-train="full">${icon(Images)}Huấn luyện toàn bộ ảnh</button>
+    <p class="text-sm leading-relaxed text-muted">Khoảng 2 giờ, chạy trên Kaggle. Học lại từ mọi ảnh, kể cả 30 món gốc.</p>
+  </div>
+</div>`
+
+const runningBox = (job) => {
+  const full = job.mode === 'full'
+  return h`<div class="flex flex-col gap-4 rounded-tile bg-subtle p-4 sm:flex-row sm:items-start sm:justify-between">
+    <div class="min-w-0 text-sm leading-relaxed">
+      <p class="font-semibold text-fg">Đang huấn luyện lượt #${job.job_id} (${full ? 'toàn bộ ảnh' : 'lớp cuối'})</p>
+      <p class="mt-1 text-fg" role="status">${job.progress ?? job.error ?? (full ? 'Đang chuẩn bị ảnh để gửi lên Kaggle' : 'Khoảng 30 giây.')}</p>
+      ${full && h`<p class="mt-1 text-muted">Bắt đầu ${formatDateTime(job.created_at)}. Có thể đóng trang này, lượt vẫn chạy.</p>`}
+    </div>
+    ${full && h`<div class="flex shrink-0 flex-wrap items-center gap-2">${kaggleLink(job.kaggle_url, btn())}<button type="button" class="${btn('danger-ghost')}" data-stop>${icon(CircleStop)}Dừng lượt này</button></div>`}
+  </div>`
+}
+
 function drawTrain() {
+  // vẽ lại thay hết nút: giữ chỗ người dùng bàn phím đang đứng
+  const focused = trainEl.contains(document.activeElement) && document.activeElement.localName
   const body = (() => {
     if (!models) return loadingBlock('Đang tải mô hình…', 'py-8')
     if (models.error) return h`<div data-error></div>`
     const cur = models.versions.find((v) => v.version === models.current)
     const job = running()
-    return h`<div class="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
+    return h`<div class="space-y-5">
       <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div><dt class="text-xs text-muted">Phiên bản</dt><dd class="font-display text-3xl font-black text-fg tabular">v${models.current}</dd></div>
         <div><dt class="text-xs text-muted">Nguồn</dt><dd class="mt-1.5 text-sm font-semibold text-fg">${MODEL_SOURCE[cur?.source] ?? '—'}</dd></div>
         <div><dt class="text-xs text-muted">Top-1 trên 30 món gốc</dt><dd class="mt-1.5 text-sm font-semibold text-fg tabular">${percent(cur?.base_top1)}</dd></div>
         <div><dt class="text-xs text-muted">Món mới đã học</dt><dd class="mt-1.5 text-sm font-semibold text-fg tabular">${cur?.foods.length ?? 0}</dd></div>
       </dl>
-      <div class="flex flex-col items-start gap-2 lg:items-end">
-        <button type="button" class="${btn('primary')}" data-train ${job ? h`disabled` : ''}>${icon(CirclePlay)}${job ? 'Đang huấn luyện…' : 'Huấn luyện lại'}</button>
-        <p class="text-xs text-muted" role="status">${job ? h`Lượt #${job.job_id}: ${statusBadge(job.status)}` : 'Dùng tất cả món đủ điều kiện.'}</p>
-      </div>
+      <div class="border-t border-line pt-5">${job ? runningBox(job) : startButtons()}</div>
     </div>`
   })()
-  section(trainEl, 'Mô hình đang dùng', 'Chỉ huấn luyện lại lớp cuối. Nếu không đạt, hệ thống giữ bản cũ.', body)
+  section(trainEl, 'Mô hình đang dùng', 'Bản mới không đạt thì hệ thống giữ bản đang dùng.', body)
   if (models?.error) failed(trainEl.querySelector('[data-error]'), models.error, 'GET /admin/models', loadModels)
-  trainEl.querySelector('[data-train]')?.addEventListener('click', async (e) => {
+  trainEl.querySelector('[data-train="head"]')?.addEventListener('click', async (e) => {
     const b = e.currentTarget
     setBusy(b, true)
     try {
-      const job = await api('/admin/training-jobs', { method: 'POST' })
-      toast(`Đã bắt đầu lượt huấn luyện #${job.job_id}`)
-      watching = true // lần hỏi ngay sau đó có lỗi thì vẫn hỏi tiếp
-      loadJobs()
+      await startJob('head')
     } catch (err) {
       toast(notWired(err) ? `Backend chưa có POST /admin/training-jobs (xem ${DOC})` : errorMessage(err), 'danger')
       setBusy(b, false)
-      loadJobs() // vd 409 (đã có lượt chạy ở tab khác), 503: bảng lượt train vẫn khớp server
     }
   })
+  trainEl.querySelector('[data-train="full"]')?.addEventListener('click', confirmFull)
+  trainEl.querySelector('[data-stop]')?.addEventListener('click', () => confirmStop(running().job_id))
+  if (focused) trainEl.querySelector(focused)?.focus({ preventScroll: true })
 }
 
 // ================= lượt train =================
@@ -161,8 +228,10 @@ const jobsEl = document.getElementById('jobs')
 function jobResult(j) {
   if (j.status === 'Pending' && j.error) return h`<p class="text-warning">${j.error}</p>`
   if (j.status === 'Failed') return h`<p class="text-danger">${j.error ?? 'Không rõ lý do'}</p>`
-  if (j.status !== 'Done') return h`<p class="text-muted">—</p>`
-  return h`<p class="text-fg">Lên <strong>v${j.version}</strong> · 30 món gốc ${percent(j.metrics?.base_top1)}</p>
+  if (j.status !== 'Done') return h`<p class="text-muted">${j.progress ?? '—'}</p>`
+  const added = j.metrics?.added_base
+  return h`<p class="text-fg">Lên <strong>v${j.version}</strong> · 30 món gốc ${change(j.metrics?.base_top1_before, j.metrics?.base_top1)}</p>
+    ${added && h`<p class="mt-0.5 text-xs text-muted">Ảnh thêm của món gốc ${change(added.top1_before, added.top1)} (${added.images} ảnh kiểm tra)</p>`}
     ${j.metrics?.foods?.length > 0 && h`<p class="mt-0.5 text-xs text-muted">${j.metrics.foods.map((f) => `${f.name} ${percent(f.top1)}`).join(' · ')}</p>`}`
 }
 
@@ -185,10 +254,10 @@ function drawJobs() {
           </tr></thead>
           <tbody class="divide-y divide-line">${jobs.map(
             (j) => h`<tr class="align-top">
-              <td class="px-4 py-3 font-semibold whitespace-nowrap text-fg tabular">#${j.job_id}</td>
+              <td class="px-4 py-3 whitespace-nowrap"><p class="font-semibold text-fg tabular">#${j.job_id}</p><p class="mt-0.5 text-xs text-muted">${MODE[j.mode]}</p></td>
               <td class="px-4 py-3 whitespace-nowrap text-muted">${formatDateTime(j.created_at)}</td>
               <td class="px-4 py-3 whitespace-nowrap">${statusBadge(j.status)}</td>
-              <td class="px-4 py-3">${jobResult(j)}${j.skipped?.map((s) => h`<p class="mt-0.5 text-xs text-muted">Bỏ qua: ${s.name} (${s.images} ảnh / ${s.groups} nhóm${s.reason ? ` — ${s.reason}` : ''})</p>`)}</td>
+              <td class="px-4 py-3">${jobResult(j)}${kaggleLink(j.kaggle_url, 'mt-0.5 inline-flex items-center gap-1 text-xs text-primary hover:underline')}${j.skipped?.map((s) => h`<p class="mt-0.5 text-xs text-muted">Bỏ qua: ${s.name} (${s.images} ảnh / ${s.groups} nhóm${s.reason ? ` — ${s.reason}` : ''})</p>`)}</td>
             </tr>`,
           )}</tbody></table></div>`,
   )
@@ -248,7 +317,8 @@ function drawVersions() {
 const samplesEl = document.getElementById('samples')
 let foods = []
 let devices = []
-// mã 30 món gốc của model nhà máy (GET /admin/models -> base_labels): AI không train thêm các món này nên ô chọn món chỉ có món mới.
+// mã 30 món gốc của model nhà máy (GET /admin/models -> base_labels): "Huấn luyện lại" không học thêm các món này nên ô chọn món chỉ có
+// món mới. Ảnh thêm cho món gốc (chỉ lượt toàn bộ ảnh học được) đưa vào kho bằng AI/tools/them_anh.py.
 // null = backend cũ chưa trả danh sách -> hiện mọi món như trước
 let baseCodes = null
 const isBase = (f) => baseCodes?.has(dishCode(f.label)) ?? false
