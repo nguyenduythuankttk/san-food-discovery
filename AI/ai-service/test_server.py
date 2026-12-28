@@ -1,6 +1,7 @@
 """Kiểm tra server.py không cần file model: python test_server.py"""
 import json
 import os
+import socket
 import tempfile
 import threading
 import urllib.request
@@ -135,6 +136,40 @@ if __name__ == "__main__":
     slow.close()
     short.shutdown()
     short.server_close()
+
+    # máy chủ từ chối xong ảnh mới tới (Go gửi ảnh lúc AI hết chỗ / sai khoá): phía gọi vẫn phải đọc được 503 / 401
+    def gui_cham(port, key):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.putrequest("POST", "/predict")
+        conn.putheader("X-AI-Key", key)
+        conn.putheader("Content-Length", "2000")
+        conn.endheaders()
+        for _ in range(2):
+            time.sleep(0.05)
+            conn.send(b"x" * 1000)
+        with conn.getresponse() as r:
+            return r.status
+
+    class FullServer(ExclusiveHTTPServer):
+        max_workers, max_closing = 0, 5
+    full = FullServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=full.serve_forever, daemon=True).start()
+    assert gui_cham(full.server_port, "") == 503
+    config.API_KEY = "k" * 32
+    assert gui_cham(httpd.server_port, "sai") == 401
+    config.API_KEY = ""
+    # 20 máy bị từ chối mà không chịu đóng kết nối: máy nào cũng được trả lời ngay, máy chủ tự đóng chứ không giữ mãi
+    stuck = [socket.create_connection(("127.0.0.1", full.server_port), timeout=5) for _ in range(20)]
+    assert all(s.recv(99).startswith(b"HTTP/1.0 503 ") for s in stuck)
+    assert len(full._closing) <= full.max_closing + 1, len(full._closing)
+    deadline = time.monotonic() + 5
+    while full._closing and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not full._closing
+    for s in stuck:
+        s.close()
+    full.shutdown()
+    full.server_close()
 
     # TTL và giới hạn số camera: ID mới không làm bộ nhớ tăng vô hạn.
     meta = {"threshold": 0.6, "model_version": 1}
