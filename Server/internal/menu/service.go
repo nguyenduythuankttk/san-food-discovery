@@ -100,7 +100,7 @@ func (s *Service) resolveFood(req *CreateRequest) (*food.Food, error) {
 	}
 	if req.FoodID != 0 {
 		f, err := s.foods.FindByID(req.FoodID)
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && f.NotDish) {
 			return nil, food.ErrFoodNotFound
 		}
 		return f, err

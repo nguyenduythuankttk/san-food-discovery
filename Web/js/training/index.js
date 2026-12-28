@@ -3,6 +3,7 @@
 // Hợp đồng JSON + cách nối: docs/huong-dan-noi-endpoint-retrain.txt. Xem thử với dữ liệu mẫu: /training/?demo=1
 import { Camera, Check, CirclePlay, CircleStop, ExternalLink, Film, FolderOpen, ImagePlus, Images, Plus, RotateCcw, Trash2, X } from 'lucide'
 import { api as realApi, apiBlob as realBlob, errorMessage, isApiError } from '../shared/api.js'
+import { notDishField } from '../foods/form.js'
 import { dishCode } from '../shared/dish-code.js'
 import { initAdmin } from '../shared/layout.js'
 import { alertBox, badge, btn, confirmDialog, emptyState, field, formatDateTime, h, icon, imageUploader, loadingBlock, render, setBusy, showError, showFieldErrors, thumb, toast } from '../shared/ui.js'
@@ -329,11 +330,11 @@ let samplesReq = 0 // chỉ nhận kết quả của lần tải ảnh mới nh�
 let shown = GRID_STEP
 const thumbUrls = new Map() // sha1 -> object URL (ảnh cần token nên không gắn thẳng vào <img src>)
 
-/** Mọi món (GET /foods tối đa 30 / trang) */
+/** Mọi món, kèm nhóm không phải món ăn (GET /foods tối đa 30 / trang) */
 async function allFoods() {
   const out = []
   for (let page = 1; ; page++) {
-    const r = await realApi('/foods', { query: { page, size: 30 }, auth: false })
+    const r = await realApi('/foods', { query: { include_not_dish: true, page, size: 30 }, auth: false })
     out.push(...r.items)
     if (out.length >= r.total || !r.items.length) return out
   }
@@ -433,7 +434,7 @@ function drawSamplesShell() {
           pickable().length
             ? h`<div class="flex min-w-0 flex-col gap-1.5 sm:w-80">
                 <label for="sample-food" class="label">Món</label>
-                <select id="sample-food" class="input">${pickable().map((f) => h`<option value="${f.food_id}" ${f.food_id === foodId ? h`selected` : ''}>${f.name} (${f.label})</option>`)}</select>
+                <select id="sample-food" class="input">${pickable().map((f) => h`<option value="${f.food_id}" ${f.food_id === foodId ? h`selected` : ''}>${f.name} (${f.label}${f.not_dish ? ', không phải món' : ''})</option>`)}</select>
               </div>`
             : h`<p class="text-sm text-muted sm:self-center">Tạo món mới để thêm ảnh.</p>`
         }
@@ -525,6 +526,7 @@ async function openNewFood() {
         ${field('new-food-label', 'label', 'Nhãn', true, h`<input id="new-food-label" name="label" maxlength="255" placeholder="tau_hu_nuoc_duong" spellcheck="false" autocomplete="off" class="input font-mono">`, 'Tự điền từ tên món, viết thường, không dấu, nối bằng dấu _.')}
       </div>
       <p class="text-sm empty:hidden" data-label-note role="status"></p>
+      ${notDishField('new-food-not-dish')}
       <fieldset class="space-y-2">
         <legend class="label">Kích cỡ <span class="text-danger">*</span></legend>
         <div data-sizes>${loadingBlock('Đang tải kích cỡ…', 'py-4')}</div>
@@ -636,6 +638,7 @@ async function openNewFood() {
     const name = nameEl.value.trim()
     const { code, same } = check()
     const chosen = [...form.querySelectorAll('[data-size]:checked')].map((c) => c.value)
+    const notDish = form.elements.not_dish.checked ? { not_dish: true } : {}
     const ok = showFieldErrors(form, {
       name: !name ? 'Nhập tên món' : null,
       label: !code ? 'Nhãn phải có chữ cái hoặc chữ số không dấu (a–z, 0–9)' : same ? 'Nhãn này đã có' : null,
@@ -649,9 +652,9 @@ async function openNewFood() {
     try {
       const food = await api('/admin/foods', {
         method: 'POST',
-        body: { name, label: code, search_key: [...new Set([name.toLowerCase(), code.replace(/_/g, ' ')])], image_urls: images.value, sizes: chosen },
+        body: { name, label: code, search_key: [...new Set([name.toLowerCase(), code.replace(/_/g, ' ')])], image_urls: images.value, sizes: chosen, ...notDish },
       })
-      foods.push({ food_id: food.food_id, name: food.name ?? name, label: food.label ?? code })
+      foods.push({ food_id: food.food_id, name: food.name ?? name, label: food.label ?? code, ...notDish })
       foodId = food.food_id
       const q = new URLSearchParams(location.search)
       q.set('food', foodId)

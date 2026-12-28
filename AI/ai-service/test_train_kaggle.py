@@ -170,11 +170,12 @@ if __name__ == "__main__":
         s.them(3, "scan-78", 2, "pho", source="scan")
         s.them(40, "video-1", 4, "ga_nuong")
         s.them(40, "scan-79", 2, "ga_nuong", source="scan")
-        foods = [{"food_id": 31, "label": "tau_hu", "name": "Tàu hũ"}, {"food_id": 3, "label": "pho", "name": "Phở"},
+        foods = [{"food_id": 31, "label": "tau_hu", "name": "Tàu hũ", "not_dish": True}, {"food_id": 3, "label": "pho", "name": "Phở"},
                  {"food_id": 40, "label": "ga_nuong", "name": "Gà nướng"}]
         s.lenh()
         out = s.chay(2, foods)
         assert out["version"] == 3 and s.clf.labels == ["banh_beo", "bun_bo_hue", "pho", "tau_hu"], out
+        assert s.clf.not_dish == {"tau_hu"}, "dấu không phải món ăn phải đi theo model về từ Kaggle"
         assert [x["food_id"] for x in out["skipped"]] == [40] and "có 4 ảnh (cần ≥ 20)" in out["skipped"][0]["reason"], out["skipped"]
         assert "2 ảnh quét của khách" in out["skipped"][0]["reason"], out["skipped"]
         assert [(f["food_id"], f["label"]) for f in out["metrics"]["foods"]] == [(31, "tau_hu")] and out["metrics"]["foods"][0]["top1"] >= 0.8
@@ -279,6 +280,8 @@ if __name__ == "__main__":
         train_kaggle.don = don
         s.lenh()
         s.kich_ban(trang_thai=["RUNNING", "COMPLETE"], mat_mang={"kernels status": 2, "kernels output": 1})
+        kh = s.data / "kaggle" / "24" / "ke_hoach.json"  # lượt gửi đi bằng bản AI cũ: kế hoạch chưa ghi nhóm không phải món ăn
+        write_json(kh, {k: v for k, v in read_json(kh).items() if k != "not_dish"})
         # ảnh bị xoá trong lúc chờ không làm hỏng lượt
         s.samples.delete(3, s.samples.index(3)[0]["sha1"])
         out = s.chay(24, luot=s.luot(24, viec=nho))

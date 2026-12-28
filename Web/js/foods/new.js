@@ -43,6 +43,7 @@ suggestion().then((g) => {
           label: v.label,
           search_key: v.search_key,
           ...(v.description ? { description: v.description } : {}),
+          ...(v.not_dish ? { not_dish: true } : {}),
           image_urls: v.image_urls,
           sizes: v.sizes,
         },

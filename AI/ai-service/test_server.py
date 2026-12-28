@@ -17,7 +17,7 @@ from model_store import ModelStore
 
 
 class FakeClassifier:
-    threshold, version, can_train = config.CONF_THRESHOLD, 1, False
+    threshold, version, can_train, not_dish = config.CONF_THRESHOLD, 1, False, frozenset()
 
     def snapshot(self):
         return self
@@ -203,12 +203,42 @@ if __name__ == "__main__":
         assert out["model_version"] == 1 and out["threshold"] == 0.6, out  # trước khi sửa: model_version 2, ngưỡng 0.55
         code, out = post(url, "image/jpeg", jpg)
         assert out["predictions"][0]["label"] == "tau_hu" and out["model_version"] == 2 and out["threshold"] == 0.55, out
+
+        # nhãn có dấu not_dish trong labels.json (admin tick "Không phải món ăn"): camera không bao giờ chốt, /predict vẫn trả
+        # nguyên kết quả cho Go lọc
+        store.new_version(store.load(2)[1], store.load(2)[2], [*lb2[:2], {**lb2[2], "not_dish": True}], {"threshold": 0.55},
+                          store.info(2)["manifest"])
+        for v, chot in ((2, True), (3, False)):
+            server.activate(v, "test: có / không có dấu")
+            outs = [post(frames, "image/jpeg", jpg)[1] for _ in range(config.CONFIRM_FRAMES + 1)]
+            assert any(o["just_confirmed"] for o in outs) == chot, (v, outs)
+        assert all(o["status"] == "none" and o["streak"] == 0 and o["top"][0]["label"] == "tau_hu" for o in outs), outs
+        assert post(url, "image/jpeg", jpg)[1]["predictions"][0]["label"] == "tau_hu"
     httpd.shutdown()
 
     # demo_web ("Camera nhận diện"): classifier trả MÃ món -> tên có dấu theo mã; món mới chưa có tên thì hiện mã
     from demo_web import dish
     assert dish("pho", 0.9)["name"] == "Phở" and dish("bun_bo_hue", 0.9)["name"] == "Bún bò Huế"
     assert dish("tau_hu", 0.5) == {"code": "tau_hu", "name": "tau_hu", "confidence": 0.5}
+
+    # để điện thoại trước camera: trang demo và cửa sổ OpenCV báo "không nhận diện được", không hiện tên nhóm như một món
+    from decision import DecisionMaker
+    from demo_web import DemoApp
+    from main import draw
+    dien_tu = [("dien_tu", 0.95), ("pho", 0.03), ("com_tam", 0.01), ("nem_chua", 0.005)]
+    app = DemoApp.__new__(DemoApp)  # không mở camera, không nạp model
+    app.lock, app.decider = threading.Lock(), DecisionMaker(0.6, 5, 5, {"dien_tu"})
+    app.state = {"confirmed": None, "history": []}
+    for _ in range(6):
+        app._update_state(dien_tu, app.decider.update(dien_tu), 10.0)
+    assert app.state["status"] == "none" and app.state["current"] is None and app.state["history"] == [], app.state
+    assert [x["code"] for x in app.state["top3"]] == ["pho", "com_tam", "nem_chua"], app.state
+
+    def ve(top):
+        khung = np.zeros((60, 640, 3), np.uint8)
+        draw(khung, top, DecisionMaker(0.6, 5, 5, {"dien_tu"}).update(top))
+        return khung.tobytes()
+    assert ve(dien_tu) == ve([("pho", 0.1)]) != ve([("pho", 0.95)])
 
     # khởi động service tạo sẵn base/ cạnh models/, jobs/ (Docker: "docker compose cp ... ai:/data/base/" cần thư mục có sẵn)
     with tempfile.TemporaryDirectory() as tmp:

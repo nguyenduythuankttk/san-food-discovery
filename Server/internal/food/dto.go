@@ -11,6 +11,7 @@ type CreateRequest struct {
 	Sizes       []string `json:"sizes" binding:"required,min=1,unique,dive,required"`
 	Region      *string  `json:"region" binding:"omitempty,oneof=bac trung nam"`
 	Vegetarian  *string  `json:"vegetarian" binding:"omitempty,oneof=yes no depends"`
+	NotDish     bool     `json:"not_dish"`
 }
 
 type UpdateRequest struct {
@@ -21,6 +22,7 @@ type UpdateRequest struct {
 	// "" = xoá về chưa rõ (null); omitempty chỉ bỏ qua con trỏ nil nên oneof phải nhận cả ''
 	Region     *string `json:"region" binding:"omitempty,oneof='' bac trung nam"`
 	Vegetarian *string `json:"vegetarian" binding:"omitempty,oneof='' yes no depends"`
+	NotDish    *bool   `json:"not_dish"`
 }
 
 // TranslationRequest: PUT /admin/foods/:id/translations/:lang, và từng tiếng trong 1 món của import
@@ -89,6 +91,7 @@ type Response struct {
 	Allergens      []string `json:"allergens"`
 	Ingredients    any      `json:"ingredients"` // []string; ?lang=all: {"vi":[…],"en":[…]}
 	AvailableLangs []string `json:"available_langs"`
+	NotDish        bool     `json:"not_dish,omitempty"` // chỉ có khi true: phản hồi của món thật không đổi
 
 	Names        map[string]string  `json:"names,omitempty"`
 	Descriptions map[string]*string `json:"descriptions,omitempty"`
@@ -107,6 +110,8 @@ type ListQuery struct {
 	Q    string `form:"q" binding:"max=255"`
 	// web admin: món còn thiếu bản dịch (en / ja chưa có) hoặc có ja nhưng chưa duyệt
 	Missing string `form:"missing" binding:"omitempty,oneof=en ja ja_unreviewed"`
+	// web admin: lấy cả nhóm không phải món ăn (foods.not_dish)
+	IncludeNotDish bool `form:"include_not_dish"`
 }
 
 type ListResponse struct {

@@ -257,6 +257,20 @@ if __name__ == "__main__":
         assert out["version"] == 7 and (bo_qua[3]["images"], bo_qua[3]["groups"]) == (6, 1), out
         assert "món gốc" in bo_qua[3]["reason"] and "toàn bộ ảnh" in bo_qua[3]["reason"], bo_qua[3]
 
+        # 9d) admin tick "Không phải món ăn" cho nhóm đã train: là thay đổi (ra version mới dù không có ảnh mới), nhãn mang dấu
+        #     để camera không chốt. Bấm lần nữa thì không còn gì mới; bỏ tick thì mất dấu
+        nhom = [{"food_id": 31, "label": "dau_hu", "name": "Đậu hũ", "not_dish": True}]
+        out = chay(13, nhom)
+        assert out["version"] == 8 and models.info(8)["labels"][3] == {"index": 3, "label": "dau_hu", "food_id": 31, "not_dish": True}
+        assert clf.not_dish == {"dau_hu"} and clf.predict(x_moi, 1)[0][0] == "dau_hu"  # vẫn học và nhận ra nhóm này
+        try:
+            chay(14, nhom)
+            raise AssertionError("phải lỗi")
+        except JobFailed as e:
+            assert str(e).startswith("Không có món mới hay ảnh mới nào để train"), e
+        out = chay(15, foods2)
+        assert out["version"] == 9 and not clf.not_dish and not any("not_dish" in x for x in models.info(9)["labels"])
+
         # 10) đọc / ghi cùng 1 file JSON từ nhiều luồng (Windows: os.replace đè lúc luồng khác đang mở đọc)
         p = Path(tmp) / "data" / "tranh_chap.json"
         write_json(p, {"n": 0})

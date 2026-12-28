@@ -36,7 +36,8 @@ func TestCheck(t *testing.T) {
 	db := testdb.Open(t)
 	must(t, db.AutoMigrate(&food.Food{}, &food.Size{}, &food.FoodVariant{}, &store.Store{}, &menu.Menu{}))
 	pho, bun, com := food.Food{Name: "Phở", Label: "pho"}, food.Food{Name: "Bún bò Huế", Label: "bun_bo_hue"}, food.Food{Name: "Cơm tấm", Label: "com_tam"}
-	for _, f := range []*food.Food{&pho, &bun, &com} {
+	electronics := food.Food{Name: "Đồ điện tử", Label: "dien_tu", NotDish: true} // nhóm để dạy AI, không phải món: không có dòng
+	for _, f := range []*food.Food{&pho, &bun, &com, &electronics} {
 		must(t, db.Create(f).Error)
 	}
 	mk := func(name string, lat, lng float64, open, close clock.Clock) uint {

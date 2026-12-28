@@ -46,8 +46,8 @@ async function load() {
   else list.classList.add('opacity-60')
   let data
   try {
-    // lang=all: luôn trả tên gốc tiếng Việt
-    data = await api('/foods', { query: { q, lang: 'all', page, size: PAGE_SIZE }, auth: false })
+    // lang=all: luôn trả tên gốc tiếng Việt; include_not_dish: kèm nhóm không phải món ăn để còn sửa, xoá được
+    data = await api('/foods', { query: { q, lang: 'all', include_not_dish: true, page, size: PAGE_SIZE }, auth: false })
   } catch (err) {
     list.classList.remove('opacity-60')
     return showError(list, err, load)
@@ -77,7 +77,7 @@ async function load() {
         <div class="min-w-0 flex-1">
           <a href="/foods/detail.html?id=${f.food_id}" class="font-display text-base font-bold text-fg hover:underline">${f.name}</a>
           <p class="mt-0.5 text-xs break-words text-muted">#${f.food_id} · ${f.label}</p>
-          <div class="mt-2 flex flex-wrap gap-1">${(f.search_key ?? []).slice(0, 3).map((w) => badge(w))}</div>
+          <div class="mt-2 flex flex-wrap gap-1">${f.not_dish && badge('Không phải món', 'warning')}${(f.search_key ?? []).slice(0, 3).map((w) => badge(w))}</div>
         </div>
         <div class="flex w-full justify-end gap-2 sm:w-auto">
           <a href="/foods/detail.html?id=${f.food_id}" class="${btn('secondary', 'sm')}">Chi tiết</a>

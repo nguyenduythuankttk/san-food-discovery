@@ -3,6 +3,8 @@
 - Lọc nhiễu thoáng qua (tay đưa qua, camera rung).
 - Món bị nhấc ra (nhiều lần liền dưới ngưỡng) -> reset, chờ món mới.
 - Đổi sang món khác mà không nhấc ra -> món mới đủ số lần sẽ thay món cũ.
+- Nhóm không phải món ăn (đồ điện tử, model học để khỏi gọi nhầm thành món): khung có nhóm này đứng đầu tính như dưới ngưỡng.
+  Quét bằng điện thoại thì Go đếm khung: Server/internal/scan/session.go (decider). ĐỔI QUY TẮC THÌ SỬA CẢ 2 BÊN.
 - Lúc chốt, kết quả là trung bình top-k của đúng các khung trong chuỗi đó (không lấy riêng khung cuối).
   server.py (/frames, camera ESP32) trả nguyên kết quả này cho Go lưu, nên số trong DB = số trên app.
 """
@@ -19,10 +21,11 @@ class Decision:
 
 
 class DecisionMaker:
-    def __init__(self, threshold, confirm_frames, reset_frames):
+    def __init__(self, threshold, confirm_frames, reset_frames, not_dish=()):
         self.threshold = threshold
         self.confirm_frames = confirm_frames
         self.reset_frames = reset_frames
+        self.not_dish = not_dish  # các nhãn có "not_dish" trong labels.json
         self.confirmed = None
         self.candidate = None
         self.streak = 0
@@ -33,7 +36,7 @@ class DecisionMaker:
         """top: kết quả 1 khung [(label, confidence), ...], cao nhất trước."""
         label, conf = top[0]
         just_confirmed = False
-        if conf >= self.threshold:
+        if conf >= self.threshold and label not in self.not_dish:
             self.low_streak = 0
             if label != self.candidate:
                 self.candidate, self.streak = label, 0

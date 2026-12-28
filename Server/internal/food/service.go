@@ -98,6 +98,7 @@ func toResponse(f *Food, lang string) *Response {
 		Region:     f.Region,
 		Vegetarian: f.Vegetarian,
 		Allergens:  allergenCodes(f.Allergens),
+		NotDish:    f.NotDish,
 	}
 	for _, l := range Langs {
 		if f.translation(l) != nil || l == LangVI {
@@ -183,6 +184,7 @@ func (svc *Service) CreateFood(req *CreateRequest) (*Response, error) {
 		Description: req.Description,
 		Region:      req.Region,
 		Vegetarian:  req.Vegetarian,
+		NotDish:     req.NotDish,
 		Images:      images,
 		Variants:    variants,
 		// bản vi tạo cùng giao dịch với món (GORM ghi association trong transaction của Create)
@@ -210,7 +212,7 @@ func (svc *Service) GetFood(id uint, lang string) (*Response, error) {
 }
 
 func (svc *Service) ListFoods(q ListQuery, lang string) (*ListResponse, error) {
-	foods, total, err := svc.repo.List(strings.TrimSpace(q.Q), q.Missing, (q.Page-1)*q.Size, q.Size)
+	foods, total, err := svc.repo.List(strings.TrimSpace(q.Q), q.Missing, q.IncludeNotDish, (q.Page-1)*q.Size, q.Size)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +247,9 @@ func (svc *Service) UpdateFood(id uint, req *UpdateRequest) (*Response, error) {
 	}
 	if req.Vegetarian != nil {
 		f.Vegetarian = emptyToNil(*req.Vegetarian)
+	}
+	if req.NotDish != nil {
+		f.NotDish = *req.NotDish
 	}
 
 	if err := svc.repo.Update(f); err != nil {

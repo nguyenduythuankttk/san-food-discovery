@@ -25,11 +25,11 @@ WINDOW = "PBL4 - nhan dien mon an"
 GREEN, YELLOW, GRAY, WHITE = (0, 200, 0), (0, 200, 255), (170, 170, 170), (255, 255, 255)
 
 
-def draw(frame, top, d, d_threshold):
+def draw(frame, top, d):
     label, conf = top[0]
     if d.confirmed:
         text, color = f"DA CHOT: {d.confirmed}", GREEN
-    elif conf >= d_threshold:
+    elif d.streak:  # 0 = dưới ngưỡng, hoặc nhóm không phải món ăn
         text, color = f"Dang xac nhan: {label} ({d.streak}/{config.CONFIRM_FRAMES})", YELLOW
     else:
         text, color = "Khong nhan dien duoc", GRAY
@@ -41,7 +41,7 @@ def draw(frame, top, d, d_threshold):
     #     cv2.putText(frame, f"{lb}: {c:.1%}", (10, 54 + 22 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.55, WHITE, 1)
     # --- Bản mới: chỉ hiện 1 dòng (1 món) ---
     # Chỉ kèm % khi khung hiện tại đúng là món đang hiển thị
-    if conf >= d_threshold and (not d.confirmed or label == d.confirmed):
+    if d.streak and (not d.confirmed or label == d.confirmed):
         text += f" - {conf:.1%}"
     cv2.rectangle(frame, (0, 0), (frame.shape[1], 40), (0, 0, 0), -1)
     cv2.putText(frame, text, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
@@ -57,7 +57,9 @@ def run_image(path, prep, clf):
 
 
 def run_live(source, prep, clf):
-    decider = DecisionMaker(clf.threshold, config.CONFIRM_FRAMES, config.RESET_FRAMES)  # ngưỡng của version model
+    def bo_chot():  # theo ngưỡng + các nhãn không phải món ăn của version model đang chạy
+        return DecisionMaker(clf.threshold, config.CONFIRM_FRAMES, config.RESET_FRAMES, clf.not_dish)
+    decider = bo_chot()
     reporter = Reporter()
     reader = LatestFrameReader(source).start()
     interval = 1.0 / config.INFER_FPS
@@ -74,14 +76,14 @@ def run_live(source, prep, clf):
             if frame_id != last_id and now - last_infer >= interval:
                 last_id, last_infer = frame_id, now
                 if clf.dong_bo():  # admin đổi version trên web (server.py, process khác): đếm chốt lại theo ngưỡng mới
-                    decider = DecisionMaker(clf.threshold, config.CONFIRM_FRAMES, config.RESET_FRAMES)
+                    decider = bo_chot()
                 top = clf.predict(prep(frame), topk=TOPK)  # top-5 để gửi Go; cửa sổ chỉ hiện món đứng đầu
                 d = decider.update(top)
                 if d.just_confirmed:
                     print(f"[CHỐT] {d.confirmed} -> {to_dish_code(d.confirmed)} ({top[0][1]:.1%})")
                     # nén ảnh ngay (trước khi draw vẽ chữ lên), gửi kèm kết quả + ngưỡng / version đã chốt ở luồng nền
                     reporter.report(frame, top, d.streak, threshold=decider.threshold, model_version=clf.version)
-            draw(frame, top, d, decider.threshold)
+            draw(frame, top, d)
             cv2.imshow(WINDOW, frame)
             key = cv2.waitKey(15) & 0xFF
             if key == ord("q") or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:

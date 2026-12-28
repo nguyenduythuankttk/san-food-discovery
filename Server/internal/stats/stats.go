@@ -74,7 +74,7 @@ type foodRef struct {
 type row struct {
 	scan.Scan
 	top      []scan.ScanResult // theo rank
-	conf     float64           // độ tin cậy hạng 1 (0 nếu AI không trả món nào khớp bảng foods)
+	conf     float64           // độ tin cậy hạng 1 (0 nếu hạng 1 không khớp bảng foods hoặc là nhóm không phải món ăn)
 	predict  *foodRef          // món hạng 1
 	actual   *foodRef          // món đã xác nhận
 	resolved *foodRef          // món của lượt quét (xác nhận > hạng 1 khi nhận diện được)
@@ -98,29 +98,30 @@ func (h *Handler) load(from, to time.Time) ([]row, map[uint]*foodRef, error) {
 			ids[*s.ConfirmedFoodID] = true
 		}
 	}
-	foods := map[uint]*foodRef{}
+	foods, notDish := map[uint]*foodRef{}, map[uint]bool{} // notDish: chỉ có mặt ở cột top5 của file xuất
 	if len(ids) > 0 {
 		var list []food.Food
 		keys := make([]uint, 0, len(ids))
 		for id := range ids {
 			keys = append(keys, id)
 		}
-		if err := h.db.Select("food_id", "label", "name").Where("food_id IN ?", keys).Find(&list).Error; err != nil {
+		if err := h.db.Select("food_id", "label", "name", "not_dish").Where("food_id IN ?", keys).Find(&list).Error; err != nil {
 			return nil, nil, err
 		}
 		for _, f := range list {
 			foods[f.FoodID] = &foodRef{FoodID: f.FoodID, Label: f.Label, Name: f.Name}
+			notDish[f.FoodID] = f.NotDish
 		}
 	}
 	rows := make([]row, len(scans))
 	for i, s := range scans {
 		r := row{Scan: s, top: s.ScanResults}
 		for _, res := range s.ScanResults {
-			if res.Rank == 1 {
+			if res.Rank == 1 && !notDish[res.FoodID] {
 				r.conf, r.predict = res.Confidence, foods[res.FoodID]
 			}
 		}
-		if s.ConfirmedFoodID != nil {
+		if s.ConfirmedFoodID != nil && !notDish[*s.ConfirmedFoodID] {
 			r.actual = foods[*s.ConfirmedFoodID]
 		}
 		switch {

@@ -34,10 +34,11 @@ func (r *Reponsitory) filter(q string, scope func(*gorm.DB) *gorm.DB, foodIDs ..
 	if q != "" {
 		// Gõ tên món ("Phở", đang gõ "Bún b"): quán có chữ đó trong tên hoặc bán món đó, KHÔNG so địa chỉ. Collation MySQL
 		// bỏ dấu nên "Phở" khớp cả "Lê Hồng Phong", ra quán không liên quan (APP-079). Chữ khác vẫn tìm theo tên và địa chỉ.
+		// Tên nhóm không phải món ăn (foods.not_dish) không tính là tên món.
 		p, dish := like.Contains(q), like.Prefix(q)
 		tx = tx.Where(`name LIKE ? ESCAPE '!'
-			OR store_id IN (SELECT m.store_id FROM menus m JOIN foods f ON f.food_id = m.food_id WHERE f.name LIKE ? ESCAPE '!')
-			OR (address LIKE ? ESCAPE '!' AND NOT EXISTS (SELECT 1 FROM foods WHERE name LIKE ? ESCAPE '!'))`, p, dish, p, dish)
+			OR store_id IN (SELECT m.store_id FROM menus m JOIN foods f ON f.food_id = m.food_id WHERE f.name LIKE ? ESCAPE '!' AND NOT f.not_dish)
+			OR (address LIKE ? ESCAPE '!' AND NOT EXISTS (SELECT 1 FROM foods WHERE name LIKE ? ESCAPE '!' AND NOT not_dish))`, p, dish, p, dish)
 	}
 	return tx
 }

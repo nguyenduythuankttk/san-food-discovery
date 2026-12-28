@@ -60,7 +60,7 @@ class DemoApp:
         self.source = source
         self.prep = Preprocessor(config.MODEL_DIR / "preprocess.json")
         self.clf = make_classifier()
-        self.decider = DecisionMaker(self.clf.threshold, config.CONFIRM_FRAMES, config.RESET_FRAMES)  # ngưỡng của version model
+        self.decider = self._bo_chot()
         self.reader = LatestFrameReader(source)
         self.reporter = Reporter()
         self.lock = threading.Lock()
@@ -72,6 +72,10 @@ class DemoApp:
         }
         self._jpg_lock = threading.Lock()
         self._jpg_id, self._jpg = 0, None
+
+    def _bo_chot(self):
+        """Đếm chốt lại từ đầu theo ngưỡng + các nhãn không phải món ăn của version model đang chạy."""
+        return DecisionMaker(self.clf.threshold, config.CONFIRM_FRAMES, config.RESET_FRAMES, self.clf.not_dish)
 
     def start(self):
         self.reader.start()
@@ -113,7 +117,7 @@ class DemoApp:
             last_infer_id, last_infer = fid, now
             _, frame = self.reader.read()
             if self.clf.dong_bo():  # admin đổi version trên web (server.py, process khác): đếm chốt lại theo ngưỡng mới
-                self.decider = DecisionMaker(self.clf.threshold, config.CONFIRM_FRAMES, config.RESET_FRAMES)
+                self.decider = self._bo_chot()
                 with self.lock:
                     self.state["threshold"] = self.clf.threshold
             t0 = time.perf_counter()
@@ -127,10 +131,11 @@ class DemoApp:
 
     def _update_state(self, top, d, infer_ms):
         label, conf = top[0]
+        mon = [dish(lb, c) for lb, c in top if lb not in self.decider.not_dish]  # nhóm không phải món ăn: không hiện như món
         with self.lock:
             s = self.state
-            s["current"] = dish(label, conf)
-            s["top3"] = [dish(lb, c) for lb, c in top[:3]]
+            s["current"] = mon[0] if mon and label not in self.decider.not_dish else None
+            s["top3"] = mon[:3]
             s["streak"] = d.streak
             s["infer_ms"] = round(infer_ms, 1)
             if d.just_confirmed:
@@ -141,7 +146,7 @@ class DemoApp:
                 s["confirmed"] = None
             if d.confirmed:
                 s["status"] = "confirmed"
-            elif conf >= self.decider.threshold:
+            elif d.streak:
                 s["status"] = "confirming"
             else:
                 s["status"] = "none"

@@ -42,6 +42,7 @@ class _State:
     version: int
     threshold: float
     backbone: str | None      # hash backbone đang nạp
+    not_dish: frozenset = frozenset()  # nhãn không phải món ăn: decision.py không chốt
 
     def features(self, x):
         """Ảnh đã tiền xử lý (n, 3, 224, 224) -> đặc trưng (n, 2048) float32. Chỉ có ở model 2 khúc."""
@@ -95,7 +96,8 @@ class Classifier:
             s = self._make_session(backbone_path)
             self._backbone_cache[h] = (s, s.get_inputs()[0].name)
         session, input_name = self._backbone_cache[h]
-        return _State(session, input_name, W, b, labels, int(version), threshold, h)
+        not_dish = frozenset(x["label"] for x in self.store.info(version)["labels"] if x.get("not_dish"))
+        return _State(session, input_name, W, b, labels, int(version), threshold, h, not_dish)
 
     def reload(self, version):
         """Nạp version khác (rollback / version vừa train). Lỗi thì giữ nguyên version đang chạy và ném lỗi.
@@ -133,6 +135,10 @@ class Classifier:
     @property
     def labels(self):
         return list(self._state.labels)
+
+    @property
+    def not_dish(self):
+        return self._state.not_dish
 
     @property
     def can_train(self):

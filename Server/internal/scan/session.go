@@ -216,17 +216,20 @@ func (s *Sessions) Frame(c *gin.Context) {
 	}
 	preds := prediction.Predictions
 	sort.SliceStable(preds, func(i, j int) bool { return preds[i].Confidence > preds[j].Confidence })
-	streak, result := ps.dec.update(preds)
-
-	// threshold: ngưỡng AI gửi kèm khung này (khung chốt dùng đúng ngưỡng đó), app vẽ vạch ngưỡng không ghi cứng
-	out := gin.H{"status": ps.status, "streak": streak, "top": nil, "scan": nil, "threshold": ps.dec.threshold}
+	var top any
 	if len(preds) > 0 {
 		if byCode, err := s.h.svc.foods.FoodsByCode(); err == nil {
-			if f, ok := byCode[food.CanonicalLabel(preds[0].Label)]; ok {
-				out["top"] = gin.H{"food_id": f.FoodID, "food_name": f.Name, "confidence": preds[0].Confidence}
+			if f, ok := byCode[food.CanonicalLabel(preds[0].Label)]; ok && f.NotDish {
+				preds = nil // nhóm không phải món ăn đứng đầu: tính như khung dưới ngưỡng, app không nhận tên nhóm
+			} else if ok {
+				top = gin.H{"food_id": f.FoodID, "food_name": f.Name, "confidence": preds[0].Confidence}
 			}
 		}
 	}
+	streak, result := ps.dec.update(preds)
+
+	// threshold: ngưỡng AI gửi kèm khung này (khung chốt dùng đúng ngưỡng đó), app vẽ vạch ngưỡng không ghi cứng
+	out := gin.H{"status": ps.status, "streak": streak, "top": top, "scan": nil, "threshold": ps.dec.threshold}
 	if result != nil {
 		res, ok := s.save(c, userID, data, result, uint(streak), ps.startedAt, prediction.ModelMetadata)
 		if !ok {

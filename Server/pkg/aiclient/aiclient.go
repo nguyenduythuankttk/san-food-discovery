@@ -203,9 +203,10 @@ func (c *Client) Frame(ctx context.Context, deviceID uint, jpeg []byte) (*FrameR
 }
 
 type TrainingFood struct {
-	FoodID uint   `json:"food_id"`
-	Label  string `json:"label"`
-	Name   string `json:"name"`
+	FoodID  uint   `json:"food_id"`
+	Label   string `json:"label"`
+	Name    string `json:"name"`
+	NotDish bool   `json:"not_dish,omitempty"` // nhóm không phải món ăn: AI học nhưng máy quét không chốt
 }
 
 type TrainingFoodScore struct {

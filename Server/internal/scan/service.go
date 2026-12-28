@@ -166,9 +166,18 @@ func recognized(results []ScanResult, threshold float64) bool {
 	return false
 }
 
+// toResponse: nhóm không phải món ăn (foods.not_dish) bị bỏ ở đây, DB vẫn lưu đúng những gì AI trả. Món còn lại giữ hạng AI, nên nhóm
+// này đứng đầu thì lượt không còn hạng 1, tức "Chưa rõ". Theo dấu tick hiện tại: lượt lưu trước khi admin tick cũng đúng.
 func (svc *Service) toResponse(s *Scan, foods map[uint]*food.Food) Response {
-	results := make([]ResultItem, len(s.ScanResults))
-	for i, r := range s.ScanResults {
+	notDish := func(id uint) bool { return foods[id] != nil && foods[id].NotDish }
+	dishes := make([]ScanResult, 0, len(s.ScanResults))
+	for _, r := range s.ScanResults {
+		if !notDish(r.FoodID) {
+			dishes = append(dishes, r)
+		}
+	}
+	results := make([]ResultItem, len(dishes))
+	for i, r := range dishes {
 		results[i] = ResultItem{
 			Rank:       r.Rank,
 			FoodID:     r.FoodID,
@@ -179,15 +188,19 @@ func (svc *Service) toResponse(s *Scan, foods map[uint]*food.Food) Response {
 		}
 	}
 	threshold := EffectiveThreshold(s.Threshold, svc.minConfidence)
-	recognized := recognized(s.ScanResults, threshold)
+	recognized := recognized(dishes, threshold)
+	confirmedID, confirmedAt := s.ConfirmedFoodID, s.ConfirmedAt
+	if confirmedID != nil && notDish(*confirmedID) { // người dùng chọn nhóm này trước khi admin tick
+		confirmedID, confirmedAt, recognized = nil, nil, false
+	}
 	// food: món đã xác nhận; chưa xác nhận thì món hạng 1 khi nhận diện được; còn lại null
 	var brief *food.Brief
-	if s.ConfirmedFoodID != nil {
-		if f := foods[*s.ConfirmedFoodID]; f != nil {
+	if confirmedID != nil {
+		if f := foods[*confirmedID]; f != nil {
 			brief = f.Brief()
 		}
 	} else if recognized {
-		for _, r := range s.ScanResults {
+		for _, r := range dishes {
 			if f := foods[r.FoodID]; r.Rank == 1 && f != nil {
 				brief = f.Brief()
 			}
@@ -202,8 +215,8 @@ func (svc *Service) toResponse(s *Scan, foods map[uint]*food.Food) Response {
 		Source:          s.Source,
 		Latitude:        s.Latitude,
 		Longitude:       s.Longitude,
-		ConfirmedFoodID: s.ConfirmedFoodID,
-		ConfirmedAt:     s.ConfirmedAt,
+		ConfirmedFoodID: confirmedID,
+		ConfirmedAt:     confirmedAt,
 		CreatedAt:       s.CreatedAt,
 		Recognized:      recognized,
 		CatalogMismatch: s.CatalogMismatch,
@@ -315,7 +328,7 @@ func (s *Service) Confirm(id uint, userID uuid.UUID, req *ConfirmRequest) (*Resp
 	if _, err := s.findVisible(id, userID); err != nil {
 		return nil, err
 	}
-	ok, err := s.foods.FoodExist(req.FoodID)
+	ok, err := s.foods.DishExist(req.FoodID)
 	if err != nil {
 		return nil, err
 	}

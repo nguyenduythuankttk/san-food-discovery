@@ -50,7 +50,7 @@ function draw(food) {
       title: food.name,
       // món trong 30 lớp: sticker vẽ tay trong khung tem như app (spec 1.7); món khác: ảnh bìa
       media: foodStamp(food.label, food.name, 'mx-auto my-3 w-44 sm:w-52') ?? (food.images?.[0] && heroPhoto(food.images[0], `Ảnh bìa của ${food.name}`)),
-      meta: h`${badge(`#${food.food_id}`, 'neutral', 'bg-surface/70 tabular')}${badge(food.label, 'primary', 'bg-surface/70 font-mono')}${metaBadges(food)}`,
+      meta: h`${badge(`#${food.food_id}`, 'neutral', 'bg-surface/70 tabular')}${badge(food.label, 'primary', 'bg-surface/70 font-mono')}${food.not_dish && badge('Không phải món', 'warning', 'bg-surface/70')}${metaBadges(food)}`,
       lede: food.description?.trim() && h`<p class="line-clamp-3 whitespace-pre-line">${food.description}</p>`,
       facts: [
         { label: 'Từ khoá tìm kiếm', value: keywords, sub: keywords ? '' : 'Chưa có từ khoá' },
@@ -81,6 +81,7 @@ function draw(food) {
         const oldKeys = food.search_key ?? []
         if (v.search_key.length !== oldKeys.length || v.search_key.some((k, i) => k !== oldKeys[i])) patch.search_key = v.search_key
         if (v.description !== (food.description ?? '').trim()) patch.description = v.description
+        if (v.not_dish !== !!food.not_dish) patch.not_dish = v.not_dish
         if (!Object.keys(patch).length) {
           toast('Không có thay đổi nào', 'info')
         } else {

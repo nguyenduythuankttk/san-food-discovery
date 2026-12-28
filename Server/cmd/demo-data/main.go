@@ -152,6 +152,7 @@ func check(db *gorm.DB, lat, lng, radiusM float64) ([]foodCheck, error) {
 		FROM foods f
 		LEFT JOIN menus m ON m.food_id = f.food_id AND m.is_available = ?
 		LEFT JOIN stores s ON s.store_id = m.store_id
+		WHERE NOT f.not_dish
 		ORDER BY f.label, s.store_id`, true).Scan(&rows).Error
 	if err != nil {
 		return nil, err
