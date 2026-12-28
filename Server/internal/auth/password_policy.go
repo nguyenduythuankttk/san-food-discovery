@@ -35,7 +35,11 @@ var (
 //go:embed common_passwords.txt
 var commonPasswordFile string
 
-var commonPasswords = strings.Split(strings.TrimSpace(commonPasswordFile), "\n")
+var commonPasswords = passwordList(commonPasswordFile)
+
+// passwordList: mỗi dòng 1 mật khẩu. Dùng Fields, không Split theo "\n": git trên Windows lấy file về thành CRLF,
+// còn sót "\r" cuối dòng thì không khớp mật khẩu nào.
+func passwordList(file string) []string { return strings.Fields(file) }
 
 // từ dễ đoán khi chỉ thêm số hoặc ký tự vào: "matkhau123", "SanFood@2026"
 var weakWords = []string{"password", "matkhau", "quenmatkhau", "admin", "administrator", "superadmin", "quantri",
