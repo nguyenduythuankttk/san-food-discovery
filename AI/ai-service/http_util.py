@@ -9,6 +9,8 @@ import os
 import socket
 import sys
 import threading
+import time
+from collections import deque
 from http.server import ThreadingHTTPServer
 
 
@@ -16,9 +18,12 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
     request_queue_size = 16
     max_workers = 32
     connection_timeout = 10
+    max_closing = 64
+    closing_timeout = 1
 
     def __init__(self, *args, **kwargs):
         self._slots = threading.BoundedSemaphore(self.max_workers)
+        self._closing = deque()  # (lúc trả lời xong, kết nối): luồng nào cũng thêm được, chỉ vòng nhận kết nối lấy ra
         super().__init__(*args, **kwargs)
 
     def get_request(self):
@@ -44,6 +49,23 @@ class ExclusiveHTTPServer(ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self._slots.release()
+
+    def shutdown_request(self, request):
+        """Trả lời xong chỉ báo hết, để service_actions đóng sau. Đóng ngay lúc phía gọi còn gửi ảnh (503, 401, 413 trả trước
+        khi đọc ảnh) thì trên Windows phía gọi mất luôn câu trả lời (WinError 10053, RFC 9112 mục 9.6): Go không biết AI bận
+        hay sai khoá."""
+        try:
+            request.shutdown(socket.SHUT_WR)
+        except OSError:  # phía gọi đã ngắt trước
+            self.close_request(request)
+            return
+        self._closing.append((time.monotonic(), request))
+
+    def service_actions(self):
+        """Đóng các kết nối đã chờ đủ lâu. Chạy ngay trong vòng nhận kết nối (ít nhất 2 lần/giây) nên không được chờ gì ở đây."""
+        while self._closing and (len(self._closing) > self.max_closing
+                                 or time.monotonic() - self._closing[0][0] > self.closing_timeout):
+            self.close_request(self._closing.popleft()[1])
 
     if os.name == "nt":
         allow_reuse_address = False
