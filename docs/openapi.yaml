@@ -151,15 +151,29 @@ paths:
     post:
       tags: ["Quản trị: huấn luyện AI"]
       summary: "Bắt đầu train lại model"
-      description: "Gửi yêu cầu với body rỗng. Go bổ sung danh sách món có label (mã chuẩn, xem `FoodCreate.label`). Timeout, mất kết nối hoặc 5xx: giữ job_id ở Pending, trả 201 và GET đối soát; AI trả 4xx rõ ràng: giữ lịch sử Failed. GET gặp lỗi kết nối tạm thời giữ trạng thái gần nhất; Pending chưa được AI xác nhận có khoảng chờ 60 giây trước khi coi 404 là thất bại. Câu Go tự ghi vào `error` của lượt là tiếng Việt; câu do AI gửi giữ nguyên."
+      description: "Body tuỳ chọn, rỗng = `head`. `head` chỉ học lớp cuối trên máy chủ AI (vài chục giây). `full` học lại từ toàn bộ ảnh trên Kaggle (khoảng 2 giờ, tính cả xếp hàng chờ GPU): AI gửi model đang dùng và ảnh huấn luyện lên tài khoản Kaggle đã đăng nhập trên máy chủ AI, ở chế độ riêng tư. Go bổ sung danh sách món có label (mã chuẩn, xem `FoodCreate.label`). Timeout, mất kết nối hoặc 5xx: giữ job_id ở Pending, trả 201 và GET đối soát; AI trả 4xx rõ ràng: giữ lịch sử Failed. GET gặp lỗi kết nối tạm thời giữ trạng thái gần nhất; Pending chưa được AI xác nhận có khoảng chờ 60 giây trước khi coi 404 là thất bại. Câu Go tự ghi vào `error` của lượt là tiếng Việt; câu do AI gửi giữ nguyên."
       security:
         - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                mode: {type: string, enum: [head, full], default: head}
       responses:
         "201":
           description: "Lượt train đã được tạo."
           content:
             application/json:
               schema: {$ref: "#/components/schemas/TrainingJob"}
+        "400":
+          description: "`mode` khác `head` / `full`, hoặc body không phải JSON."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
         "401":
           "$ref": "#/components/responses/Unauthorized"
         "403":
@@ -186,6 +200,56 @@ paths:
                 "$ref": "#/components/schemas/Error"
           x-error-messages:
             - "ai service unavailable"
+  /api/v1/admin/training-jobs/{id}/cancel:
+    post:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Dừng lượt train đang chạy"
+      description: "AI dừng chờ và giữ model đang dùng, lượt thành Failed cùng câu giải thích trong `error`. Kaggle không có lệnh dừng từ xa: phần đã giao vẫn chạy tới khi xong, muốn dừng hẳn thì mở `kaggle_url`. Lượt `head` (vài chục giây) không dừng giữa chừng: trả trạng thái lúc đó. Lượt đã kết thúc thì trả nguyên lượt đó."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: "Lượt train sau khi yêu cầu dừng."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TrainingJob"}
+        "400":
+          description: "Tham số không hợp lệ: `invalid id`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          description: "`training job not found`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+          x-error-messages:
+            - "training job not found"
+        "500":
+          description: "Lỗi cơ sở dữ liệu hoặc lỗi nội bộ."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: "AI không trả lời nên chưa chắc đã dừng, lượt giữ nguyên trạng thái: `ai service unavailable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   /api/v1/admin/foods/{id}/training-samples:
     get:
       tags: ["Quản trị: huấn luyện AI"]
@@ -10282,14 +10346,17 @@ components:
         test_images: {type: integer, nullable: true}
     TrainingJob:
       type: object
-      required: [job_id, status, created_at, finished_at, version, error, skipped, metrics]
+      required: [job_id, mode, status, created_at, finished_at, version, error, progress, kaggle_url, skipped, metrics]
       properties:
         job_id: {type: integer}
+        mode: {type: string, enum: [head, full], description: "`head` = học lớp cuối trên máy chủ AI; `full` = học lại từ toàn bộ ảnh trên Kaggle."}
         status: {type: string, enum: [Pending, Running, Done, Failed]}
         created_at: {type: string, format: date-time}
         finished_at: {type: string, format: date-time, nullable: true}
         version: {type: integer, nullable: true}
         error: {type: string, nullable: true}
+        progress: {type: string, nullable: true, description: "Câu tiến độ tiếng Việt của AI khi lượt đang chạy (hiện chỉ lượt `full` có), null khi chưa có hoặc đã xong.", example: "Kaggle đang train, xong vòng 3/10"}
+        kaggle_url: {type: string, nullable: true, description: "Trang của lượt trên Kaggle (chỉ lượt `full`)."}
         skipped:
           type: array
           items: {$ref: "#/components/schemas/TrainingSkippedFood"}
@@ -10313,6 +10380,15 @@ components:
         foods:
           type: array
           items: {$ref: "#/components/schemas/TrainingFoodScore"}
+        base_top1_before: {type: number, description: "Chỉ lượt `full`: điểm 30 món gốc của model đang dùng trước lượt này, đo trên cùng ảnh với `base_top1`."}
+        added_base:
+          type: object
+          description: "Chỉ lượt `full` và khi admin đã thêm ảnh cho món gốc: điểm trước / sau trên các ảnh kiểm tra thêm đó."
+          required: [images, top1_before, top1]
+          properties:
+            images: {type: integer}
+            top1_before: {type: number}
+            top1: {type: number}
     TrainingSamples:
       type: object
       required: [food_id, count, groups, min_images, min_groups, samples]

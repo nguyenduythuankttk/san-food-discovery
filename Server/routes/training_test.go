@@ -20,6 +20,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/nguyenduythuankttk/PBL4/server/config"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/audit"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/training"
@@ -357,6 +358,130 @@ func TestTrainingJobs(t *testing.T) {
 	}
 	if jobs = list(); len(jobs) != 4 || jobs[0].JobID != pending.JobID || jobs[0].Status != training.Running || jobs[1].Status != training.Failed || starts.Load() != 4 {
 		t.Fatalf("doi soat: %+v", jobs)
+	}
+}
+
+// Train toàn bộ ảnh trên Kaggle: mode đi tới AI, tiến độ + link Kaggle đi tới web, huỷ được giữa chừng.
+func TestTrainingFullMode(t *testing.T) {
+	const page = "https://www.kaggle.com/code/ai-do/san-train-toan-bo"
+	var modes []string
+	var cancels atomic.Int32
+	var aiDown, lost atomic.Bool
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if aiDown.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "POST /train":
+			var in struct {
+				JobID uint   `json:"job_id"`
+				Mode  string `json:"mode"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+				t.Error(err)
+			}
+			modes = append(modes, in.Mode)
+			w.WriteHeader(201)
+			fmt.Fprintf(w, `{"job_id":%d,"status":"Running","mode":%q,"progress":null,"kaggle_url":null,"skipped":[]}`, in.JobID, in.Mode)
+		case "GET /train/1", "GET /train/3":
+			fmt.Fprintf(w, `{"job_id":%s,"status":"Running","progress":"Kaggle đang train, xong vòng 3/10","kaggle_url":%q,"skipped":[]}`, r.URL.Path[len("/train/"):], page)
+		case "POST /train/1/cancel":
+			cancels.Add(1)
+			fmt.Fprintf(w, `{"job_id":1,"status":"Failed","error":"Đã dừng lượt này","finished_at":"2026-12-28T11:00:00+07:00","progress":null,"kaggle_url":%q,"skipped":[]}`, page)
+		case "GET /train/2":
+			fmt.Fprintf(w, `{"job_id":2,"status":"Done","version":2,"finished_at":"2026-12-28T12:00:00+07:00","progress":null,"kaggle_url":%q,"skipped":[],
+				"metrics":{"base_top1":0.891,"base_top1_before":0.873,"foods":[],"added_base":{"images":40,"top1_before":0.6,"top1":0.85}}}`, page)
+		case "POST /train/3/cancel":
+			if !lost.Load() {
+				t.Error("huỷ lượt 3 quá sớm")
+			}
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"error":"training job not found"}`)
+		default:
+			t.Errorf("request AI ngoài dự kiến: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(500)
+		}
+	}))
+	defer ai.Close()
+	f := newTrainingFixture(t, ai.URL)
+	if err := f.db.AutoMigrate(&audit.Entry{}); err != nil {
+		t.Fatal(err)
+	}
+	create := func(body string) *httptest.ResponseRecorder {
+		return f.call("admin", "POST", "/training-jobs", strings.NewReader(body), "application/json")
+	}
+	cancel := func(role string, id int) *httptest.ResponseRecorder {
+		return f.call(role, "POST", fmt.Sprintf("/training-jobs/%d/cancel", id), nil, "")
+	}
+	newest := func() training.TrainingJob {
+		return trainingJSON[[]training.TrainingJob](t, f.call("admin", "GET", "/training-jobs", nil, ""), 200)[0]
+	}
+
+	// mode lạ, body hỏng: không tạo lượt, không gọi AI
+	trainingError(t, create(`{"mode":"all"}`), 400, "Key: 'Mode' Error:Field validation for 'Mode' failed on the 'oneof' tag")
+	if rec := create(`{"mode":`); rec.Code != 400 {
+		t.Fatalf("body hỏng: %d %s", rec.Code, rec.Body)
+	}
+	if modes != nil {
+		t.Fatalf("AI đã nhận lệnh từ request hỏng: %v", modes)
+	}
+
+	if job := trainingJSON[training.TrainingJob](t, create(`{"mode":"full"}`), 201); job.Mode != "full" || job.Status != training.Running || job.Progress != nil {
+		t.Fatalf("lượt mới: %+v", job)
+	}
+	if job := newest(); job.Mode != "full" || job.Progress == nil || *job.Progress != "Kaggle đang train, xong vòng 3/10" || job.KaggleURL == nil || *job.KaggleURL != page {
+		t.Fatalf("đang chạy: %+v", job)
+	}
+	var saved training.TrainingJob // tiến độ nằm trong DB: AI mất kết nối tạm thời thì web vẫn hiện câu gần nhất
+	if err := f.db.First(&saved, 1).Error; err != nil || saved.Progress == nil || saved.KaggleURL == nil {
+		t.Fatalf("lượt đang chạy trong DB: %+v, %v", saved, err)
+	}
+	var entry audit.Entry // nhật ký quản trị phân biệt được lượt gửi ảnh ra Kaggle
+	if err := f.db.Order("entry_id DESC").First(&entry).Error; err != nil || entry.Detail != "cách train: full" {
+		t.Fatalf("nhật ký: %+v, %v", entry, err)
+	}
+
+	trainingError(t, cancel("user", 1), 403, "forbidden")
+	trainingError(t, cancel("admin", 9), 404, "training job not found")
+	aiDown.Store(true) // AI không trả lời thì chưa chắc đã dừng: báo lỗi, lượt vẫn đang chạy
+	trainingError(t, cancel("admin", 1), 503, "ai service unavailable")
+	aiDown.Store(false)
+	if job := newest(); job.Status != training.Running {
+		t.Fatalf("huỷ hụt mà lượt đã đổi: %+v", job)
+	}
+	for range 2 { // lần 2: lượt đã kết thúc, trả nguyên lượt đó và không gọi AI nữa
+		job := trainingJSON[training.TrainingJob](t, cancel("admin", 1), 200)
+		if job.Status != training.Failed || job.Error == nil || *job.Error != "Đã dừng lượt này" || job.FinishedAt == nil || job.Progress != nil || job.KaggleURL == nil {
+			t.Fatalf("huỷ: %+v", job)
+		}
+	}
+	if cancels.Load() != 1 {
+		t.Fatalf("AI nhận %d lệnh huỷ, muốn 1", cancels.Load())
+	}
+
+	// số đo riêng của cách train toàn bộ ảnh đi nguyên tới web
+	trainingJSON[training.TrainingJob](t, create(`{"mode":"full"}`), 201)
+	job := newest()
+	if m := job.Metrics; job.Status != training.Done || m == nil || m.BaseTop1Before == nil || *m.BaseTop1Before != 0.873 ||
+		m.AddedBase == nil || *m.AddedBase != (aiclient.TrainingAddedBase{Images: 40, Top1Before: 0.6, Top1: 0.85}) {
+		t.Fatalf("lượt xong: %+v", job)
+	}
+
+	// body rỗng = cách nhanh như trước; AI không còn lượt cần huỷ (vừa khởi động lại) thì ghi Failed, không treo mãi
+	if job := trainingJSON[training.TrainingJob](t, create(""), 201); job.Mode != "head" {
+		t.Fatalf("body rỗng: %+v", job)
+	}
+	if job := newest(); job.JobID != 3 || job.Progress == nil {
+		t.Fatalf("lượt 3: %+v", job)
+	}
+	lost.Store(true)
+	if job := trainingJSON[training.TrainingJob](t, cancel("admin", 3), 200); job.Status != training.Failed || job.Progress != nil ||
+		job.Error == nil || *job.Error != "AI khởi động lại giữa lượt, bấm Train lại" {
+		t.Fatalf("AI mất lượt: %+v", job)
+	}
+	if fmt.Sprint(modes) != "[full full head]" {
+		t.Fatalf("mode tới AI: %v", modes)
 	}
 }
 

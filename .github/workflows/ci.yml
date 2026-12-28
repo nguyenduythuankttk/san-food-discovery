@@ -150,6 +150,10 @@ jobs:
       - run: python test_decision.py
       - run: python test_train_flow.py
       - run: python test_train_head.py
+      # Kaggle giả: không cần tài khoản, mạng hay gói kaggle. Phần chạy PyTorch của kaggle_train.py tự bỏ qua khi không có torch
+      - run: python test_kaggle_cli.py
+      - run: python test_train_kaggle.py
+      - run: python test_kaggle_train.py
 
   web:
     name: Web admin (lint + build)

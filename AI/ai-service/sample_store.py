@@ -4,6 +4,8 @@
   <sha1>.jpg     ảnh đã thu cạnh ngắn 320px, JPEG q90 (model chỉ nhìn 256px rồi cắt 224: 320px là đủ, ~27 KB/ảnh)
   index.jsonl    mỗi dòng 1 ảnh: sha1, group, source (folder|video|kiosk|scan|cli), created_at, split (train|val|test|null)
   feats.npz      đặc trưng float16 theo sha1: sha1 (n,), feat (n, 2048), aug (n,) 0 = bản gốc, k > 0 = bản tăng cường thứ k
+  feats-<hash>.npz  như trên, tính bằng backbone train lại (model_store.duoi_dac_trung). Mỗi backbone 1 file; ảnh thêm lúc
+                 chạy backbone khác thì tính bù từ .jpg khi cần
   meta.json      {"label": "tau_hu"}  mã món (ghi lúc thêm ảnh đầu tiên)
 
 Thêm ảnh: thu về 320px -> sha1 trùng thì bỏ (duplicate) -> tính đặc trưng -> giống ảnh đã có (cosine > 0.98) thì bỏ
@@ -18,6 +20,7 @@ Nhóm đã được dùng cho 1 version thì giữ nguyên tập (khoa_tap); th�
 Đặc trưng / ảnh .jpg có sha1 không nằm trong index.jsonl (lần ghi trước hỏng giữa feats.npz và index.jsonl) là "mồ côi":
 bỏ qua khi kiểm trùng, xoá ở lần ghi sau.
 """
+import copy
 import hashlib
 import io
 import json
@@ -138,19 +141,29 @@ def _ly_do(groups, split, cfg):
 
 
 class SampleStore:
-    def __init__(self, data_dir, cfg, featurize=None, augment=None):
-        """featurize(list[BGR]) -> (n, 2048) float32: đặc trưng ảnh bằng backbone version đang chạy.
-        None = chưa có model 2 khúc (thêm ảnh báo lỗi; vẫn đọc / xoá được).
+    def __init__(self, data_dir, cfg, dang_chay=None, augment=None):
+        """dang_chay() -> (đuôi file đặc trưng, featurize(list[BGR]) -> (n, 2048) float32) của backbone version đang chạy
+        (train_api.dang_chay). None = chưa có model 2 khúc (thêm ảnh báo lỗi; vẫn đọc / xoá được).
         augment(bgr, sha1) -> list BGR: tăng cường mặc định khi thêm ảnh (tang_cuong.bo_tang_cuong), None = không."""
         self.root = Path(data_dir) / "samples"
         self.cfg = cfg
-        self.featurize = featurize
+        self.dang_chay = dang_chay
         self.augment = augment
         self._lock = threading.Lock()
 
     # ---------- đường dẫn / đọc ----------
     def dir(self, food_id):
         return self.root / str(int(food_id))
+
+    def foods(self):
+        """food_id mọi món có thư mục trong kho."""
+        return sorted(int(p.name) for p in self.root.glob("*") if p.name.isdigit()) if self.root.is_dir() else []
+
+    def loc(self, giu):
+        """Bản CHỈ ĐỌC của kho, chỉ thấy ảnh có giu(dòng index.jsonl) = True: đếm ảnh, chia tập, ready đều theo phần đó."""
+        kho = copy.copy(self)
+        kho.index = lambda food_id: [r for r in self.index(food_id) if giu(r)]
+        return kho
 
     def index(self, food_id):
         p = self.dir(food_id) / "index.jsonl"
@@ -162,9 +175,11 @@ class SampleStore:
         p = self.dir(food_id) / "meta.json"
         return json.loads(doc_text(p)).get("label") if p.is_file() else None
 
-    def feats(self, food_id):
-        """(sha1 (n,), feat (n, D) float16, aug (n,)) hoặc mảng rỗng."""
-        p = self.dir(food_id) / "feats.npz"
+    def feats(self, food_id, duoi=None):
+        """(sha1 (n,), feat (n, D) float16, aug (n,)) đã lưu của backbone `duoi` (None: đang chạy), hoặc mảng rỗng."""
+        if duoi is None:
+            duoi = self.dang_chay()[0] if self.dang_chay else ""
+        p = self.dir(food_id) / f"feats{duoi}.npz"
         if not p.is_file():
             return np.array([], dtype="<U40"), np.zeros((0, 0), np.float16), np.zeros(0, np.int8)
         z = doc_npz(p)
@@ -214,18 +229,61 @@ class SampleStore:
         tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         thay_file(tmp, p)
 
-    def _write_feats(self, food_id, sha1, feat, aug):
-        p = self.dir(food_id) / "feats.npz"
+    def _write_feats(self, food_id, duoi, sha1, feat, aug):
+        p = self.dir(food_id) / f"feats{duoi}.npz"
         tmp = file_tam(p, ".npz")  # np.savez tự thêm ".npz" nếu thiếu -> giữ đuôi .npz
         np.savez(tmp, sha1=np.asarray(sha1, dtype="<U40"), feat=np.asarray(feat, np.float16), aug=np.asarray(aug, np.int8))
         thay_file(tmp, p)
 
-    def _feats_trong_index(self, food_id, rows):
+    def _feats_trong_index(self, food_id, rows, duoi):
         """feats() chỉ giữ dòng có sha1 trong index.jsonl: dòng mồ côi (ghi feats.npz xong thì hỏng trước khi kịp ghi
         index.jsonl) không được coi là ảnh đã có (không thì thêm lại đúng ảnh đó luôn bị báo gần trùng)."""
-        sha_all, feat_all, aug_all = self.feats(food_id)
+        sha_all, feat_all, aug_all = self.feats(food_id, duoi)
         m = np.isin(sha_all, [r["sha1"] for r in rows])
         return sha_all[m], feat_all[m], aug_all[m]
+
+    def _tinh_bu(self, food_id, rows, duoi, featurize, tang_cuong=True):
+        """[(sha1, đặc trưng, aug)] còn thiếu trong file của backbone `duoi`, tính từ .jpg đã lưu, KHÔNG ghi. Ảnh có mấy bản
+        tăng cường thì xem ở file của các backbone khác. tang_cuong=False: chỉ bản gốc (web không chờ được lâu)."""
+        trong = {r["sha1"] for r in rows}
+        can = {(s, 0) for s in trong}
+        if tang_cuong and self.augment:
+            for p in self.dir(food_id).glob("feats*.npz"):
+                z = doc_npz(p)
+                can |= {(s, a) for s, a in zip(z["sha1"].tolist(), z["aug"].tolist()) if s in trong}
+        sha_all, _, aug_all = self.feats(food_id, duoi)
+        thieu = {}
+        for s, a in sorted(can - set(zip(sha_all.tolist(), aug_all.tolist()))):
+            thieu.setdefault(s, []).append(a)
+        out = []
+        for s, ban in thieu.items():
+            p = self.image_path(food_id, s)
+            if p is None:
+                continue
+            goc = doc_anh(p.read_bytes())
+            anh = [goc, *(self.augment(goc, s) if any(ban) else [])]
+            ban = [a for a in ban if a < len(anh)]
+            out += [(s, np.asarray(f, np.float16), a) for a, f in zip(ban, featurize([anh[a] for a in ban]))]
+        return out
+
+    def bu_dac_trung(self, food_id, backbone=None):
+        """Tính đủ đặc trưng mọi ảnh của món theo 1 backbone (đuôi, featurize) rồi lưu; None = backbone đang chạy."""
+        duoi, featurize = backbone or self.dang_chay()
+        moi = self._tinh_bu(food_id, self.index(food_id), duoi, featurize)  # tính ngoài khoá: có thể lâu cả phút
+        if not moi:
+            return
+        with self._lock:
+            rows = self.index(food_id)
+            sha_all, feat_all, aug_all = map(list, self._feats_trong_index(food_id, rows, duoi))
+            bo = {r["sha1"] for r in rows}
+            da = set(zip(sha_all, aug_all))
+            for s, f, a in moi:
+                if s in bo and (s, a) not in da:
+                    sha_all.append(s)
+                    feat_all.append(f)
+                    aug_all.append(a)
+            if feat_all:
+                self._write_feats(food_id, duoi, sha_all, np.stack(feat_all), aug_all)
 
     def _xoa_jpg_mo_coi(self, food_id, rows):
         giu = {r["sha1"] for r in rows}
@@ -238,7 +296,7 @@ class SampleStore:
         (cách A); None = dùng self.augment, False = chỉ bản gốc. Trả {"added", "duplicate", "near_duplicate", "invalid",
         "count", "groups"}."""
         augment = self.augment if augment is None else (augment or None)
-        if self.featurize is None:
+        if self.dang_chay is None:
             raise RuntimeError("chưa có model 2 khúc: không tính được đặc trưng (chạy AI/tools/tach_model.py)")
         if source not in SOURCES:
             raise ValueError(f"source phải là 1 trong {sorted(SOURCES)}")
@@ -248,10 +306,14 @@ class SampleStore:
             d.mkdir(parents=True, exist_ok=True)
             if label and not (d / "meta.json").is_file():
                 (d / "meta.json").write_text(json.dumps({"label": label}, ensure_ascii=False), encoding="utf-8")
+            duoi, featurize = self.dang_chay()
             rows = self.index(food_id)
             seen = {r["sha1"] for r in rows}
-            sha_all, feat_all, aug_all = self._feats_trong_index(food_id, rows)
-            sha_all, feat_all, aug_all = list(sha_all), list(feat_all), list(aug_all)
+            sha_all, feat_all, aug_all = map(list, self._feats_trong_index(food_id, rows, duoi))
+            for s, f, a in self._tinh_bu(food_id, rows, duoi, featurize, tang_cuong=False):
+                sha_all.append(s)
+                feat_all.append(f)
+                aug_all.append(a)
             # đặc trưng BẢN GỐC đã chuẩn hoá độ dài = 1: tích vô hướng với ảnh mới = cosine (để bỏ ảnh gần trùng)
             # (đổi sang float32 TRƯỚC khi tính độ dài: bình phương 2048 số float16 dễ vượt 65504 -> tràn số)
             orig = [_don_vi(f) for f, a in zip(feat_all, aug_all) if a == 0]
@@ -270,7 +332,7 @@ class SampleStore:
                 seen.add(sha1)
                 cands.append((sha1, jpg, doc_anh(jpg)))  # đặc trưng tính trên ĐÚNG ảnh 320px đã lưu
             # 2) đặc trưng bản gốc: 1 lô cho cả lượt (nhanh hơn nhiều so với từng ảnh)
-            feats0 = self.featurize([c[2] for c in cands]) if cands else []
+            feats0 = featurize([c[2] for c in cands]) if cands else []
             keep = []
             for (sha1, jpg, small), f in zip(cands, feats0):
                 fn = _don_vi(f)
@@ -282,7 +344,7 @@ class SampleStore:
             # 3) bản tăng cường của ảnh được giữ: 1 lô
             extras = [augment(small, sha1) if augment else [] for sha1, _, small, _ in keep]
             flat = [x for e in extras for x in e]
-            feats_aug = list(self.featurize(flat)) if flat else []
+            feats_aug = list(featurize(flat)) if flat else []
             i = 0
             for (sha1, jpg, _, f), e in zip(keep, extras):
                 (d / f"{sha1}.jpg").write_bytes(jpg)
@@ -295,24 +357,26 @@ class SampleStore:
                              "created_at": now_iso(), "split": None})
                 res["added"] += 1
             if res["added"]:
-                self._write_feats(food_id, sha_all, np.stack(feat_all), aug_all)
+                self._write_feats(food_id, duoi, sha_all, np.stack(feat_all), aug_all)
                 self._write_index(food_id, rows)
                 self._xoa_jpg_mo_coi(food_id, rows)
         g = self.groups(food_id)
         return {**res, "count": sum(n for n, _ in g.values()), "groups": len(g)}
 
     def delete(self, food_id, sha1):
-        """Xoá 1 ảnh (cả đặc trưng gốc + tăng cường). Trả False khi không có."""
+        """Xoá 1 ảnh (cả đặc trưng gốc + tăng cường, của mọi backbone). Trả False khi không có."""
         with self._lock:
             rows = self.index(food_id)
             keep = [r for r in rows if r["sha1"] != sha1]
             if len(keep) == len(rows):
                 return False
-            sha_all, feat_all, aug_all = self._feats_trong_index(food_id, keep)
-            if len(sha_all):
-                self._write_feats(food_id, sha_all, feat_all, aug_all)
-            else:
-                (self.dir(food_id) / "feats.npz").unlink(missing_ok=True)
+            for p in list(self.dir(food_id).glob("feats*.npz")):
+                duoi = p.stem[len("feats"):]
+                sha_all, feat_all, aug_all = self._feats_trong_index(food_id, keep, duoi)
+                if len(sha_all):
+                    self._write_feats(food_id, duoi, sha_all, feat_all, aug_all)
+                else:
+                    p.unlink(missing_ok=True)
             self._write_index(food_id, keep)
             self._xoa_jpg_mo_coi(food_id, keep)
             return True
@@ -327,7 +391,8 @@ class SampleStore:
             self._write_index(food_id, rows)
 
     def dataset(self, food_id, use_aug=True):
-        """Đặc trưng theo tập: {"train": (n, D) float32, "val": ..., "test": ...}. Val / test CHỈ bản gốc."""
+        """Đặc trưng theo tập (backbone đang chạy): {"train": (n, D) float32, "val": ..., "test": ...}. Val / test CHỈ bản gốc."""
+        self.bu_dac_trung(food_id)
         split = self.split(food_id)
         group_of = {r["sha1"]: r["group"] for r in self.index(food_id)}
         sha_all, feat_all, aug_all = self.feats(food_id)

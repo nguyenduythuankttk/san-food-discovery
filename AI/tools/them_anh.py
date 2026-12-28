@@ -16,7 +16,6 @@ import sys
 from pathlib import Path
 
 import cv2
-import numpy as np
 
 SERVICE = Path(__file__).resolve().parent.parent / "ai-service"
 sys.path.insert(0, str(SERVICE))
@@ -86,7 +85,8 @@ def main():
         sys.exit(f"chưa có model 2 khúc: {clf.split_error}")
     prep = Preprocessor(config.MODEL_DIR / "preprocess.json")
     from tang_cuong import bo_tang_cuong
-    store = SampleStore(config.AI_DATA_DIR, config, featurize=lambda bgrs: clf.features(np.concatenate([prep(b) for b in bgrs])),
+    from train_api import dang_chay
+    store = SampleStore(config.AI_DATA_DIR, config, dang_chay(clf, prep),
                         augment=bo_tang_cuong(0 if args.khong_tang_cuong else config.SO_BAN_TANG_CUONG))
     if store.label(args.food_id) is None and not args.label:
         sys.exit("lần thêm đầu cho món này phải có --label (mã món, vd tau_hu)")

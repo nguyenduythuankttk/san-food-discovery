@@ -59,6 +59,22 @@ HEAD_L2 = 1e-4
 HEAD_SO_VONG = 300      # tối đa
 HEAD_DUNG_SOM = 20      # top-1 val không tăng ngần này vòng thì dừng
 
+# Train toàn bộ ảnh trên Kaggle (train_kaggle.py gửi việc, kaggle_train.py chạy trên Kaggle)
+KAGGLE_BO_ANH = "quandang/vietnamese-foods"        # 30VNFoods, giấy phép CC BY-NC-SA 4.0: chỉ dùng phi thương mại
+KAGGLE_SO_ANH_GOC = {"train": 17581, "val": 2515}  # khác số này = bộ ảnh trên Kaggle đã đổi: dừng, không so nhầm điểm
+KAGGLE_MAY = "NvidiaTeslaT4"
+# Tốc độ học đo 27/12 trên 480 ảnh thật, bắt đầu từ model đang dùng: 3e-5 giảm loss nhanh nhất (0,98 -> 0,90), 1e-4 gần như
+# đứng yên (1,03 -> 1,03). Lượt đủ 10 vòng 27/12 (chỉ thêm 132 ảnh Tàu hũ): 30 món gốc 86,64 -> 87,48% trên 2.515 ảnh kiểm
+# tra, nhưng 85,35 -> 84,58% trên 3.250 ảnh từ nguồn khác. Thiếu ảnh mới thì train lại chưa làm AI nhận đúng hơn.
+KAGGLE_TRAIN = {"epoch": 10, "batch": 32, "lr": 3e-5, "lr_dau": 3e-5, "wd": 1e-4, "nhan_mem": 0.1, "seed": 42,
+                "han_giay": 3 * 3600, "toi_da_moi_mon": None, "anh_do_bn": 3200}
+KAGGLE_THU = {"epoch": 1, "toi_da_moi_mon": 20}    # python train_kaggle.py --thu
+KAGGLE_GIO_GPU_TOI_THIEU = 1.5
+KAGGLE_CHO_TOI_DA = 8 * 3600                       # giây, tính cả lúc xếp hàng
+KAGGLE_HOI_LAI, KAGGLE_NGHI_GUI, KAGGLE_NGHE_LOG = 30, 10, 10  # giây
+# Ảnh khách quét chỉ được gửi khi trang quyền riêng tư (Server/routes/privacy.html) đã ghi tên Kaggle.
+KAGGLE_GUI_ANH_SCAN = False
+
 # Gửi món đã chốt sang backend Go (reporter.py). Đọc từ biến môi trường, KHÔNG ghi key vào file này:
 #   PBL4_DEVICE_KEY = device key lấy ở web admin, mục "Thiết bị ESP" (trống = không gửi)
 GO_URL = os.environ.get("PBL4_GO_URL", "http://localhost:8080")

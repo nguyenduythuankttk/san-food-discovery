@@ -12,11 +12,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/food"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/aiclient"
+	"gorm.io/gorm"
 )
 
 const restartError = "AI khởi động lại giữa lượt, bấm Train lại"
 
-var errBusy = &aiclient.TrainingHTTPError{Status: http.StatusConflict, Message: "training already running"}
+var (
+	errBusy  = &aiclient.TrainingHTTPError{Status: http.StatusConflict, Message: "training already running"}
+	errNoJob = &aiclient.TrainingHTTPError{Status: http.StatusNotFound, Message: "training job not found"}
+)
 
 type Service struct {
 	repo *Repository
@@ -44,7 +48,7 @@ func (s *Service) Models(ctx context.Context) (aiclient.TrainingModels, error) {
 	return models, nil
 }
 
-func (s *Service) StartJob(ctx context.Context, startedBy uuid.UUID) (*TrainingJob, error) {
+func (s *Service) StartJob(ctx context.Context, startedBy uuid.UUID, mode string) (*TrainingJob, error) {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
 
@@ -61,6 +65,7 @@ func (s *Service) StartJob(ctx context.Context, startedBy uuid.UUID) (*TrainingJ
 	}
 	job := &TrainingJob{
 		StartedBy: startedBy,
+		Mode:      mode,
 		Status:    Pending,
 		Skipped:   []aiclient.TrainingSkippedFood{},
 	}
@@ -70,7 +75,7 @@ func (s *Service) StartJob(ctx context.Context, startedBy uuid.UUID) (*TrainingJ
 
 	// Lượt đã được ghi vào DB, nên hoàn tất việc gửi và cập nhật kể cả khi web ngắt kết nối.
 	ctx = context.WithoutCancel(ctx)
-	state, err := s.ai.Train(ctx, job.JobID, foods)
+	state, err := s.ai.Train(ctx, job.JobID, foods, mode)
 	if err == nil {
 		err = applyStatus(job, state)
 	}
@@ -131,9 +136,47 @@ func (s *Service) Jobs(ctx context.Context) ([]TrainingJob, error) {
 			return nil, err
 		}
 	}
-	names, err := loadFoodNames(ctx, s.repo)
+	return jobs, s.fillNames(ctx, jobs)
+}
+
+// CancelJob: nhờ AI dừng lượt đang chạy. Lượt đã kết thúc thì trả nguyên lượt đó.
+func (s *Service) CancelJob(ctx context.Context, id uint) (*TrainingJob, error) {
+	s.jobsMu.Lock()
+	defer s.jobsMu.Unlock()
+
+	job, err := s.repo.job(ctx, id)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errNoJob
+	}
 	if err != nil {
 		return nil, err
+	}
+	if job.Status == Pending || job.Status == Running {
+		ctx = context.WithoutCancel(ctx) // AI đã dừng thì phải ghi được vào DB kể cả khi web ngắt kết nối
+		state, err := s.ai.CancelTrain(ctx, id)
+		var upstream *aiclient.TrainingHTTPError
+		switch {
+		case err == nil:
+			err = applyStatus(job, state)
+		case errors.As(err, &upstream) && upstream.Status == http.StatusNotFound:
+			markFailed(job, restartError)
+			err = nil
+		}
+		if err == nil {
+			err = s.repo.updateJob(ctx, job)
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	jobs := []TrainingJob{*job}
+	return &jobs[0], s.fillNames(ctx, jobs)
+}
+
+func (s *Service) fillNames(ctx context.Context, jobs []TrainingJob) error {
+	names, err := loadFoodNames(ctx, s.repo)
+	if err != nil {
+		return err
 	}
 	for i := range jobs {
 		job := &jobs[i]
@@ -148,7 +191,7 @@ func (s *Service) Jobs(ctx context.Context) ([]TrainingJob, error) {
 			names.fillScores(job.Metrics.Foods)
 		}
 	}
-	return jobs, nil
+	return nil
 }
 
 func applyStatus(job *TrainingJob, state aiclient.TrainingStatus) error {
@@ -158,6 +201,7 @@ func applyStatus(job *TrainingJob, state aiclient.TrainingStatus) error {
 	}
 	job.Status, job.FinishedAt, job.Version, job.Error = status, state.FinishedAt, state.Version, state.Error
 	job.Skipped, job.Metrics = state.Skipped, state.Metrics
+	job.Progress, job.KaggleURL = state.Progress, state.KaggleURL
 	if job.Skipped == nil {
 		job.Skipped = []aiclient.TrainingSkippedFood{}
 	}
@@ -166,7 +210,7 @@ func applyStatus(job *TrainingJob, state aiclient.TrainingStatus) error {
 
 func markFailed(job *TrainingJob, message string) {
 	now := time.Now().UTC()
-	job.Status, job.FinishedAt, job.Error = Failed, &now, &message
+	job.Status, job.FinishedAt, job.Error, job.Progress = Failed, &now, &message, nil
 }
 
 type foodNames struct {

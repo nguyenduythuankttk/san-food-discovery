@@ -13,6 +13,7 @@ Thứ tự:
   5. Đạt -> ghi version mới (backbone giữ nguyên) -> khoá tập ảnh đã dùng -> kích hoạt + nạp nóng.
      Không đạt -> lỗi kèm câu giải thích, version đang chạy giữ nguyên.
 """
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -48,54 +49,63 @@ def doc_base(path, skipped=None):
                 "X_val": z["X_val"].astype(np.float32), "y_val": c[z["y_val"]], "codes": codes}
 
 
-def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=True, log=print, fit=train_head.fit):
-    """foods: [{"food_id", "label", "name"?}] (mọi món Go đang có). Trả {"version", "skipped", "metrics"}; lỗi -> JobFailed.
+GOC_KHONG_HOC = "món gốc: ảnh thêm chỉ được học khi train toàn bộ ảnh"
 
-    "name" (tên tiếng Việt Go lấy từ foods.name) chỉ dùng cho câu lỗi gửi admin; thiếu thì dùng mã món như cũ.
-    """
-    v_cur = clf.version
+
+@dataclass
+class ChonLop:
+    """Các lớp của model mới, chọn từ món Go gửi + kho ảnh + version đang chạy (chon_lop)."""
+    lop: list       # [(mã món, food_id | None = món gốc, hàng W0 | None = món mới)] theo thứ tự lớp; món mới đứng cuối
+    nhan_cu: list   # mã món theo hàng W0, đã đổi tên theo Go: để cổng so với model cũ ĐẦY ĐỦ
+    goc: list       # 30 mã món gốc theo thứ tự lớp của v1
+    goc_them: dict  # food_id -> mã món gốc có ảnh thêm trong kho
+    du: list        # food_id các món Go gửi (ngoài 30 món gốc) đủ ảnh
+    chua_du: list   # các món Go gửi chưa đủ ảnh, kèm lý do (kể cả món đang có trong version)
+    skipped: list   # món không có trong model mới, kèm lý do cho admin
+    bo: list        # phần của skipped: lớp đang có mà version mới phải bỏ
+    names: dict     # mã món -> tên tiếng Việt cho câu lỗi
+
+    def ly_do(self, ds):
+        return "; ".join(f"{self.names.get(s['label']) or s['label'] or s['food_id']}: {s['reason']}" for s in ds)
+
+
+def chon_lop(foods, v_cur, models, samples, cfg):
+    """Món nào vào model mới. Chỉ xét kho ảnh, chưa cần base_features: thiếu ảnh thì báo thiếu ảnh trước."""
     names = {}  # mã món -> tên tiếng Việt cho câu lỗi
     for f in foods:
         code, name = to_dish_code(str(f.get("label") or "")), str(f.get("name") or "").strip()
         if code and name:
             names[code] = name
-    _, W0, b0, _, _, manifest0 = models.load(v_cur)
     lop0 = sorted(models.info(v_cur)["labels"], key=lambda x: x["index"])  # cùng thứ tự hàng W0
     # 30 món gốc = nhãn không có food_id của bản gốc nhà máy (v1); không cần đọc base_features ở bước này
-    goc = {x["label"] for x in models.info(1 if models.exists(1) else v_cur)["labels"] if x.get("food_id") is None}
+    goc = [x["label"] for x in sorted(models.info(1 if models.exists(1) else v_cur)["labels"], key=lambda x: x["index"])
+           if x.get("food_id") is None]
 
-    # 1. món Go gửi: đủ ảnh thì vào lượt, chưa đủ thì skipped (kiểm TRƯỚC khi đọc base_features: thiếu ảnh thì báo thiếu ảnh)
-    go, use, skipped = {}, [], []  # go: food_id -> mã món Go đang dùng (ngoài 30 món gốc); use: food_id đủ ảnh
+    go, du, chua_du, goc_them = {}, [], [], {}  # go: food_id -> mã món Go đang dùng (ngoài 30 món gốc)
     for f in foods:
         fid = int(f["food_id"])
         label = to_dish_code(str(f.get("label") or "")) or to_dish_code(samples.label(fid) or "")
         if not label:
             continue
-        if label not in goc:
-            go[fid] = label
+        if label in goc:
+            if samples.index(fid):
+                goc_them[fid] = label
+            continue
+        go[fid] = label
         if samples.index(fid):
             ok, ly_do, st = samples.ready(fid)
-        elif fid in go:  # món chưa có ảnh nào: vẫn nêu tên để admin biết vì sao chưa train
+        else:  # món chưa có ảnh nào: vẫn nêu tên để admin biết vì sao chưa train
             ok, ly_do, st = False, f"có 0 ảnh (cần ≥ {cfg.MIN_ANH})", {"images": 0, "groups": 0}
-        else:
-            continue
-        if ok and fid in go:
-            use.append(fid)
-            continue
         if ok:
-            ly_do = "mã món trùng 1 trong 30 món gốc (thêm ảnh cho món gốc để sau)"
-        skipped.append({"food_id": fid, "label": label, "images": st["images"], "groups": st["groups"], "reason": ly_do})
-    if not use:
-        ly_do = "; ".join(f"{names.get(s['label']) or s['label'] or s['food_id']}: {s['reason']}" for s in skipped)
-        raise JobFailed("Không có món nào đủ ảnh để train" + (f" ({ly_do})." if ly_do else ": chưa thêm ảnh cho món nào."), skipped)
+            du.append(fid)
+        else:
+            chua_du.append({"food_id": fid, "label": label, "images": st["images"], "groups": st["groups"], "reason": ly_do})
 
-    # lớp của model mới: (mã món, food_id, hàng W0 | None = món mới). Lớp ngoài 30 món gốc của version đang chạy đi theo
-    # food_id: Go đổi mã món -> đổi tên lớp tại chỗ (hàng W0 cũ làm điểm xuất phát); món đã xoá mà mã món nay thuộc món
-    # khác -> lớp theo mã món. 1 food_id / 1 mã món chỉ có 1 lớp. Còn ảnh train + val thì giữ và train tiếp (không nêu
-    # trong skipped dù đã dưới MIN_ANH), không thì bỏ khỏi version mới. nhan_cu: mã món theo cột W0 (đã đổi tên) để cổng
-    # so với model cũ ĐẦY ĐỦ.
+    # Lớp ngoài 30 món gốc của version đang chạy đi theo food_id: Go đổi mã món -> đổi tên lớp tại chỗ (hàng W0 cũ làm điểm
+    # xuất phát); món đã xoá mà mã món nay thuộc món khác -> lớp theo mã món. 1 food_id / 1 mã món chỉ có 1 lớp. Còn ảnh
+    # train + val thì giữ và train tiếp (không nêu trong skipped dù đã dưới MIN_ANH), không thì bỏ khỏi version mới.
     chu = {lb: fid for fid, lb in go.items()}
-    lop, nhan_cu, ds, bo, seen = [], [], {}, [], set()
+    lop, nhan_cu, bo, seen = [], [], [], set()
     for i, x in enumerate(lop0):
         lb, fid = x["label"], x.get("food_id")
         if lb not in goc:
@@ -107,38 +117,70 @@ def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=T
         if fid is None or fid in seen or lb in {m for m, _, _ in lop}:
             continue  # lớp trùng (hoặc không có kho ảnh): bỏ
         seen.add(fid)
-        d = samples.dataset(fid, use_aug=use_aug)
-        if len(d["train"]) and len(d["val"]):
-            ds[fid] = d
+        if {"train", "val"} <= set(samples.split(fid).values()):
             lop.append((lb, fid, i))
             continue
         nhom = samples.groups(fid)
         bo.append({"food_id": fid, "label": lb, "images": sum(n for n, _ in nhom.values()), "groups": len(nhom),
                    "reason": "thiếu ảnh train / val sau khi chia tập, bỏ khỏi version mới" if nhom
                    else "không còn ảnh huấn luyện, bỏ khỏi version mới"})
-    for fid in use:
+    for fid in du:
         if fid not in seen and go[fid] not in {m for m, _, _ in lop}:
-            ds[fid] = samples.dataset(fid, use_aug=use_aug)
             lop.append((go[fid], fid, None))
-    skipped = [s for s in skipped if s["food_id"] not in ds and s["food_id"] not in seen] + bo
+    skipped = [s for s in chua_du if s["food_id"] not in seen] + bo
+    return ChonLop(lop, nhan_cu, goc, goc_them, du, chua_du, skipped, bo, names)
+
+
+def ghep_so_do(g, food_of):
+    """Kết quả cổng (danh_gia) -> (điểm từng món đã thêm, metrics.json của version). food_of: mã món -> food_id."""
+    foods = [{"food_id": food_of.get(f["label"]), "label": f["label"], "top1": f["top1"], "test_images": f["n"]}
+             for f in g["foods"]]
+    # món đã thêm ở version trước, lượt này học lại: điểm trên ảnh kiểm tra lấy từ bảng món cũ (trước đây hiện "–")
+    moi_lb = {f["label"] for f in g["foods"]}
+    foods += [{"food_id": food_of[r["label"]], "label": r["label"], "top1": r["top1_moi"], "test_images": r["n"]}
+              for r in g["cu"] if r["label"] in food_of and r["label"] not in moi_lb]
+    return foods, {"base_top1": g["base_top1_moi"], "base_top1_before": g["base_top1_cu"], "val_top1": g["base_top1_moi"],
+                   "foods": foods, "threshold": g["threshold"], "threshold_table": g["threshold_table"], "gate": g["checks"],
+                   "old_foods": g["cu"][:10]}
+
+
+def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=True, log=print, fit=train_head.fit):
+    """foods: [{"food_id", "label", "name"?}] (mọi món Go đang có). Trả {"version", "skipped", "metrics"}; lỗi -> JobFailed.
+
+    "name" (tên tiếng Việt Go lấy từ foods.name) chỉ dùng cho câu lỗi gửi admin; thiếu thì dùng mã món như cũ.
+    """
+    v_cur = clf.version
+    _, W0, b0, _, _, manifest0 = models.load(v_cur)
+    lop0 = sorted(models.info(v_cur)["labels"], key=lambda x: x["index"])
+
+    # 1. chọn món (kiểm TRƯỚC khi đọc base_features: thiếu ảnh thì báo thiếu ảnh)
+    chon = chon_lop(foods, v_cur, models, samples, cfg)
+    goc_bo_qua = [{"food_id": fid, "label": lb, "images": len(samples.index(fid)), "groups": len(samples.groups(fid)),
+                   "reason": GOC_KHONG_HOC} for fid, lb in chon.goc_them.items()]
+    if not chon.du:
+        skipped = chon.chua_du + goc_bo_qua
+        ly_do = chon.ly_do(skipped)
+        raise JobFailed("Không có món nào đủ ảnh để train" + (f" ({ly_do})." if ly_do else ": chưa thêm ảnh cho món nào."), skipped)
+    lop, skipped = chon.lop, chon.skipped + goc_bo_qua
     # Chỉ ra version mới khi có gì đổi so với version đang chạy: món mới được train, món đã có thêm / bớt ảnh, lớp đổi tên
     # hoặc bị bỏ. Không thì lượt này chỉ học lại y nguyên (v3 ≈ v2, 27/11: Gà nướng bị bỏ qua mà vẫn "Xong") -> báo rõ, giữ model.
     da_dung = manifest0.get("samples") or {}
     doi = [fid for _, fid, i in lop if fid is not None and (
         i is None or {r["sha1"] for r in samples.index(fid)} != {x for xs in (da_dung.get(str(fid)) or {}).values() for x in xs})]
-    if not (doi or bo or any(i is not None and lb != lop0[i]["label"] for lb, _, i in lop)):
-        ly_do = "; ".join(f"{names.get(s['label']) or s['label'] or s['food_id']}: {s['reason']}" for s in skipped)
+    if not (doi or chon.bo or any(i is not None and lb != lop0[i]["label"] for lb, _, i in lop)):
+        ly_do = chon.ly_do(skipped)
         raise JobFailed(f"Không có món mới hay ảnh mới nào để train nên không tạo version (vẫn dùng v{v_cur})"
                         + (f". Bỏ qua: {ly_do}." if ly_do else "."), skipped)
     labels = [lb for lb, _, _ in lop]
     food_of = {lb: fid for lb, fid, _ in lop if fid is not None}
     giu = [i for _, _, i in lop if i is not None]  # hàng W0 của lớp giữ lại, đứng trước món mới (train_head.khoi_tao)
     base = doc_base(base_path, skipped)  # có món đủ ảnh rồi mới cần đặc trưng 30 món gốc
-    if set(base["codes"]) != goc:
+    if set(base["codes"]) != set(chon.goc):
         raise JobFailed("Dữ liệu đặc trưng 30 món gốc (base_features.npz) không khớp danh sách món của model gốc: "
                         "xin lại đúng file từ người phụ trách AI (AI/tools/build_base_features.py).", skipped)
 
     # 2. ghép dữ liệu
+    ds = {fid: samples.dataset(fid, use_aug=use_aug) for _, fid, _ in lop if fid is not None}
     Xs, ys, Xv, yv = [base["X_train"]], [base["y_train"]], [base["X_val"]], [base["y_val"]]
     for lb, fid, _ in lop:
         if fid is not None:
@@ -160,16 +202,9 @@ def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=T
     p_new = train_head.softmax(X_val @ W.T + b)
 
     # 4. cổng
-    g = danh_gia(p_old, nhan_cu, p_new, labels, yv_code, base["codes"], cfg, names=names)
-    foods_metrics = [{"food_id": food_of.get(f["label"]), "label": f["label"], "top1": f["top1"], "test_images": f["n"]}
-                     for f in g["foods"]]
-    # món đã thêm ở version trước, lượt này học lại: điểm trên ảnh kiểm tra lấy từ bảng món cũ (trước đây hiện "–")
-    moi_lb = {f["label"] for f in g["foods"]}
-    foods_metrics += [{"food_id": food_of[r["label"]], "label": r["label"], "top1": r["top1_moi"], "test_images": r["n"]}
-                      for r in g["cu"] if r["label"] in food_of and r["label"] not in moi_lb]
-    metrics = {"base_top1": g["base_top1_moi"], "base_top1_before": g["base_top1_cu"], "foods": foods_metrics,
-               "threshold": g["threshold"], "threshold_table": g["threshold_table"], "gate": g["checks"],
-               "old_foods": g["cu"][:10], "train": info}
+    g = danh_gia(p_old, chon.nhan_cu, p_new, labels, yv_code, base["codes"], cfg, names=chon.names)
+    foods_metrics, metrics = ghep_so_do(g, food_of)
+    metrics["train"] = info
     if not g["pass"]:
         raise JobFailed(" ".join(g["messages"]) or "Không qua cổng kiểm định.", skipped, metrics)
 
@@ -182,7 +217,7 @@ def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=T
                                for s in ("train", "val", "test")} for fid, sp in used.items()},
         "params": {"mode": "head", "augment": use_aug, **{k: info[k] for k in ("lr", "l2", "max_iter", "early_stop", "init")}},
     }
-    v = models.new_version(W, b, labels_json, {**metrics, "val_top1": g["base_top1_moi"]}, manifest)
+    v = models.new_version(W, b, labels_json, metrics, manifest)
     for fid, sp in used.items():
         samples.khoa_tap(fid, sp)
     activate(v, f"lượt train {job_id} (cách A) đạt cổng kiểm định")

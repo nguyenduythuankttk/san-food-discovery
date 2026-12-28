@@ -10,6 +10,8 @@
 - head.npz: lớp cuối W (N×2048), b (N) float32. Chỉ đúng với ĐÚNG backbone ghi trong manifest.json.
 - labels.json: [{"index": 0, "label": "banh_beo", "food_id": null}, ...]  (label = mã món của labels_map.to_dish_code)
 - metrics.json: số đo trên val + "threshold" (ngưỡng của version, M2 tính lại mỗi version).
+- Đặc trưng tính sẵn (base/base_features.npz, samples/<món>/feats.npz) chỉ đúng với backbone đã tính ra nó. Backbone gốc dùng
+  tên trên; backbone train lại có bộ file riêng "-<hash>" (duoi_dac_trung), nên quay lại bản cũ vẫn train nhanh được.
 - manifest.json: backbone, source (factory | system | kaggle), job_id, created_at, base_features, ảnh đã dùng, tham số train.
 - v1 = bản gốc nhà máy (food30.onnx đã tách), tự tạo lần chạy đầu khi models/ trống. KHÔNG cho xoá v1.
 
@@ -139,6 +141,15 @@ class ModelStore:
             "metrics": read_json(d / "metrics.json"),
             "labels": read_json(d / "labels.json"),
         }
+
+    def duoi_dac_trung(self, backbone):
+        """Đuôi tên file đặc trưng của 1 backbone (hash): "" cho backbone gốc của v1, "-<hash>" cho backbone khác."""
+        goc = read_json(self.vdir(1) / "manifest.json")["backbone"] if self.exists(1) else backbone
+        return "" if backbone == goc else f"-{backbone}"
+
+    def base_features(self, backbone):
+        """File đặc trưng 30 món gốc tính bằng backbone đó (có thể chưa có)."""
+        return self.root.parent / "base" / f"base_features{self.duoi_dac_trung(backbone)}.npz"
 
     def load(self, version):
         """Đủ để chạy model: (đường dẫn backbone, W, b, danh sách mã món theo index, ngưỡng, manifest)."""

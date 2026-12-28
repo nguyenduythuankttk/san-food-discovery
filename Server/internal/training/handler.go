@@ -1,6 +1,7 @@
 package training
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/audit"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/upload"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/aiclient"
@@ -50,18 +52,44 @@ func (h *Handler) ActivateModel(c *gin.Context) {
 	c.Data(http.StatusOK, "application/json", out)
 }
 
+type startJobRequest struct {
+	Mode string `json:"mode" binding:"omitempty,oneof=head full"`
+}
+
+// StartJob: POST /admin/training-jobs {"mode"?: "head" | "full"}
 func (h *Handler) StartJob(c *gin.Context) {
 	startedBy, ok := middleware.UserID(c)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-	out, err := h.svc.StartJob(c.Request.Context(), startedBy)
+	var req startJobRequest
+	if err := c.ShouldBindJSON(&req); err != nil && !errors.Is(err, io.EOF) { // không gửi body = cách nhanh như trước
+		httpx.BindError(c, err)
+		return
+	}
+	mode := cmp.Or(req.Mode, ModeHead)
+	c.Set(audit.ContextDetail, "cách train: "+mode) // "full" gửi ảnh huấn luyện ra Kaggle
+	out, err := h.svc.StartJob(c.Request.Context(), startedBy, mode)
 	if err != nil {
 		respondError(c, err)
 		return
 	}
 	c.JSON(http.StatusCreated, out)
+}
+
+// CancelJob: POST /admin/training-jobs/:id/cancel
+func (h *Handler) CancelJob(c *gin.Context) {
+	id, ok := httpx.ParseID(c, "id")
+	if !ok {
+		return
+	}
+	out, err := h.svc.CancelJob(c.Request.Context(), id)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 func (h *Handler) Jobs(c *gin.Context) {

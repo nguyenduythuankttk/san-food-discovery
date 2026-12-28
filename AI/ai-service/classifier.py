@@ -43,6 +43,10 @@ class _State:
     threshold: float
     backbone: str | None      # hash backbone đang nạp
 
+    def features(self, x):
+        """Ảnh đã tiền xử lý (n, 3, 224, 224) -> đặc trưng (n, 2048) float32. Chỉ có ở model 2 khúc."""
+        return self.session.run(None, {self.input_name: x})[0].astype(np.float32)
+
     def probs(self, x):
         """(n, 3, 224, 224) -> xác suất (n, N) theo self.labels."""
         out = self.session.run(None, {self.input_name: x})[0]
@@ -140,7 +144,13 @@ class Classifier:
         st = self._state
         if st.W is None:
             raise RuntimeError(self.split_error or "chưa tách model: không tính được đặc trưng")
-        return st.session.run(None, {st.input_name: x})[0].astype(np.float32)
+        return st.features(x)
+
+    def mo_backbone(self, path):
+        """Mở 1 file backbone chưa vào kho (vừa train xong, chờ kiểm) -> hàm đặc trưng. Model đang chạy không đổi."""
+        s = self._make_session(path)
+        ten = s.get_inputs()[0].name
+        return lambda x: s.run(None, {ten: x})[0].astype(np.float32)
 
     def snapshot(self):
         """Gói model đang chạy (bất biến). Cần cả kết quả lẫn version / ngưỡng thì lấy gói 1 lần rồi dùng gói đó:

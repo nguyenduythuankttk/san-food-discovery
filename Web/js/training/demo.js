@@ -18,14 +18,16 @@ const models = {
   current: 2,
   versions: [
     { version: 2, created_at: ago(60 * 26), source: 'system', job_id: 4, base_top1: 0.8692, foods: [{ food_id: 31, label: 'bun_cha', name: 'Bún chả', top1: 0.84, test_images: 25 }] },
-    { version: 1, created_at: ago(60 * 24 * 9), source: 'kaggle', job_id: null, base_top1: 0.8728, foods: [] },
+    { version: 1, created_at: ago(60 * 24 * 9), source: 'factory', job_id: null, base_top1: 0.8728, foods: [] },
   ],
   base_labels: ['bun_bo_hue', 'pho'], // món gốc (food_id 1, 2): trang chỉ cho thêm ảnh món mới
 }
 const jobs = [
-  { job_id: 4, status: 'Done', created_at: ago(60 * 26), finished_at: ago(60 * 26 - 1), version: 2, error: null, skipped: [], metrics: { base_top1: 0.8692, foods: [{ food_id: 31, name: 'Bún chả', top1: 0.84 }] } },
-  { job_id: 3, status: 'Failed', created_at: ago(60 * 30), finished_at: ago(60 * 30 - 1), version: null, error: 'Bún chả chỉ đạt 71% trên 18 ảnh kiểm tra (cần ≥ 80%)', skipped: [], metrics: null },
+  { job_id: 4, mode: 'head', status: 'Done', created_at: ago(60 * 26), finished_at: ago(60 * 26 - 1), version: 2, error: null, skipped: [], metrics: { base_top1: 0.8692, foods: [{ food_id: 31, name: 'Bún chả', top1: 0.84 }] } },
+  { job_id: 3, mode: 'head', status: 'Failed', created_at: ago(60 * 30), finished_at: ago(60 * 30 - 1), version: null, error: 'Bún chả chỉ đạt 71% trên 18 ảnh kiểm tra (cần ≥ 80%)', skipped: [], metrics: null },
 ]
+// lượt toàn bộ ảnh thật mất khoảng 2 giờ; bản mẫu đổi câu mỗi 5 giây
+const FULL_STEPS = ['Đang gửi model đang dùng và 58 ảnh đã thu lên Kaggle', 'Đang xếp hàng chờ GPU của Kaggle, có khi mất cả giờ', 'Đang train trên Kaggle: xong vòng 4/10, 30 món gốc đúng 87.9%', 'Đã tải về, máy chủ đang kiểm lại model mới']
 const candidates = Array.from({ length: 17 }, (_, i) => {
   const f = foods[i % 3]
   return { scan_id: 400 - i, image_url: `/san/food_${sticker[f.food_id]}.webp`, food_id: f.food_id, food_name: f.name, food_label: f.label, source: i % 2 ? 'Phone' : 'ESP32', confirmed_at: ago(i * 7) }
@@ -55,9 +57,15 @@ export async function demoApi(path, { method = 'GET', body, query } = {}) {
   }
   if (path === '/admin/training-jobs' && method === 'POST') {
     if (jobs.some((j) => j.status === 'Running')) throw fail(409, 'Đang có một lượt train chạy.')
-    const job = { job_id: jobs[0].job_id + 1, status: 'Running', created_at: new Date().toISOString(), finished_at: null, version: null, error: null, skipped: [], metrics: null }
+    const full = body?.mode === 'full'
+    const job = { job_id: jobs[0].job_id + 1, mode: full ? 'full' : 'head', status: 'Running', created_at: new Date().toISOString(), finished_at: null, version: null, error: null, progress: null, kaggle_url: null, skipped: [], metrics: null }
     jobs.unshift(job)
+    if (full)
+      FULL_STEPS.forEach((progress, i) =>
+        setTimeout(() => job.status === 'Running' && Object.assign(job, { progress, kaggle_url: i ? 'https://www.kaggle.com/code/ten-tai-khoan/san-train-toan-bo' : null }), i * 5000),
+      )
     setTimeout(() => {
+      if (job.status !== 'Running') return // đã dừng
       const v = models.versions[0].version + 1
       const ready = foods.filter((f) => f.food_id > 30 && summary(f.food_id).count >= 30 && summary(f.food_id).groups >= 3)
       const learned = ready.map((f) => ({ food_id: f.food_id, label: f.label, name: f.name, top1: 0.82 + Math.random() * 0.1, test_images: 20 }))
@@ -65,12 +73,18 @@ export async function demoApi(path, { method = 'GET', body, query } = {}) {
         status: 'Done',
         finished_at: new Date().toISOString(),
         version: v,
+        progress: null,
         skipped: foods.filter((f) => f.food_id > 30 && !ready.includes(f)).map((f) => ({ food_id: f.food_id, label: f.label, name: f.name, ...summary(f.food_id), images: summary(f.food_id).count })),
-        metrics: { base_top1: 0.868, foods: learned },
+        metrics: full ? { base_top1_before: 0.8692, base_top1: 0.884, foods: learned } : { base_top1: 0.868, foods: learned },
       })
-      models.versions.unshift({ version: v, created_at: job.finished_at, source: 'system', job_id: job.job_id, base_top1: 0.868, foods: learned })
+      models.versions.unshift({ version: v, created_at: job.finished_at, source: full ? 'kaggle' : 'system', job_id: job.job_id, base_top1: job.metrics.base_top1, foods: learned })
       models.current = v
-    }, 6000)
+    }, full ? 20000 : 6000)
+    return structuredClone(job)
+  }
+  if ((m = path.match(/^\/admin\/training-jobs\/(\d+)\/cancel$/))) {
+    const job = jobs.find((j) => j.job_id === Number(m[1]))
+    if (job.status === 'Running') Object.assign(job, { status: 'Failed', progress: null, finished_at: new Date().toISOString(), error: 'Đã dừng lượt này, model đang dùng không đổi.' })
     return structuredClone(job)
   }
   if (path === '/admin/training-jobs') return structuredClone(jobs)

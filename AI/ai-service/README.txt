@@ -1,4 +1,4 @@
-AI SERVICE — NHẬN DIỆN MÓN + TRAIN THÊM MÓN (cập nhật 26/11/2026)
+AI SERVICE — NHẬN DIỆN MÓN + TRAIN THÊM MÓN (cập nhật 27/12/2026)
 
 !!! BẢO MẬT !!!
 Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI model) chỉ dành cho backend Go:
@@ -29,9 +29,12 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
 3. Dữ liệu train thêm món: thư mục AI_DATA_DIR (máy Wang: AI/ai-service/data/, không commit; Docker: volume ai_data -> /data)
   models/    version model: backbones/<hash>.onnx, v1/ (bản gốc, không xoá được), v2/ ..., current.json, history.jsonl
   samples/   ảnh huấn luyện theo món: <food_id>/<sha1>.jpg (320px), index.jsonl, feats.npz, meta.json
+             feats.npz = đặc trưng tính sẵn, chỉ đúng với backbone gốc; model train lại cả backbone có file riêng
+             feats-<hash>.npz (base/ cũng vậy: base_features-<hash>.npz). Thiếu thì tự tính bù, đừng đổi tên hay chép lẫn.
   base/      base_features.npz: đặc trưng 30 món gốc (train + val), tính 1 lần trên Kaggle (../tools/build_base_features.py),
              xin từ người phụ trách AI (không có trên GitHub / Release)
   jobs/      lượt train: <job_id>.json
+  kaggle/    mỗi lượt train toàn bộ ảnh 1 thư mục: kế hoạch, kết quả, log (file nặng tự xoá khi xong lượt), xem mục 7
   server.py tự tạo jobs/, base/ (và models/ khi đã có model 2 khúc) lúc khởi động, chạy được với user nobody trên /data.
   Docker: image có sẵn /data/base nên volume MỚI có thư mục này ngay khi tạo container; chép file vào volume:
     docker compose up -d ai
@@ -47,8 +50,11 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
   POST   /samples/<food_id>?group=     multipart field "image" 1–20 ảnh (thêm &label=<mã món> lần đầu, &source=kiosk)
   GET    /samples/<food_id>/<sha1>.jpg
   DELETE /samples/<food_id>/<sha1>
-  POST   /train                        {"job_id", "foods": [{"food_id", "label"}]}   (1 lượt một lúc, trùng -> 409)
-  GET    /train/<job_id>
+  POST   /train                        {"job_id", "foods": [{"food_id", "label"}], "mode"?: "head" | "full"}
+                                       (1 lượt một lúc, trùng -> 409). head (mặc định): học lớp cuối trên máy này;
+                                       full: học lại cả model từ toàn bộ ảnh trên Kaggle (mục 7)
+  GET    /train/<job_id>               có "progress" (câu tiến độ) và "kaggle_url" với lượt full
+  POST   /train/<job_id>/cancel        huỷ lượt đang chạy, model đang dùng không đổi
 
 5. File
   classifier.py     chạy model 2 khúc, nạp nóng version
@@ -58,8 +64,13 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
   nguong.py         bảng ngưỡng mỗi version
   danh_gia.py       cổng kiểm định G1–G4 + câu giải thích cho admin
   train_head.py     cách A: train lại lớp cuối trên CPU
-  train_flow.py     1 lượt train: dữ liệu -> train -> cổng -> version mới
-  jobs.py           chạy lượt train trong luồng nền
+  train_flow.py     1 lượt train cách A: dữ liệu -> train -> cổng -> version mới
+  train_kaggle.py   1 lượt train toàn bộ ảnh: gói ảnh + model -> gửi Kaggle -> chờ -> tải về, kiểm lại -> cổng -> version mới
+  kaggle_train.py   phần chạy TRÊN Kaggle (PyTorch); máy này chỉ gửi nó đi, không chạy
+  kaggle_cli.py     gọi công cụ dòng lệnh `kaggle`
+  kaggle_chay.py    chạy `kaggle` sau khi sửa lỗi xin khoá đăng nhập muộn 30 phút của nó
+  kaggle_gia.py     Kaggle giả cho test, không dùng khi chạy thật
+  jobs.py           chạy lượt train trong luồng nền, huỷ, chạy tiếp lượt full sau khi AI khởi động lại
   train_api.py      route HTTP train thêm món
   Công cụ chạy tay: ../tools/ (tach_model.py, build_base_features.py, them_anh.py, kiem_nguong.py)
 
@@ -67,3 +78,34 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
   python test_server.py && python test_reporter.py && python test_decision.py
   python test_model_store.py && python test_sample_store.py && python test_danh_gia.py && python test_jobs.py
   python test_train_head.py && python test_train_flow.py
+  python test_kaggle_cli.py && python test_train_kaggle.py && python test_kaggle_train.py
+  (test_kaggle_train.py cần thêm torch + torchvision mới chạy phần train; thiếu thì chỉ kiểm phần còn lại)
+
+7. Train lại cả model trên toàn bộ ảnh (nút "Huấn luyện toàn bộ ảnh", mode "full")
+  Khác cách A: học lại cả backbone từ ảnh gốc (30VNFoods + mọi ảnh trong kho), nên học được cả ảnh thêm của 30 món gốc
+  (vd ảnh chụp từ kiosk) và không cần có món mới. Máy này không có GPU nên việc nặng chạy trên Kaggle.
+
+  Cài 1 lần trên máy chạy AI service (Python 3.12 trở lên; cùng Python dùng để chạy server.py):
+    python -m pip install -r requirements-kaggle.txt
+    python -m kaggle auth login            (mở trình duyệt, người có tài khoản tự đăng nhập; đoạn "Authentication required"
+                                            in ra trước đó là bình thường. Thu lại quyền: python -m kaggle auth revoke)
+    python train_kaggle.py --thu           (lượt thử 1 vòng, ít ảnh, KHÔNG đổi model: xem gửi / train / tải về có ổn không)
+  Image Docker không có công cụ kaggle: nút này chỉ dùng được khi chạy AI bằng Python như trên.
+
+  Một lượt: gói model đang dùng + ảnh trong kho -> bộ dữ liệu RIÊNG TƯ san-du-lieu-train -> script RIÊNG TƯ
+  san-train-toan-bo chạy trên GPU -> tải model mới về -> máy này tự chấm lại -> qua cổng G1–G4 mới đổi model. Lượt không có
+  món mới thì còn phải HƠN RÕ model đang dùng (hon_ro trong train_kaggle.py). Không đạt: giữ nguyên model đang dùng.
+  - Hơn rõ = số ảnh sửa đúng thêm trừ số ảnh làm sai đạt từ 3 lần sai số trở lên trên mọi ảnh kiểm tra, hoặc từ 2 lần trên
+    riêng ảnh đã thêm vào kho. Ảnh thêm của món gốc: cứ 5 nhóm thì 1 nhóm để chấm, và phải đúng thêm ít nhất 4 ảnh ở phần đó.
+  - Muốn điểm tăng thì phải có thêm ảnh mới. Lượt 27/12/2026 chỉ thêm 132 ảnh Tàu hũ: tăng 0,84 điểm trên ảnh kiểm tra nhưng
+    giảm 0,77 điểm trên 3.250 ảnh từ nguồn khác, luật này không nhận.
+  - Model đang dùng đã học đúng bộ ảnh này ở lượt toàn bộ trước thì báo ngay, không chạy: thêm ảnh mới rồi hãy bấm lại.
+    (Muốn train lại cùng bộ ảnh với thông số khác thì quay về version trước rồi bấm.)
+  - Ảnh khách quét KHÔNG gửi đi. Muốn gửi: ghi tên Kaggle vào trang quyền riêng tư (Server/routes/privacy.html) trước, rồi
+    mới bật KAGGLE_GUI_ANH_SCAN trong config.py. Tập test của món mới cũng không gửi, để dành cho số liệu báo cáo.
+  - Điều khoản Kaggle: tài khoản của ai người đó dùng, phi thương mại. 30VNFoods: CC BY-NC-SA 4.0.
+  - Thời gian: khoảng 2 giờ, tuỳ Kaggle bắt xếp hàng lâu hay nhanh. Lượt 27/12/2026 mất 2 giờ 11 phút: gửi 1,5 phút, xếp hàng
+    chờ GPU 85 phút, chạy 43 phút, tải về và kiểm lại 1,5 phút. Tốn 0,71 giờ GPU trong 30 giờ mỗi tuần (xếp hàng không tính).
+  - Tắt máy giữa chừng không sao: bật AI lại thì chờ tiếp lượt đang chạy trên Kaggle.
+  - Nút "Dừng lượt này": máy này thôi chờ. Kaggle không có lệnh dừng từ xa, muốn dừng hẳn thì bấm dừng trên trang Kaggle của
+    lượt đó.
