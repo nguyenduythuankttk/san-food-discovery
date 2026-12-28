@@ -267,7 +267,7 @@ func TestTrainingJobs(t *testing.T) {
 		if r.Method == http.MethodGet && r.URL.Path == "/train/1" {
 			polls.Add(1)
 			id := foodID.Load()
-			fmt.Fprintf(w, `{"job_id":1,"status":"Done","version":2,"finished_at":"2026-11-26T11:00:00+07:00","skipped":[{"food_id":%d,"label":"tau_hu","images":10,"groups":1,"reason":"chưa đủ ảnh"}],"metrics":{"base_top1":0.91,"foods":[{"food_id":%d,"top1":0.85},{"food_id":null,"label":"tau_hu","top1":0.84},{"food_id":%d,"top1":0.5}]}}`, id, id, legacyID.Load())
+			fmt.Fprintf(w, `{"job_id":1,"status":"Done","version":2,"finished_at":%q,"skipped":[{"food_id":%d,"label":"tau_hu","images":10,"groups":1,"reason":"chưa đủ ảnh"}],"metrics":{"base_top1":0.91,"foods":[{"food_id":%d,"top1":0.85},{"food_id":null,"label":"tau_hu","top1":0.84},{"food_id":%d,"top1":0.5}]}}`, time.Now().Format(time.RFC3339), id, id, legacyID.Load())
 			return
 		}
 		if r.Method == http.MethodGet && r.URL.Path == "/train/4" {
@@ -388,10 +388,10 @@ func TestTrainingFullMode(t *testing.T) {
 			fmt.Fprintf(w, `{"job_id":%s,"status":"Running","progress":"Kaggle đang train, xong vòng 3/10","kaggle_url":%q,"skipped":[]}`, r.URL.Path[len("/train/"):], page)
 		case "POST /train/1/cancel":
 			cancels.Add(1)
-			fmt.Fprintf(w, `{"job_id":1,"status":"Failed","error":"Đã dừng lượt này","finished_at":"2026-12-28T11:00:00+07:00","progress":null,"kaggle_url":%q,"skipped":[]}`, page)
+			fmt.Fprintf(w, `{"job_id":1,"status":"Failed","error":"Đã dừng lượt này","finished_at":%q,"progress":null,"kaggle_url":%q,"skipped":[]}`, time.Now().Format(time.RFC3339), page)
 		case "GET /train/2":
-			fmt.Fprintf(w, `{"job_id":2,"status":"Done","version":2,"finished_at":"2026-12-28T12:00:00+07:00","progress":null,"kaggle_url":%q,"skipped":[],
-				"metrics":{"base_top1":0.891,"base_top1_before":0.873,"foods":[],"added_base":{"images":40,"top1_before":0.6,"top1":0.85}}}`, page)
+			fmt.Fprintf(w, `{"job_id":2,"status":"Done","version":2,"finished_at":%q,"progress":null,"kaggle_url":%q,"skipped":[],
+				"metrics":{"base_top1":0.891,"base_top1_before":0.873,"foods":[],"added_base":{"images":40,"top1_before":0.6,"top1":0.85}}}`, time.Now().Format(time.RFC3339), page)
 		case "POST /train/3/cancel":
 			if !lost.Load() {
 				t.Error("huỷ lượt 3 quá sớm")
@@ -482,6 +482,32 @@ func TestTrainingFullMode(t *testing.T) {
 	}
 	if fmt.Sprint(modes) != "[full full head]" {
 		t.Fatalf("mode tới AI: %v", modes)
+	}
+}
+
+// Làm lại cơ sở dữ liệu thì số lượt quay về 1, trùng với lượt cũ còn trong kho AI. Lệnh train không tới được AI mà GET đối soát gặp
+// lượt cũ đó: không được ghi thành lượt mới đã xong.
+func TestTrainingIgnoresOlderAIJob(t *testing.T) {
+	const old = `{"job_id":1,"status":"Done","version":3,"finished_at":"2026-11-27T10:00:00+07:00","skipped":[]}`
+	ai := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/train" {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, old) // GET /train/1 và POST /train/1/cancel
+	}))
+	defer ai.Close()
+	f := newTrainingFixture(t, ai.URL)
+	list := func() training.TrainingJob {
+		return trainingJSON[[]training.TrainingJob](t, f.call("admin", "GET", "/training-jobs", nil, ""), 200)[0]
+	}
+	trainingJSON[training.TrainingJob](t, f.call("admin", "POST", "/training-jobs", nil, ""), 201)
+	if job := list(); job.Status != training.Pending || job.Version != nil {
+		t.Fatalf("vừa gửi: %+v", job)
+	}
+	job := trainingJSON[training.TrainingJob](t, f.call("admin", "POST", "/training-jobs/1/cancel", nil, ""), 200)
+	if job.Status != training.Failed || job.Version != nil || job.Error == nil || *job.Error != "AI khởi động lại giữa lượt, bấm Train lại" {
+		t.Fatalf("huỷ: %+v", job)
 	}
 }
 

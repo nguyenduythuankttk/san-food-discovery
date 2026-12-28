@@ -549,6 +549,36 @@ strings_seller.xml	error_price	Nhập giá từ 1 đến 99.999.999 đ.	Enter a 
 	kiosk_qr_title	Lưu vào\nđiện thoại	Save to\nphone	スマホに\n保存	20	kiosk	tiêu đề màn Mã QR | EN/JA chờ Claude chat	0	
 	kiosk_qr_body	Quét mã bằng app SAN để lưu món vào lịch sử của bạn	Scan with SAN to save this dish to your history	SANで読み取り、料理を履歴に保存	56	kiosk	màn Mã QR dưới tiêu đề, tự xuống dòng trong cột 134 px | EN/JA chờ Claude chat	0	
 	kiosk_qr_done	Xong	Done	完了	12	kiosk	nút màn Mã QR, về màn Kết quả | EN/JA chờ Claude chat	0	
+	kiosk_web_pick_device	Chọn máy quét để chiếu	Choose a scanner to display	表示するスキャナーを選択		web	màn kiosk lớn trên web (Web/js/kiosk): tiêu đề màn chọn máy	0	
+	kiosk_web_no_devices	Chưa có máy quét nào. Thêm máy ở trang Thiết bị ESP.	No scanners yet. Add one on the “Thiết bị ESP” page.	スキャナーはまだありません。「Thiết bị ESP」ページで追加してください。		web	trang quản trị chỉ có tiếng Việt nên giữ nguyên tên trang	0	
+	kiosk_web_idle	Đặt món lên khay và bấm QUÉT	Place a dish on the tray and press SCAN	料理をトレイに置いて「スキャン」を押してください		web	màn Chờ; SCAN / スキャン = chữ trên nút máy quét (kiosk_scan_button)	0	
+	kiosk_web_scanning	Đang nhận diện… giữ món ở giữa khay	Recognizing… keep the dish centered	認識中… 料理は中央に置いたままにしてください		web	màn Đang quét	0	
+	kiosk_web_seconds_left	Còn {n} giây	{n} s left	残り{n}秒		web	màn Đang quét, {n} = số giây; trang không đọc dạng số ít / số nhiều	0	
+	kiosk_web_frames	Khung khớp liên tiếp: {n} / {total}	Matching frames in a row: {n} / {total}	連続一致フレーム：{n} / {total}		web	màn Đang quét, {n} khung đã khớp trên {total} khung cần	0	
+	kiosk_web_unknown_title	Chưa rõ món	Dish not recognized	料理がわかりません		web	màn Chưa rõ, cùng câu với kiosk_unknown_title	0	
+	kiosk_web_unknown_body	Đặt lại món giữa khay rồi quét lại	Center the dish on the tray and scan again	料理をトレイの中央に置き直して、もう一度スキャンしてください		web	màn Chưa rõ	0	
+	kiosk_web_offline	Mất kết nối	Connection lost	接続が切れました		web	hộp Mất kết nối	0	
+	kiosk_web_offline_body	Đang thử nối lại máy chủ…	Reconnecting to the server…	サーバーに再接続しています…		web	hộp Mất kết nối	0	
+	kiosk_web_confidence	Độ tin cậy	Confidence	信頼度		web	màn Kết quả, cạnh số phần trăm	0	
+	kiosk_web_top3	AI đoán	AI guesses	AIの予測		web	màn Kết quả, trước 3 món điểm cao nhất	0	
+	kiosk_web_ingredients	Thành phần	Ingredients	材料		web	màn Kết quả	0	
+	kiosk_web_allergens	Dị ứng	Allergens	アレルゲン		web	màn Kết quả	0	
+	kiosk_web_no_allergens	Chưa ghi nhận chất gây dị ứng	No allergen info yet	アレルゲン情報はまだありません		web	cùng câu với detail_allergy_unknown: chưa có thông tin, KHÔNG phải là không có chất gây dị ứng	0	
+	kiosk_web_stores	Quán có món này	Stores with this dish	この料理があるお店		web	màn Kết quả, tiêu đề 3 quán gợi ý	0	
+	kiosk_web_no_stores	Chưa có quán nào bán món này	No stores with this dish yet	この料理があるお店はまだありません		web	màn Kết quả	0	
+	kiosk_web_open	Đang mở	Open now	営業中		web	cạnh tên quán	0	
+	kiosk_web_closed	Đã đóng	Closed	営業時間外		web	cạnh tên quán	0	
+	kiosk_web_get_app	Tải app SAN	Get the SAN app	SANアプリを入手		web	dưới mã QR, chỗ hẹp	0	
+	kiosk_web_region_bac	Miền Bắc	Northern Vietnam	ベトナム北部		web	nhãn miền	0	
+	kiosk_web_region_trung	Miền Trung	Central Vietnam	ベトナム中部		web	nhãn miền	0	
+	kiosk_web_region_nam	Miền Nam	Southern Vietnam	ベトナム南部		web	nhãn miền	0	
+	kiosk_web_veg_yes	Món chay	Vegetarian	ベジタリアン		web	cùng câu với detail_veg_yes	0	
+	kiosk_web_veg_no	Không chay	Not vegetarian	ベジタリアン非対応		web	cùng câu với detail_veg_no	0	
+	kiosk_web_veg_depends	Chay tuỳ cách nấu	Vegetarian on request	ベジタリアン対応可		web	cùng câu với detail_veg_depends	0	
+	kiosk_web_reason_near_and_top_rated	Gần, điểm cao	Nearby, top rated	近くて高評価		web	lý do gợi ý quán	0	
+	kiosk_web_reason_top_rated	Điểm cao	Top rated	高評価		web	lý do gợi ý quán	0	
+	kiosk_web_reason_nearest	Gần đây	Nearby	近く		web	lý do gợi ý quán: mọi quán trong bán kính gần	0	
+	kiosk_web_reason_popular	Phổ biến	Popular	人気		web	lý do gợi ý quán	0	
 strings_reviews.xml	#!	 Chuỗi màn Đánh giá quán / món (27/11, chưa có mockup, làm theo thành phần sẵn có). Bản gốc tiếng Việt. 							
 strings_reviews.xml	reviews_title	Đánh giá	Reviews	レビュー		app		0	
 strings_reviews.xml	reviews_write	Viết đánh giá	Write a review	レビューを書く		app	nút dính đáy màn Đánh giá + tiêu đề màn viết	0	

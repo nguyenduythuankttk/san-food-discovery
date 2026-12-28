@@ -3,7 +3,8 @@
 //   idle: Mochi ngủ · scanning: Mochi nghĩ + chấm đếm khung + đồng hồ · confirmed: ảnh khung chốt, tên 3 thứ tiếng,
 //   mô tả, thành phần, dị ứng, chay, miền, độ tin cậy + top-3, 3 quán gợi ý (N8, toạ độ của máy quét), mã QR tải app
 //   · not_recognized: Mochi không chắc. Lỗi mạng 3 lần liền: "Mất kết nối", vẫn hỏi tiếp và tự nối lại.
-// Chữ cố định: tiếng Việt ở bảng TEXT; có dòng kiosk_web_<key> trong i18n/ui.tsv (platform web) thì dùng bản đó.
+// Chữ cố định 3 tiếng: dòng kiosk_web_<key> trong i18n/ui.tsv (platform web). Bảng TEXT là bản tiếng Việt dự phòng, phải khớp cột vi
+// của ui.tsv (text.test.js kiểm).
 import QRCode from 'qrcode'
 import { ChevronLeft, ChevronRight } from 'lucide'
 import { icon } from '../shared/ui.js'
@@ -92,6 +93,7 @@ let celebrateUntil = 0 // Mochi vui ~1,2 giây trước khi hiện kết quả
 
 // ---------------- ngôn ngữ ----------------
 function drawLangs() {
+  document.documentElement.lang = lang // chữ Hán vẽ bằng phông Nhật thay vì phông Trung
   const el = document.getElementById('langs')
   el.innerHTML = LANGS.map(([code, label]) => `<button type="button" class="kiosk-lang" data-lang="${code}" aria-pressed="${code === lang}">${label}</button>`).join('')
   el.querySelectorAll('[data-lang]').forEach((b) =>
@@ -99,6 +101,7 @@ function drawLangs() {
       lang = b.dataset.lang
       save('pbl4.kiosk.lang', lang)
       drawLangs()
+      document.querySelectorAll('[data-t]').forEach((e) => (e.textContent = t(e.dataset.t))) // màn chọn máy; các màn sau draw() vẽ lại
       draw()
     }),
   )
@@ -124,15 +127,16 @@ async function pickDevice(page = 1) {
   }
   device = items.find((d) => d.device_id === wanted) ?? null
   if (device && device.enabled !== false) return start()
+  titleEl.dataset.t = 'pick_device'
   titleEl.textContent = t('pick_device')
   mainEl.innerHTML = `<section class="col-span-2 max-h-full overflow-y-auto self-start rounded-[3vh] border-[0.5vh] border-ink bg-paper p-[4vh]">
-    <h1 class="font-hand text-[6vh] leading-none">${esc(t('pick_device'))}</h1>
+    <h1 id="pick" class="font-hand text-[6vh] leading-none" data-t="pick_device">${esc(t('pick_device'))}</h1>
     ${items.length
       ? `<ul class="mt-[3vh] grid grid-cols-2 gap-[2vh]">${items
           .map((d) => `<li><button type="button" data-device="${d.device_id}" ${d.enabled === false ? 'disabled' : ''} class="w-full rounded-[2vh] border-[0.4vh] border-ink bg-turmeric px-[3vh] py-[2vh] text-left text-[3vh] font-bold">${esc(d.name)}</button></li>`)
           .join('')}</ul>`
-      : `<p class="mt-[3vh] text-[3vh]">${esc(t('no_devices'))}</p>`}
-    <nav class="mt-[3vh] flex gap-[3vh]" aria-label="${esc(t('pick_device'))}">
+      : `<p class="mt-[3vh] text-[3vh]" data-t="no_devices">${esc(t('no_devices'))}</p>`}
+    <nav class="mt-[3vh] flex gap-[3vh]" aria-labelledby="pick">
       <button type="button" data-prev ${page <= 1 ? 'disabled' : ''} class="text-[4vh] disabled:opacity-30" aria-label="Previous">${icon(ChevronLeft)}</button>
       <span class="text-[3vh]">${page} / ${Math.max(1, Math.ceil(total / 30))}</span>
       <button type="button" data-next ${page * 30 >= total ? 'disabled' : ''} class="text-[4vh] disabled:opacity-30" aria-label="Next">${icon(ChevronRight)}</button>
@@ -151,6 +155,7 @@ async function pickDevice(page = 1) {
 }
 
 function start() {
+  delete titleEl.dataset.t
   titleEl.textContent = device.name
   mainEl.innerHTML = '<div id="left" class="flex min-h-0 items-center justify-center"></div><div id="right" class="min-h-0"></div>'
   poll()
@@ -221,16 +226,15 @@ function draw() {
 }
 
 function drawIdle() {
-  // câu chờ xoay vòng các tiếng đã có bản dịch (chưa có thì chỉ tiếng Việt)
-  const lines = [...new Set(LANGS.map(([l]) => t('idle', {}, l)))]
-  const line = lines[Math.floor(Date.now() / 4000) % lines.length]
-  drawSimple('ngu', line, '')
+  // câu chờ xoay vòng 3 tiếng
+  const [l] = LANGS[Math.floor(Date.now() / 4000) % LANGS.length]
+  drawSimple('ngu', t('idle', {}, l), '', l)
 }
 
-function drawSimple(expr, title, body) {
+function drawSimple(expr, title, body, l = lang) {
   putMochi(expr, title)
   putRight(`<section class="flex h-full flex-col justify-center">
-      <p class="font-hand text-[9vh] leading-[1.05] text-balance">${esc(title)}</p>
+      <p class="font-hand text-[9vh] leading-[1.05] text-balance" lang="${l}">${esc(title)}</p>
       ${body ? `<p class="mt-[3vh] text-[3.6vh] leading-snug text-pretty">${esc(body)}</p>` : ''}
     </section>`)
 }
