@@ -62,7 +62,7 @@ func (h *Handler) Recommend(c *gin.Context) {
 	}
 
 	var n int64
-	if err := h.db.Model(&food.Food{}).Where("food_id = ?", id).Count(&n).Error; err != nil {
+	if err := h.db.Model(&food.Food{}).Where("food_id = ? AND not_dish = ?", id, false).Count(&n).Error; err != nil {
 		internal(c, err)
 		return
 	}

@@ -78,6 +78,8 @@ POST /api/v1/admin/training-jobs              {"mode": "head" | "full"}   (body 
   "label" là mã chuẩn (mục Quy ước chung). 2 dòng cũ cùng mã chỉ gửi 1 món, đúng món scan dùng (food.FoodsByCode): dòng
   lưu đúng mã, không có thì món food_id nhỏ nhất.
   Go lấy name tiếng Việt từ foods.name để AI có thể hiển thị tên món trong câu lỗi. AI cũ có thể bỏ qua trường này.
+  Nhóm không phải món ăn (foods.not_dish, tick trên web; vd đồ điện tử) có thêm "not_dish": true: AI học như một món nhưng không
+  chốt nhóm đó ở máy quét. GET /foods ẩn nhóm này; trang Huấn luyện AI gửi ?include_not_dish=true nên vẫn thêm ảnh được.
   201: một job (dạng như phần tử ở GET dưới), status "Running" hoặc "Pending".
   400: mode khác 2 giá trị trên.
   409: {"error": "training already running"}  - đã có job Pending/Running, hoặc AI trả 409 (đang bận).

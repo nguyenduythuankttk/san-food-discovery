@@ -4,10 +4,18 @@ import { api, errorMessage, isApiError } from '../shared/api.js'
 import { dishCode, labelField } from '../shared/dish-code.js'
 import { alertBox, btn, field, formValues, h, icon, imageUploader, loadingBlock, render, setBusy, showError, showFieldErrors, tagInput, trackDirty } from '../shared/ui.js'
 
+/** Ô tick của nhóm chỉ dùng để dạy AI (foods.not_dish), dùng chung với "Món mới" ở trang Huấn luyện AI */
+export const notDishField = (id) => h`
+  <label class="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-tile border border-line px-4 py-2.5">
+    <input type="checkbox" id="${id}" name="not_dish" class="mt-1 size-4 shrink-0" aria-describedby="${id}-hint">
+    <span class="min-w-0"><span class="block">Không phải món ăn</span>
+      <span class="hint block" id="${id}-hint">Nhóm để dạy AI khỏi nhận nhầm, ví dụ đồ điện tử. Khách không thấy nhóm này, quét trúng thì báo “Chưa rõ”.</span></span>
+  </label>`
+
 /**
  * food: món đang sửa (không có = tạo mới, kèm chọn kích cỡ và ảnh); initial: giá trị điền sẵn khi tạo mới (món người dùng gợi ý).
  * onSubmit(values) ném ApiError 409 thì báo trùng label ngay tại ô nhập.
- * values: { name, label, search_key, description, sizes, image_urls }
+ * values: { name, label, search_key, description, not_dish, sizes, image_urls }
  */
 export function foodForm(container, { food, initial, submitLabel, onSubmit, onCancel }) {
   const creating = !food
@@ -22,6 +30,7 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
       </div>
       ${field('food-search-key', 'search_key', 'Từ khoá tìm kiếm', true, h`<div data-tags></div>`, 'Nhấn Enter hoặc dấu phẩy để thêm.')}
       ${field('food-description', 'description', 'Mô tả', false, h`<textarea id="food-description" name="description" rows="4" placeholder="Giới thiệu ngắn về món ăn" class="input"></textarea>`)}
+      ${notDishField('food-not-dish')}
       ${creating && h`
         <fieldset class="space-y-2">
           <legend class="label">Kích cỡ <span class="text-danger">*</span></legend>
@@ -40,6 +49,7 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
   form.elements.name.value = start?.name ?? ''
   form.elements.label.value = start?.label ?? ''
   form.elements.description.value = start?.description ?? ''
+  form.elements.not_dish.checked = !!start?.not_dish
   const tags = tagInput(form.querySelector('[data-tags]'), {
     id: 'food-search-key',
     value: start?.search_key ?? [],
@@ -92,6 +102,7 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
       label: v.label,
       search_key: tags.value,
       description: v.description,
+      not_dish: v.not_dish,
       sizes: [...form.querySelectorAll('[data-size]:checked')].map((c) => c.value),
       image_urls: images?.value ?? [],
     }

@@ -4153,6 +4153,13 @@ paths:
               - "en"
               - "ja"
               - "ja_unreviewed"
+        - name: "include_not_dish"
+          in: "query"
+          required: false
+          description: "Web admin: `true` = lấy cả nhóm không phải món ăn (`not_dish`). Mặc định các nhóm này bị ẩn khỏi danh sách và tìm kiếm."
+          schema:
+            type: "boolean"
+            default: false
       responses:
         "200":
           description: "Trang món."
@@ -10782,6 +10789,9 @@ components:
               - "vi"
               - "en"
               - "ja"
+        not_dish:
+          type: "boolean"
+          description: "Chỉ có khi true: nhóm để dạy AI (vd đồ điện tử), không phải món ăn. Khách không thấy trong danh sách, tìm kiếm, thống kê; quét ra nhóm này là \"Chưa rõ\"."
         names:
           type: "object"
           additionalProperties:
@@ -11056,6 +11066,10 @@ components:
             type: "string"
           minItems: 1
           uniqueItems: true
+        not_dish:
+          type: "boolean"
+          default: false
+          description: "Xem `Food.not_dish`."
       required:
         - "name"
         - "label"
@@ -11097,6 +11111,9 @@ components:
             - "depends"
           nullable: true
           description: "`\"\"` = xoá về chưa rõ (null)"
+        not_dish:
+          type: "boolean"
+          description: "Xem `Food.not_dish`. Đổi xong, scan theo dấu mới ngay; AI nhận dấu này ở lần huấn luyện sau."
     Image:
       type: "object"
       properties:
@@ -12341,6 +12358,7 @@ components:
           type: "array"
           items:
             "$ref": "#/components/schemas/ScanResult"
+          description: "Món theo hạng AI. Nhóm không phải món ăn (`Food.not_dish`) bị bỏ, món còn lại giữ hạng: nhóm đó đứng đầu thì không có hạng 1 và `recognized` = false."
         recognized:
           type: "boolean"
           description: "Dự đoán cao nhất đạt ngưỡng. false = không nhận diện được: app / web không hiện như món đã nhận diện"
@@ -12470,7 +12488,7 @@ components:
                 - "food_name"
                 - "confidence"
           nullable: true
-          description: "Món hạng 1 của khung vừa gửi; null nếu AI không trả gì"
+          description: "Món hạng 1 của khung vừa gửi; null nếu AI không trả gì hoặc hạng 1 là nhóm không phải món ăn (khi đó `streak` = 0)"
         scan:
           allOf:
             - "$ref": "#/components/schemas/Scan"
@@ -12648,7 +12666,7 @@ components:
         food_label:
           type: "string"
           nullable: true
-          description: "Món của lượt quét (đã xác nhận, chưa có thì hạng 1); null khi QR"
+          description: "Món của lượt quét (đã xác nhận, chưa có thì hạng 1); null khi QR hoặc là nhóm không phải món ăn"
       required:
         - "store_id"
         - "store_name"

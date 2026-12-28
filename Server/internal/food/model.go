@@ -12,8 +12,9 @@ type Food struct {
 	Label        string   `gorm:"type:varchar(255);not null;uniqueIndex" validate:"required,max=255"`
 	SearchKey    []string `gorm:"type:json;serializer:json"`
 	Description  *string  `gorm:"type:text"`
-	Region       *string  `gorm:"type:varchar(10)"` // bac | trung | nam
-	Vegetarian   *string  `gorm:"type:varchar(10)"` // yes | no | depends
+	Region       *string  `gorm:"type:varchar(10)"`       // bac | trung | nam
+	Vegetarian   *string  `gorm:"type:varchar(10)"`       // yes | no | depends
+	NotDish      bool     `gorm:"not null;default:false"` // nhóm để dạy AI (vd đồ điện tử), không phải món: ẩn với khách, quét ra thì "Chưa rõ"
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	Images       []FoodImage       `gorm:"foreignKey:FoodID;references:FoodID;constraint:OnDelete:CASCADE"`

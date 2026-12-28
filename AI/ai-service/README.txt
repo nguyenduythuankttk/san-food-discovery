@@ -1,4 +1,4 @@
-AI SERVICE — NHẬN DIỆN MÓN + TRAIN THÊM MÓN (cập nhật 27/12/2026)
+AI SERVICE — NHẬN DIỆN MÓN + TRAIN THÊM MÓN (cập nhật 28/12/2026)
 
 !!! BẢO MẬT !!!
 Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI model) chỉ dành cho backend Go:
@@ -50,9 +50,11 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
   POST   /samples/<food_id>?group=     multipart field "image" 1–20 ảnh (thêm &label=<mã món> lần đầu, &source=kiosk)
   GET    /samples/<food_id>/<sha1>.jpg
   DELETE /samples/<food_id>/<sha1>
-  POST   /train                        {"job_id", "foods": [{"food_id", "label"}], "mode"?: "head" | "full"}
+  POST   /train                        {"job_id", "foods": [{"food_id", "label", "not_dish"?}], "mode"?: "head" | "full"}
                                        (1 lượt một lúc, trùng -> 409). head (mặc định): học lớp cuối trên máy này;
                                        full: học lại cả model từ toàn bộ ảnh trên Kaggle (mục 7)
+                                       "not_dish": true là nhóm không phải món ăn (foods.not_dish, vd đồ điện tử): học như
+                                       một món, labels.json ghi dấu này và /frames không chốt nhóm đó
   GET    /train/<job_id>               có "progress" (câu tiến độ) và "kaggle_url" với lượt full
   POST   /train/<job_id>/cancel        huỷ lượt đang chạy, model đang dùng không đổi
 

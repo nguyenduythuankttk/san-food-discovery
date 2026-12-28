@@ -58,7 +58,7 @@ func (r *Repository) labeledFoods(ctx context.Context) ([]aiclient.TrainingFood,
 	}
 	foods := make([]aiclient.TrainingFood, 0, len(byCode))
 	for code, dish := range byCode {
-		foods = append(foods, aiclient.TrainingFood{FoodID: dish.FoodID, Label: code, Name: dish.Name})
+		foods = append(foods, aiclient.TrainingFood{FoodID: dish.FoodID, Label: code, Name: dish.Name, NotDish: dish.NotDish})
 	}
 	slices.SortFunc(foods, func(a, b aiclient.TrainingFood) int { return cmp.Compare(a.FoodID, b.FoodID) })
 	return foods, nil

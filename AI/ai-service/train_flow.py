@@ -6,6 +6,8 @@ Thứ tự:
      Lớp ngoài 30 món gốc của version đang chạy đi theo food_id: Go đổi mã món -> đổi tên lớp tại chỗ (1 food_id không bao
      giờ thành 2 lớp); còn ảnh train + val thì giữ và train tiếp (không nêu trong skipped dù đã dưới 100 ảnh), không thì
      bỏ khỏi version mới (nêu trong skipped).
+     Nhóm không phải món ăn (Go: foods.not_dish, vd đồ điện tử) học như một món, chỉ khác là labels.json ghi thêm dấu để
+     camera không chốt nhóm đó.
   2. Ghép dữ liệu: đặc trưng 30 món gốc (base_features.npz, train + val) + món mới (train có bản tăng cường, val bản gốc).
      Tập test của món mới KHÔNG dùng ở đây (để dành cho số liệu báo cáo).
   3. Train -> xác suất val của model mới; model đang chạy chấm CÙNG tập val.
@@ -64,9 +66,16 @@ class ChonLop:
     skipped: list   # món không có trong model mới, kèm lý do cho admin
     bo: list        # phần của skipped: lớp đang có mà version mới phải bỏ
     names: dict     # mã món -> tên tiếng Việt cho câu lỗi
+    not_dish: set   # mã các nhóm không phải món ăn
 
     def ly_do(self, ds):
         return "; ".join(f"{self.names.get(s['label']) or s['label'] or s['food_id']}: {s['reason']}" for s in ds)
+
+
+def nhan_json(lop, not_dish):
+    """labels.json của version mới. Chỉ nhóm không phải món ăn mới có "not_dish"."""
+    return [{"index": i, "label": lb, "food_id": fid, **({"not_dish": True} if lb in not_dish else {})}
+            for i, (lb, fid, _) in enumerate(lop)]
 
 
 def chon_lop(foods, v_cur, models, samples, cfg):
@@ -81,12 +90,14 @@ def chon_lop(foods, v_cur, models, samples, cfg):
     goc = [x["label"] for x in sorted(models.info(1 if models.exists(1) else v_cur)["labels"], key=lambda x: x["index"])
            if x.get("food_id") is None]
 
-    go, du, chua_du, goc_them = {}, [], [], {}  # go: food_id -> mã món Go đang dùng (ngoài 30 món gốc)
+    go, du, chua_du, goc_them, not_dish = {}, [], [], {}, set()  # go: food_id -> mã món Go đang dùng (ngoài 30 món gốc)
     for f in foods:
         fid = int(f["food_id"])
         label = to_dish_code(str(f.get("label") or "")) or to_dish_code(samples.label(fid) or "")
         if not label:
             continue
+        if f.get("not_dish"):
+            not_dish.add(label)
         if label in goc:
             if samples.index(fid):
                 goc_them[fid] = label
@@ -128,7 +139,7 @@ def chon_lop(foods, v_cur, models, samples, cfg):
         if fid not in seen and go[fid] not in {m for m, _, _ in lop}:
             lop.append((go[fid], fid, None))
     skipped = [s for s in chua_du if s["food_id"] not in seen] + bo
-    return ChonLop(lop, nhan_cu, goc, goc_them, du, chua_du, skipped, bo, names)
+    return ChonLop(lop, nhan_cu, goc, goc_them, du, chua_du, skipped, bo, names, not_dish)
 
 
 def ghep_so_do(g, food_of):
@@ -162,12 +173,14 @@ def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=T
         ly_do = chon.ly_do(skipped)
         raise JobFailed("Không có món nào đủ ảnh để train" + (f" ({ly_do})." if ly_do else ": chưa thêm ảnh cho món nào."), skipped)
     lop, skipped = chon.lop, chon.skipped + goc_bo_qua
-    # Chỉ ra version mới khi có gì đổi so với version đang chạy: món mới được train, món đã có thêm / bớt ảnh, lớp đổi tên
-    # hoặc bị bỏ. Không thì lượt này chỉ học lại y nguyên (v3 ≈ v2, 27/11: Gà nướng bị bỏ qua mà vẫn "Xong") -> báo rõ, giữ model.
+    # Chỉ ra version mới khi có gì đổi so với version đang chạy: món mới được train, món đã có thêm / bớt ảnh, lớp đổi tên,
+    # đổi dấu không phải món ăn hoặc bị bỏ. Không thì lượt này chỉ học lại y nguyên (v3 ≈ v2, 27/11: Gà nướng bị bỏ qua mà
+    # vẫn "Xong") -> báo rõ, giữ model.
     da_dung = manifest0.get("samples") or {}
     doi = [fid for _, fid, i in lop if fid is not None and (
         i is None or {r["sha1"] for r in samples.index(fid)} != {x for xs in (da_dung.get(str(fid)) or {}).values() for x in xs})]
-    if not (doi or chon.bo or any(i is not None and lb != lop0[i]["label"] for lb, _, i in lop)):
+    if not (doi or chon.bo or any(i is not None and (lb != lop0[i]["label"] or (lb in chon.not_dish) != lop0[i].get("not_dish", False))
+                                  for lb, _, i in lop)):
         ly_do = chon.ly_do(skipped)
         raise JobFailed(f"Không có món mới hay ảnh mới nào để train nên không tạo version (vẫn dùng v{v_cur})"
                         + (f". Bỏ qua: {ly_do}." if ly_do else "."), skipped)
@@ -209,7 +222,7 @@ def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=T
         raise JobFailed(" ".join(g["messages"]) or "Không qua cổng kiểm định.", skipped, metrics)
 
     # 5. ghi version + kích hoạt
-    labels_json = [{"index": i, "label": lb, "food_id": fid} for i, (lb, fid, _) in enumerate(lop)]
+    labels_json = nhan_json(lop, chon.not_dish)
     manifest = {
         "backbone": manifest0["backbone"], "source": "system", "job_id": job_id, "parent": v_cur,
         "base_features": sha256_12(base_path),

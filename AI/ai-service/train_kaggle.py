@@ -36,7 +36,7 @@ from labels_map import to_dish_code
 from model_store import file_tam, read_json, sha256_12, thay_file, write_json
 from sample_store import doc_anh
 from train_api import featurizer
-from train_flow import JobFailed, chon_lop, ghep_so_do
+from train_flow import JobFailed, chon_lop, ghep_so_do, nhan_json
 from train_head import softmax
 
 BO_DU_LIEU, SCRIPT = "san-du-lieu-train", "san-train-toan-bo"  # tên trên Kaggle, trong tài khoản đang đăng nhập, riêng tư
@@ -126,7 +126,7 @@ def dong_goi(thu_muc, tai_khoan, chon, kho, models, v, cfg, thu):
         "competition_sources": [], "kernel_sources": [], "model_sources": []})
     write_json(thu_muc / "ke_hoach.json", {
         "ma_goi": ma_goi, "version": v, "lop": chon.lop, "nhan_cu": chon.nhan_cu, "goc": chon.goc, "names": chon.names,
-        "skipped": chon.skipped, "samples": da_dung, "tap": tap_nhom})
+        "not_dish": sorted(chon.not_dish), "skipped": chon.skipped, "samples": da_dung, "tap": tap_nhom})
     return len(anh)
 
 
@@ -276,7 +276,7 @@ def nhan_model(job_id, thu_muc, kh, viec, W, b, ft_moi, so_do, models, samples, 
     thay_file(tam, dac_trung)
     for fid in samples.foods():  # tính sẵn cho backbone mới: lúc thêm ảnh Go chỉ chờ 15 giây
         samples.bu_dac_trung(fid, (models.duoi_dac_trung(backbone), ft_moi))
-    nhan = [{"index": i, "label": lb, "food_id": fid} for i, (lb, fid, _) in enumerate(kh["lop"])]
+    nhan = nhan_json(kh["lop"], kh.get("not_dish", ()))  # lượt gửi đi bằng bản AI trước 28/12 chưa ghi not_dish
     v = models.new_version(W, b, nhan, so_do, {
         "backbone": backbone, "source": "kaggle", "job_id": job_id, "parent": kh["version"],
         "base_features": sha256_12(dac_trung), "samples": kh["samples"],

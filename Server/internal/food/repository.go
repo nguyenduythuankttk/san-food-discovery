@@ -88,10 +88,10 @@ func (r *Reponsitory) FindByID(foodID uint) (*Food, error) {
 	return &f, nil
 }
 
-// FindByName resolves a complete name, never a partial search result.
+// FindByName resolves a complete name, never a partial search result. Nhóm không phải món ăn không tính.
 func (r *Reponsitory) FindByName(name string) ([]Food, error) {
 	var candidates []Food
-	if err := r.withRelations().Where("LOWER(TRIM(name)) = LOWER(?)", name).Find(&candidates).Error; err != nil {
+	if err := r.withRelations().Where("LOWER(TRIM(name)) = LOWER(?) AND not_dish = ?", name, false).Find(&candidates).Error; err != nil {
 		return nil, err
 	}
 	matches := make([]Food, 0, len(candidates))
@@ -106,9 +106,12 @@ func (r *Reponsitory) FindByName(name string) ([]Food, error) {
 
 // List: 1 truy vấn đếm + 1 truy vấn món + 1 truy vấn cho mỗi Preload (ảnh, size, bản dịch, dị ứng) = 6,
 // không đổi theo số món trong trang. Tìm q khớp tên mọi tiếng; không dấu nhờ collation MySQL (utf8mb4_0900_ai_ci).
-func (r *Reponsitory) List(q, missing string, offset, limit int) ([]Food, int64, error) {
+func (r *Reponsitory) List(q, missing string, includeNotDish bool, offset, limit int) ([]Food, int64, error) {
 	query := func() *gorm.DB {
 		tx := r.withRelations().Model(&Food{})
+		if !includeNotDish {
+			tx = tx.Where("not_dish = ?", false)
+		}
 		if q != "" {
 			// search_key là cột JSON: CAST sang chuỗi để LIKE theo collation kết nối (không phân biệt hoa thường, dấu) như cột name (SV-FOOD-009)
 			p := like.Contains(q)
@@ -179,6 +182,13 @@ func (r *Reponsitory) FoodExist(foodID uint) (bool, error) {
 	err := r.db.Model(&Food{}).Where("food_id = ?", foodID).Count(&n).Error
 	return n > 0, err
 }
+
+// DishExist: món có thật và là món ăn (không phải nhóm để dạy AI)
+func (r *Reponsitory) DishExist(foodID uint) (bool, error) {
+	var n int64
+	err := r.db.Model(&Food{}).Where("food_id = ? AND not_dish = ?", foodID, false).Count(&n).Error
+	return n > 0, err
+}
 func (r *Reponsitory) ImageStats(foodID uint) (count int64, maxSort int64, err error) {
 	var s struct {
 		Count   int64
@@ -210,14 +220,14 @@ func SeedSizes(db *gorm.DB) error {
 	}).Error
 }
 
-// FoodsByCode: mọi món theo mã chuẩn của label (CanonicalLabel), chỉ có food_id, label, name. AI trả mã chuẩn, nên scan
+// FoodsByCode: mọi món theo mã chuẩn của label (CanonicalLabel), chỉ có food_id, label, name, not_dish. AI trả mã chuẩn, nên scan
 // và lượt train so theo mã này: dòng cũ lưu "Tau_Hu" vẫn khớp "tau_hu". Hai dòng cũ cùng mã: giữ dòng lưu đúng mã (món
 // so label cũ khớp), không có thì món food_id nhỏ nhất; scan, lượt train, tên món và import chọn cùng 1 món.
 // Label không còn chữ / số (mã rỗng) bị bỏ.
 // ponytail: đọc cả bảng foods (vài chục món); danh mục lên hàng nghìn món thì lưu mã chuẩn thành cột có index.
 func (r *Reponsitory) FoodsByCode() (map[string]Food, error) {
 	var foods []Food
-	if err := r.db.Select("food_id", "label", "name").Order("food_id").Find(&foods).Error; err != nil {
+	if err := r.db.Select("food_id", "label", "name", "not_dish").Order("food_id").Find(&foods).Error; err != nil {
 		return nil, err
 	}
 	byCode := make(map[string]Food, len(foods))

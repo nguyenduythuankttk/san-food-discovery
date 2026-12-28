@@ -13,7 +13,8 @@
   POST /frames/<device_id>/reset   xoá trạng thái chốt của camera đó, trả {"status": "reset"}. Go gọi lúc máy quét
                              bấm "Quét" (POST /devices/scan-start): kiosk tắt camera giữa 2 lượt nên không thấy
                              món bị nhấc ra; không xoá thì quét lại cùng món không bao giờ just_confirmed.
-label = mã món (labels_map.to_dish_code), phải khớp cột foods.label trong database.
+label = mã món (labels_map.to_dish_code), phải khớp cột foods.label trong database. Nhóm không phải món ăn (đồ điện tử):
+/predict trả như món thường cho Go lọc (foods.not_dish), /frames không bao giờ chốt ("status": "none").
 threshold, model_version (thêm 26/11, có ở cả /predict và /frames): ngưỡng "Chưa rõ" và số version của model đã đoán ra
 kết quả (cùng 1 gói model với predictions, kể cả khi admin đổi version giữa lượt đoán).
 Mỗi version có ngưỡng riêng (nguong.py); Go nên dùng threshold này thay cho AI_MIN_CONFIDENCE cố định (việc của Go).
@@ -95,8 +96,9 @@ def model_meta(st):
     return {"threshold": float(st.threshold), "model_version": int(st.version)}
 
 
-def decide(device, top, meta):
-    """Đưa top-k của 1 khung (đoán bằng model meta["model_version"]) vào logic chốt của camera `device`."""
+def decide(device, top, meta, not_dish=()):
+    """Đưa top-k của 1 khung (đoán bằng model meta["model_version"]) vào logic chốt của camera `device`.
+    not_dish: các nhãn không phải món ăn của model đó."""
     with deciders_lock:
         now = time.monotonic()
         for key in list(decider_seen):
@@ -112,7 +114,7 @@ def decide(device, top, meta):
         if d is None or v != meta["model_version"]:
             # camera mới, hoặc khung đầu tiên của version khác (admin đổi version giữa lúc đang đếm): đếm lại từ đầu
             # với ngưỡng của version này, không trộn khung của 2 version vào 1 lần chốt
-            d = DecisionMaker(meta["threshold"], config.CONFIRM_FRAMES, config.RESET_FRAMES)
+            d = DecisionMaker(meta["threshold"], config.CONFIRM_FRAMES, config.RESET_FRAMES, not_dish)
             deciders[device] = (meta["model_version"], d)
         dec = d.update(top)
     # confirming = đang gom khung của 1 ứng viên (kể cả khi đổi món mà chưa nhấc món cũ ra)
@@ -242,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
         st = clf.snapshot()  # đọc gói model 1 lần: kết quả, ngưỡng, version luôn của cùng 1 version
         top = st.predict(prep(frame), topk=TOPK)
         meta = model_meta(st)
-        self._json(200, decide(device, top, meta) if device else {"predictions": predictions(top), **meta})
+        self._json(200, decide(device, top, meta, st.not_dish) if device else {"predictions": predictions(top), **meta})
 
 
 def make_train_api(clf, prep):

@@ -456,7 +456,7 @@ func TestListSearchKeyAndLiteralWildcards(t *testing.T) {
 	}
 	repo := NewRepository(db)
 	for q, want := range map[string][]string{"nam vang": {"hu_tieu"}, "%": {"chay_100"}, "_": {"hu_tieu", "chay_100"}, "!": nil} {
-		foods, total, err := repo.List(q, "", 0, 30)
+		foods, total, err := repo.List(q, "", false, 0, 30)
 		if err != nil {
 			t.Fatal(err)
 		}

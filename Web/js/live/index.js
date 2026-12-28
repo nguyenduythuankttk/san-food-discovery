@@ -151,13 +151,17 @@ const scansEl = document.getElementById('scans')
 render(scansEl, loadingBlock('Đang tải kết quả…'))
 
 const scanRow = (scan) => {
-  const [top, ...rest] = scan.results
+  // không có hạng 1: nhãn chưa có trong danh mục, hoặc nhóm không phải món ăn (server đã bỏ ra). Hạng 2 không phải là kết quả
+  const top = scan.results.find((r) => r.rank === 1)
+  const rest = scan.results.filter((r) => r !== top)
   return h`<li class="flex gap-4 p-4 sm:px-6">
     ${thumb(scan.image_url, 'Ảnh lúc chốt món', 'aspect-[4/3] w-28 shrink-0 rounded-tile sm:w-36')}
     <div class="min-w-0 flex-1">
       ${top
         ? h`<p class="text-base font-bold text-fg"><a href="/foods/detail.html?id=${top.food_id}" class="hover:underline">${top.food_name}</a><span class="ml-2 text-sm font-medium text-primary tabular">${percent(top.confidence)}</span></p>`
-        : h`<p class="text-sm font-medium text-warning">Không khớp món nào trong danh mục (kiểm tra label món)</p>`}
+        : scan.catalog_mismatch
+          ? h`<p class="text-sm font-medium text-warning">Không khớp món nào trong danh mục (kiểm tra label món)</p>`
+          : h`<p class="text-base font-bold text-fg">Chưa rõ</p>`}
       ${rest.length > 0 && h`<p class="mt-1 text-xs text-muted">Khả năng khác: ${rest.slice(0, 2).map((r) => `${r.food_name} ${percent(r.confidence)}`).join(' · ')}</p>`}
       <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
         ${badge(({ ESP32: 'Camera', Phone: 'Điện thoại', Upload: 'Tải lên' })[scan.source] ?? scan.source, scan.source === 'ESP32' ? 'info' : 'neutral')}

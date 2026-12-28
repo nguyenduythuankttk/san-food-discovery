@@ -185,7 +185,7 @@ type listItem struct {
 	Method    string    `json:"method"`
 	CreatedAt time.Time `json:"created_at"`
 	ScanID    *uint     `json:"scan_id"`    // null khi check-in bằng QR
-	FoodLabel *string   `json:"food_label"` // món của lượt quét: món đã xác nhận, chưa có thì món hạng 1; null khi QR
+	FoodLabel *string   `json:"food_label"` // món của lượt quét: món đã xác nhận, chưa có thì món hạng 1; null khi QR hoặc nhóm không phải món ăn
 }
 
 // GET /checkins (JWT): các quán đã check-in, cũ trước mới sau (vệt trên bản đồ). 1 truy vấn.
@@ -198,7 +198,7 @@ func (h *Handler) List(c *gin.Context) {
 		Joins("JOIN stores ON stores.store_id = checkins.store_id").
 		Joins("LEFT JOIN scans ON scans.scan_id = checkins.scan_id").
 		Joins("LEFT JOIN scan_results ON scan_results.scan_id = scans.scan_id AND scan_results.`rank` = 1"). // rank là từ khoá MySQL 8
-		Joins("LEFT JOIN foods ON foods.food_id = COALESCE(scans.confirmed_food_id, scan_results.food_id)").
+		Joins("LEFT JOIN foods ON foods.food_id = COALESCE(scans.confirmed_food_id, scan_results.food_id) AND NOT foods.not_dish").
 		Where("checkins.user_id = ?", userID).Order("checkins.created_at, checkins.checkin_id").Scan(&items).Error
 	if err != nil {
 		internal(c, err)
