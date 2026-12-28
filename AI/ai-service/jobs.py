@@ -106,7 +106,8 @@ class JobRunner:
         return self.public(read_json(p))
 
     def busy(self):
-        return self._running is not None
+        with self._lock:
+            return self._running is not None
 
     def start(self, job_id, foods, mode="head"):
         if mode not in self.modes:
@@ -155,8 +156,8 @@ class JobRunner:
             job.update(status="Failed", error=f"Lỗi hệ thống khi train: {e}")
         finally:
             job.update(finished_at=now_iso(), progress=None, viec=None)
-            try:
-                self._save(job)
-            finally:  # ghi file lỗi cũng phải nhả khoá, không thì không train được nữa tới khi khởi động lại
-                with self._lock:
+            with self._lock:  # ghi trạng thái cuối và nhả chỗ trong 1 lần giữ khoá: thấy "Done" là bắt đầu được lượt mới ngay
+                try:
+                    self._save(job)
+                finally:  # ghi file lỗi cũng phải nhả chỗ, không thì không train được nữa tới khi khởi động lại
                     self._running = None

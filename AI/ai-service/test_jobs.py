@@ -70,6 +70,24 @@ if __name__ == "__main__":
         except ValueError:
             pass
 
+        # trạng thái cuối và "hết bận" phải tới cùng lúc, dù luồng train khựng lại ngay trước hay ngay sau khi ghi file: thấy "Done"
+        # là bắt đầu được lượt mới ngay (28/12 CI Linux đỏ vì bị Busy oan), hết bận là đọc được trạng thái cuối
+        luu = r._save
+
+        def luu_cham(job):
+            nghi = 0.05 if job["status"] == "Done" else 0
+            time.sleep(nghi)
+            luu(job)
+            time.sleep(nghi)
+        r._save = luu_cham
+        r.start(8, [])
+        assert wait(r, 8)["status"] == "Done" and not r.busy()
+        r.start(9, [])
+        while r.busy():
+            time.sleep(0.001)
+        assert r.get(9)["status"] == "Done", r.get(9)
+        del r._save
+
         # AI khởi động lại giữa lượt: lượt Running trong file thành Failed
         p = Path(tmp) / "jobs" / "7.json"
         p.write_text(json.dumps({"job_id": 7, "status": "Running", "created_at": "x"}), encoding="utf-8")
