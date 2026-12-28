@@ -243,6 +243,16 @@ type TrainingSkippedFood struct {
 type TrainingMetrics struct {
 	BaseTop1 *float64            `json:"base_top1"`
 	Foods    []TrainingFoodScore `json:"foods"`
+	// chỉ có ở lượt train toàn bộ ảnh (mode "full"): điểm 30 món gốc của model trước lượt này, và điểm trên ảnh admin
+	// thêm cho món gốc
+	BaseTop1Before *float64           `json:"base_top1_before,omitempty"`
+	AddedBase      *TrainingAddedBase `json:"added_base,omitempty"`
+}
+
+type TrainingAddedBase struct {
+	Images     int     `json:"images"`
+	Top1Before float64 `json:"top1_before"`
+	Top1       float64 `json:"top1"`
 }
 
 type TrainingStatus struct {
@@ -253,6 +263,8 @@ type TrainingStatus struct {
 	Error      *string               `json:"error"`
 	Skipped    []TrainingSkippedFood `json:"skipped"`
 	Metrics    *TrainingMetrics      `json:"metrics"`
+	Progress   *string               `json:"progress"`
+	KaggleURL  *string               `json:"kaggle_url"`
 }
 
 type TrainingHTTPError struct {
@@ -322,7 +334,7 @@ func (c *Client) DeleteSample(ctx context.Context, foodID uint, sha1 string) err
 	return c.trainingRequest(ctx, trainingTimeout, http.MethodDelete, path, "", nil, nil)
 }
 
-func (c *Client) Train(ctx context.Context, jobID uint, foods []TrainingFood) (TrainingStatus, error) {
+func (c *Client) Train(ctx context.Context, jobID uint, foods []TrainingFood, mode string) (TrainingStatus, error) {
 	var out TrainingStatus
 	// expires_at: AI bị treo (docker pause) rồi mới đọc lệnh này thì Go đã báo 503 và xoá lượt -> AI phải bỏ lệnh, không
 	// chạy lượt ngoài lịch sử (SV-TRAIN-017). Chừa 1 s để AI kịp trả lời trước khi Go hết hạn.
@@ -331,8 +343,9 @@ func (c *Client) Train(ctx context.Context, jobID uint, foods []TrainingFood) (T
 	body, err := json.Marshal(struct {
 		JobID     uint           `json:"job_id"`
 		Foods     []TrainingFood `json:"foods"`
+		Mode      string         `json:"mode"`
 		ExpiresAt float64        `json:"expires_at"`
-	}{jobID, foods, expires})
+	}{jobID, foods, mode, expires})
 	if err != nil {
 		return out, err
 	}
@@ -347,6 +360,13 @@ func (c *Client) TrainStatus(ctx context.Context, jobID uint) (TrainingStatus, e
 	if err == nil && out.Status == "Done" { // lượt đạt cổng: AI đã chuyển sang version mới (train_flow.py)
 		c.forgetThreshold()
 	}
+	return out, err
+}
+
+func (c *Client) CancelTrain(ctx context.Context, jobID uint) (TrainingStatus, error) {
+	var out TrainingStatus
+	path := fmt.Sprintf("/train/%d/cancel", jobID)
+	err := c.trainingRequest(ctx, trainingTimeout, http.MethodPost, path, "", nil, &out)
 	return out, err
 }
 

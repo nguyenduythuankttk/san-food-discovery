@@ -15,6 +15,7 @@ func registerTraining(admin *gin.RouterGroup, db *gorm.DB, ai *aiclient.Client, 
 	admin.POST("/models/:version/activate", h.ActivateModel)
 	admin.POST("/training-jobs", h.StartJob)
 	admin.GET("/training-jobs", h.Jobs)
+	admin.POST("/training-jobs/:id/cancel", h.CancelJob)
 	admin.GET("/foods/:id/training-samples", h.Samples)
 	admin.POST("/foods/:id/training-samples", h.AddSamples)
 	admin.GET("/foods/:id/training-samples/:sha1.jpg", h.SampleImage)

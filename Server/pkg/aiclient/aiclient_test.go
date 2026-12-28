@@ -61,9 +61,10 @@ func TestInternalKey(t *testing.T) {
 	c.AddSamples(ctx, 3, "pho", "", "image/jpeg", []byte("x"))
 	c.SampleImage(ctx, 3, "abc")
 	c.DeleteSample(ctx, 3, "abc")
-	c.Train(ctx, 4, nil)
+	c.Train(ctx, 4, nil, "head")
 	c.TrainStatus(ctx, 4)
-	if len(seen) != 11 {
+	c.CancelTrain(ctx, 4)
+	if len(seen) != 12 {
 		t.Fatalf("mới thử %d route: %v", len(seen), seen)
 	}
 	for route, key := range seen {

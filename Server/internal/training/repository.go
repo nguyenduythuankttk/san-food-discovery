@@ -27,6 +27,12 @@ func (r *Repository) createJob(ctx context.Context, job *TrainingJob) error {
 	return r.db.WithContext(ctx).Create(job).Error
 }
 
+func (r *Repository) job(ctx context.Context, id uint) (*TrainingJob, error) {
+	var job TrainingJob
+	err := r.db.WithContext(ctx).First(&job, id).Error
+	return &job, err
+}
+
 func (r *Repository) deleteJob(ctx context.Context, id uint) error {
 	return r.db.WithContext(ctx).Delete(&TrainingJob{}, id).Error
 }
@@ -40,7 +46,7 @@ func (r *Repository) recentJobs(ctx context.Context) ([]TrainingJob, error) {
 func (r *Repository) updateJob(ctx context.Context, job *TrainingJob) error {
 	return r.db.WithContext(ctx).Model(job).
 		Where("status IN ?", []StatusEnum{Pending, Running}).
-		Select("Status", "FinishedAt", "Version", "Skipped", "Metrics", "Error").Updates(job).Error
+		Select("Status", "FinishedAt", "Version", "Skipped", "Metrics", "Error", "Progress", "KaggleURL").Updates(job).Error
 }
 
 // labeledFoods: mọi món có mã chuẩn, thứ tự food_id. AI xếp lớp theo mã chuẩn (to_dish_code) nên Go gửi đúng mã đó;
