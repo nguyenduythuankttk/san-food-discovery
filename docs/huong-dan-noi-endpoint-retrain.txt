@@ -74,7 +74,11 @@ POST /api/v1/admin/training-jobs              {"mode": "head" | "full"}   (body 
   "full": học lại từ toàn bộ ảnh trên Kaggle, khoảng 2 giờ. Nút "Huấn luyện toàn bộ ảnh". Gửi model đang dùng và ảnh huấn luyện
       lên tài khoản Kaggle đã đăng nhập trên máy chạy AI, ở chế độ riêng tư. Cách cài: AI/ai-service/README.txt mục 7.
   Go: tạo dòng training_jobs (Server/internal/training/model.go, NHỚ thêm vào AutoMigrate trong internal/app/migrate.go), gửi AI
-      POST /train {"job_id": 12, "mode": "head", "foods": [{"food_id": 31, "label": "bun_cha", "name": "Bún chả"}, ...mọi món có label]}.
+      POST /train {"job_id": 12, "mode": "head", "foods": [{"food_id": 31, "label": "bun_cha", "name": "Bún chả"}, ...mọi món có label],
+      "expires_at": 1798425600}.
+  "expires_at" (unix giây): quá giờ này AI không nhận lệnh nữa (410). Cùng job_id và cùng expires_at là lệnh gửi lặp, AI trả lượt đã
+  có. Khác expires_at là lượt khác trùng số: cơ sở dữ liệu làm lại từ đầu thì job_id quay về 1 còn kho AI giữ nguyên, AI cất bản ghi
+  cũ vào jobs/cu/ rồi train.
   "label" là mã chuẩn (mục Quy ước chung). 2 dòng cũ cùng mã chỉ gửi 1 món, đúng món scan dùng (food.FoodsByCode): dòng
   lưu đúng mã, không có thì món food_id nhỏ nhất.
   Go lấy name tiếng Việt từ foods.name để AI có thể hiển thị tên món trong câu lỗi. AI cũ có thể bỏ qua trường này.
@@ -98,7 +102,8 @@ POST /api/v1/admin/training-jobs/:id/cancel
 
 GET /api/v1/admin/training-jobs
   Go: 20 job mới nhất. Job còn "Pending" hoặc "Running" thì hỏi AI GET /train/<job_id> để cập nhật; AI trả 404 (AI khởi động lại giữa
-      lượt) thì đánh "Failed" với error "AI khởi động lại giữa lượt, bấm Train lại".
+      lượt) thì đánh "Failed" với error "AI khởi động lại giữa lượt, bấm Train lại". Lượt AI trả về đã xong từ trước khi có dòng này
+      là của lượt cũ trùng số, Go coi như 404.
   200: mảng, mới nhất trước:
   [
     {

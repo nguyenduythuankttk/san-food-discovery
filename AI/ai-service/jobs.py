@@ -4,17 +4,18 @@
 - AI khởi động lại giữa lượt: lượt đó thành Failed "AI khởi động lại giữa lượt, bấm Train lại" (đọc lại lúc khởi động).
   Riêng lượt đã giao việc cho Kaggle (Luot.nho) thì chạy tiếp từ chỗ đang chờ: Kaggle vẫn train dù máy này tắt.
 - Đang có lượt Pending / Running mà gọi thêm -> Busy (server trả 409 "training already running", đúng hợp đồng).
-- job_id do Go cấp (bảng training_jobs), AI chỉ dùng lại.
+- job_id do Go cấp (bảng training_jobs), AI chỉ dùng lại. Cơ sở dữ liệu làm lại từ đầu thì số này trùng với lượt cũ: xem start().
 Dạng 1 lượt trả cho Go (hợp đồng docs/huong-dan-noi-endpoint-retrain.txt mục 2; "name" của món do Go điền):
   {"job_id", "status", "created_at", "finished_at", "version", "error", "skipped": [...], "metrics": {...} | null,
    "mode": "head" | "full", "progress": câu tiến độ | null, "kaggle_url": trang của lượt trên Kaggle | null}
 """
 import threading
+import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from model_store import read_json, write_json
+from model_store import read_json, thay_file, write_json
 
 
 class Busy(Exception):
@@ -95,7 +96,7 @@ class JobRunner:
 
     @staticmethod
     def public(job):
-        """Bỏ phần nội bộ (foods, viec) trước khi trả cho Go."""
+        """Bỏ phần nội bộ (han, foods, viec) trước khi trả cho Go."""
         return {k: job.get(k) for k in ("job_id", "status", "created_at", "finished_at", "version", "error", "skipped", "metrics",
                                         "mode", "progress", "kaggle_url")}
 
@@ -109,16 +110,24 @@ class JobRunner:
         with self._lock:
             return self._running is not None
 
-    def start(self, job_id, foods, mode="head"):
+    def start(self, job_id, foods, mode="head", han=None):
+        """han: hạn chót Go ghi trong lệnh (expires_at), mỗi lệnh một số. Cùng job_id và cùng han = lệnh gửi lặp: trả lượt đã có,
+        không train lần nữa. Khác han = lượt khác trùng số, vì cơ sở dữ liệu của Go làm lại từ đầu thì số lượt quay về 1 còn kho
+        AI thì giữ nguyên: cất bản ghi cũ vào jobs/cu/ rồi train. Lệnh không có han (gõ tay): chỉ nhận ra bằng job_id."""
         if mode not in self.modes:
             raise ValueError(f"mode không hỗ trợ: {mode}")
         with self._lock:
-            existing = self.get(job_id)
-            if existing is not None:
-                return existing  # job_id is the idempotency key, including completed jobs
+            p = self._path(job_id)
+            cu = read_json(p) if p.is_file() else None
+            if cu is not None and han in (None, cu.get("han")):
+                return self.public(cu)
             if self._running is not None:
                 raise Busy()
-            job = {"job_id": int(job_id), "status": "Running", "created_at": now_iso(), "finished_at": None,
+            if cu is not None:
+                cat = self.dir / "cu" / f"{p.stem}-{time.time_ns()}.json"
+                cat.parent.mkdir(exist_ok=True)
+                thay_file(p, cat)
+            job = {"job_id": int(job_id), "han": han, "status": "Running", "created_at": now_iso(), "finished_at": None,
                    "version": None, "error": None, "skipped": [], "metrics": None, "mode": mode, "foods": foods,
                    "progress": None, "kaggle_url": None}
             self._save(job)

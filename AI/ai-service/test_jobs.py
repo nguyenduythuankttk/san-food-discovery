@@ -157,6 +157,35 @@ if __name__ == "__main__":
         assert api.handle("POST", "/train/8/cancel", {}, lambda n: b"") == (200, {"job_id": 8, "status": "Failed"})
         assert api.handle("POST", "/train/9/cancel", {}, lambda n: b"") == (404, {"error": "training job not found"})
 
+    # Làm lại cơ sở dữ liệu của Go: số lượt quay về 1, trùng với lượt cũ còn trong kho AI. Lệnh mới phải train thật, không trả lại
+    # kết quả cũ (28/12: bấm Huấn luyện lại ra "Xong" ngay mà không train gì). Chỉ lệnh gửi lặp mới nhận lại lượt đã có.
+    with tempfile.TemporaryDirectory() as tmp:
+        so_lan, mo = [], threading.Event()
+
+        def dem(job_id, foods, luot):
+            so_lan.append(job_id)
+            mo.wait(5)
+            return {"version": 3 + len(so_lan), "skipped": [], "metrics": None}
+        r = JobRunner(tmp, {"head": dem}, log=lambda s: None)
+        api = TrainAPI(type("C", (), {"can_train": True})(), None, r, None)
+        (r.dir / "1.json").write_text(json.dumps({"job_id": 1, "status": "Done", "version": 3, "created_at": "2026-11-27T10:00:00+07:00"}),
+                                      encoding="utf-8")  # lượt của AI bản cũ, chưa ghi hạn chót
+        han = time.time() + 14
+
+        def gui(expires_at):
+            return api.handle("POST", "/train", {}, lambda n: json.dumps({"job_id": 1, "foods": [], "expires_at": expires_at}).encode())
+        ma, j = gui(han)
+        assert (ma, j["status"], j["version"]) == (201, "Running", None), j
+        assert gui(han)[1]["status"] == "Running"  # gửi lặp lúc đang chạy: vẫn là lượt đó
+        assert gui(han + 60) == (409, {"error": "training already running"})  # lượt khác trùng số: chờ, không nhận nhầm
+        mo.set()
+        assert wait(r, 1)["version"] == 4
+        assert gui(han)[1]["version"] == 4 and so_lan == [1]  # gửi lặp sau khi xong: không train lần 2
+        assert gui(han + 60)[1]["status"] == "Running" and wait(r, 1)["version"] == 5
+        # lượt cũ được cất lại, không mất; bật lại AI thì vẫn đọc đúng lượt mới nhất
+        assert sorted(json.loads(p.read_text(encoding="utf-8"))["version"] for p in r.dir.glob("cu/1-*.json")) == [3, 4]
+        assert JobRunner(tmp, {"head": dem}, log=lambda s: None).get(1)["version"] == 5
+
     # multipart: nhiều part "image", bỏ part tên khác
     b = b"--B\r\nContent-Disposition: form-data; name=\"image\"; filename=\"a\"\r\n\r\nAAA\r\n" \
         b"--B\r\nContent-Disposition: form-data; name=\"other\"\r\n\r\nX\r\n" \
@@ -173,7 +202,7 @@ if __name__ == "__main__":
 
     # lệnh /train quá hạn chót Go gửi (AI bị treo rồi mới đọc): bỏ, không tạo lượt (SV-TRAIN-017)
     started = []
-    stub = type("J", (), {"start": lambda self, j, f, m: started.append(j) or {"job_id": j}})()
+    stub = type("J", (), {"start": lambda self, j, f, m, han: started.append(j) or {"job_id": j}})()
     api = TrainAPI(type("C", (), {"can_train": True})(), None, stub, None)
     lenh = lambda **kw: (lambda n: json.dumps({"job_id": 7, "foods": [], **kw}).encode())
     assert api.handle("POST", "/train", {}, lenh(expires_at=time.time() - 1)) == (410, {"error": "train request expired"})

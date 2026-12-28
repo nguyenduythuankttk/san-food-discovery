@@ -11,6 +11,8 @@ Hợp đồng: docs/huong-dan-noi-endpoint-retrain.txt mục 1–3 ("name" của
   POST   /train                          {"job_id", "foods": [{"food_id", "label"}], "mode"?: "head" (nhanh, mặc định) | "full"
                                           (toàn bộ ảnh, trên Kaggle: train_kaggle.py), "expires_at"?: unix giây}
                                          -> 201 job | 409 "training already running" | 410 "train request expired"
+                                         Cùng job_id và cùng expires_at = lệnh gửi lặp: trả lượt đã có. Khác expires_at = lượt
+                                         khác trùng số (cơ sở dữ liệu của Go làm lại từ đầu): train bình thường (jobs.py)
   GET    /train/<job_id>                 1 lượt | 404 "training job not found"
   POST   /train/<job_id>/cancel          yêu cầu dừng, trả lượt đó (đã xong thì giữ nguyên) | 404 "training job not found"
 
@@ -137,7 +139,7 @@ class TrainAPI:
             if han is not None and time.time() > han:
                 return 410, {"error": "train request expired"}
             try:
-                return 201, self.jobs.start(job_id, foods, mode)
+                return 201, self.jobs.start(job_id, foods, mode, han)
             except Busy:
                 return 409, {"error": "training already running"}
             except ValueError as e:

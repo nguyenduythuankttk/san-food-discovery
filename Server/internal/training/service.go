@@ -117,6 +117,9 @@ func (s *Service) Jobs(ctx context.Context) ([]TrainingJob, error) {
 			continue
 		}
 		state, err := s.ai.TrainStatus(ctx, job.JobID)
+		if err == nil && olderJob(job, state) {
+			err = errNoJob
+		}
 		var upstream *aiclient.TrainingHTTPError
 		switch {
 		case err == nil:
@@ -154,6 +157,9 @@ func (s *Service) CancelJob(ctx context.Context, id uint) (*TrainingJob, error) 
 	if job.Status == Pending || job.Status == Running {
 		ctx = context.WithoutCancel(ctx) // AI đã dừng thì phải ghi được vào DB kể cả khi web ngắt kết nối
 		state, err := s.ai.CancelTrain(ctx, id)
+		if err == nil && olderJob(job, state) {
+			err = errNoJob
+		}
 		var upstream *aiclient.TrainingHTTPError
 		switch {
 		case err == nil:
@@ -206,6 +212,12 @@ func applyStatus(job *TrainingJob, state aiclient.TrainingStatus) error {
 		job.Skipped = []aiclient.TrainingSkippedFood{}
 	}
 	return nil
+}
+
+// olderJob: job_id do cơ sở dữ liệu cấp nên làm lại cơ sở dữ liệu là trùng số với lượt cũ còn trong kho AI. Lượt đã xong từ trước
+// khi có dòng này là lượt cũ đó: AI chưa nhận lượt này. Bớt 1 phút vì AI ghi giờ tròn giây và 2 máy có thể lệch giờ chút ít.
+func olderJob(job *TrainingJob, state aiclient.TrainingStatus) bool {
+	return state.FinishedAt != nil && state.FinishedAt.Before(job.CreatedAt.Add(-time.Minute))
 }
 
 func markFailed(job *TrainingJob, message string) {
