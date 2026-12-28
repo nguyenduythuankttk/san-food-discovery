@@ -156,9 +156,19 @@ try {
   assert(sent.some(([p]) => p === '/admin/stores/7/hide'))
 
   await page.goto(`${base}/kiosk/`)
+  await page.locator('[data-next]').waitFor()
+  // Đổi tiếng: chữ trên màn chọn máy đổi ngay; thẻ html đổi theo để chữ Hán vẽ bằng phông Nhật, máy đọc màn hình đọc đúng giọng
+  for (const [button, code, heading] of [['日本語', 'ja', '表示するスキャナーを選択'], ['EN', 'en', 'Choose a scanner to display']]) {
+    await page.getByRole('button', { name: button, exact: true }).click()
+    await page.getByRole('heading', { name: heading, exact: true }).waitFor()
+    assert.equal(await page.locator('#title').innerText(), heading)
+    assert.equal(await page.evaluate(() => document.documentElement.lang), code)
+  }
   await page.locator('[data-next]').click()
   await page.locator('[data-device="31"]').click()
   await page.waitForURL('**/kiosk/?device=31')
+  // Câu chờ xoay vòng 3 tiếng, mỗi câu ghi đúng tiếng của nó
+  await page.locator('#right p[lang="ja"]').filter({ hasText: 'スキャン' }).waitFor({ timeout: 14000 })
   assert.equal(await page.evaluate(() => window.__injected), undefined)
   // Direct access to a device beyond the first 30 remains available.
   await page.reload()
