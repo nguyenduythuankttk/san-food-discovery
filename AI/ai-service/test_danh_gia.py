@@ -69,7 +69,11 @@ if __name__ == "__main__":
     # ---------- G1 trượt: 30 món gốc giảm 5 điểm tổng ----------
     r = danh_gia(*make_case(full, {"a": 32, "b": 33, "c": 36}, 24), config)
     assert not check(r, "G1") and check(r, "G3"), r["checks"]
-    assert any("30 món gốc" in m for m in r["messages"])
+    assert any("30 món gốc" in m and "Món mới đang lấn" in m for m in r["messages"])
+    # train lại mà không thêm món nào: không đổ lỗi cho món mới
+    pc, nc, pm, _, yv, goc = make_case(full, {"a": 32, "b": 33, "c": 36}, 0, n_new=0)
+    r = danh_gia(pc, nc, pm[:, :3], nc, yv, goc, config)
+    assert not check(r, "G1") and not any("Món mới" in m for m in r["messages"]), r["messages"]
 
     # ---------- G2 (giới hạn 10 điểm từ 27/11): b tụt đúng 10 điểm -> đạt; tụt 12,5 điểm -> trượt (G1 vẫn đạt do trung bình) ----------
     cfg = type("C", (), {k: getattr(config, k) for k in dir(config) if k.isupper()})
@@ -79,7 +83,8 @@ if __name__ == "__main__":
     assert check(r, "G2"), r["checks"]
     r = danh_gia(*make_case(full, {"a": 36, "b": 30, "c": 36}, 24), cfg, names={"b": "Bánh khọt"})
     assert check(r, "G1") and not check(r, "G2"), r["checks"]
-    assert any("Bánh khọt tụt" in m for m in r["messages"]), r["messages"]
+    cau = next(m for m in r["messages"] if "Bánh khọt tụt" in m)
+    assert "thêm ảnh khác biệt" in cau and "cách B" not in cau, cau  # admin không biết "cách B / C" là gì
 
     # ---------- G3 trượt: món mới 18/25 = 72% ----------
     r = danh_gia(*make_case(full, full, 18), config, names={"x": "Tàu hũ"})

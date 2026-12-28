@@ -92,6 +92,15 @@ if __name__ == "__main__":
         store.set_current(1, "server.py rollback")
         assert clf.dong_bo() is True and clf.version == 1 and clf.snapshot().threshold == 0.6
 
+        # đặc trưng tính bằng backbone nào chỉ dùng được với backbone đó: mỗi backbone 1 bộ file, backbone gốc giữ tên cũ
+        goc = info["manifest"]["backbone"]
+        assert store.duoi_dac_trung(goc) == "" and store.base_features(goc) == Path(tmp) / "data" / "base" / "base_features.npz"
+        (Path(tmp) / "moi.onnx").write_bytes(b"backbone hoc lai")
+        moi = store.add_backbone(Path(tmp) / "moi.onnx")
+        assert store.duoi_dac_trung(moi) == f"-{moi}" and store.base_features(moi).name == f"base_features-{moi}.npz"
+        # mở 1 backbone chưa vào kho để kiểm trước, model đang chạy không đổi
+        assert (clf.mo_backbone(Path(tmp) / "moi.onnx")(x) == x).all() and clf.version == 1
+
         # version không có -> lỗi, version đang chạy giữ nguyên
         for bad in (lambda: clf.reload(9), lambda: store.set_current(9, "x")):
             try:

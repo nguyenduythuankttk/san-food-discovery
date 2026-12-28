@@ -8,9 +8,11 @@ Hợp đồng: docs/huong-dan-noi-endpoint-retrain.txt mục 1–3 ("name" của
   POST   /samples/<food_id>[?group=&source=]  multipart, field "image" lặp 1..20 lần -> {"added", "duplicate", "near_duplicate", "count", "groups"}
   GET    /samples/<food_id>/<sha1>.jpg   ảnh 320px
   DELETE /samples/<food_id>/<sha1>       204
-  POST   /train                          {"job_id", "foods": [{"food_id", "label"}], "mode"?: "head", "expires_at"?: unix giây}
+  POST   /train                          {"job_id", "foods": [{"food_id", "label"}], "mode"?: "head" (nhanh, mặc định) | "full"
+                                          (toàn bộ ảnh, trên Kaggle: train_kaggle.py), "expires_at"?: unix giây}
                                          -> 201 job | 409 "training already running" | 410 "train request expired"
   GET    /train/<job_id>                 1 lượt | 404 "training job not found"
+  POST   /train/<job_id>/cancel          yêu cầu dừng, trả lượt đó (đã xong thì giữ nguyên) | 404 "training job not found"
 
 Các route này xoá ảnh / đổi model: server.py đòi khoá AI_INTERNAL_KEY, chưa đặt khoá thì chỉ máy này gọi được. Khoá chỉ
 chứng minh người gọi là Go; quyền admin do Go kiểm, nên mọi truy cập từ web phải đi qua Go, không mở cổng AI ra ngoài.
@@ -140,13 +142,22 @@ class TrainAPI:
                 return 409, {"error": "training already running"}
             except ValueError as e:
                 return 400, {"error": str(e)}
-        m = re.fullmatch(r"/train/(\d+)", path)
-        if m and method == "GET":
-            j = self.jobs.get(int(m.group(1)))
+        m = re.fullmatch(r"/train/(\d+)(/cancel)?", path)
+        if m and method == ("POST" if m.group(2) else "GET"):
+            j = (self.jobs.cancel if m.group(2) else self.jobs.get)(int(m.group(1)))
             return (200, j) if j else (404, {"error": "training job not found"})
         return 404, {"error": "not found"}
 
 
-def featurizer(clf, prep):
-    """featurize(list BGR) -> (n, 2048) bằng backbone của version đang chạy."""
-    return lambda bgrs: clf.features(np.concatenate([prep(b) for b in bgrs]))
+def featurizer(features, prep):
+    """featurize(list BGR) -> (n, 2048) từ hàm đặc trưng của 1 backbone. Từng lô 32 ảnh: vài trăm ảnh 1 lần thì tốn cả GB RAM."""
+    return lambda bgrs: np.concatenate([features(np.concatenate([prep(b) for b in bgrs[i:i + 32]])) for i in range(0, len(bgrs), 32)])
+
+
+def dang_chay(clf, prep):
+    """Cho SampleStore: () -> (đuôi file đặc trưng, featurize) của version ĐANG chạy, lấy từ cùng 1 gói model: admin đổi version
+    giữa lượt thêm ảnh cũng không ghi đặc trưng của backbone này vào file của backbone kia."""
+    def lay():
+        st = clf.snapshot()
+        return clf.store.duoi_dac_trung(st.backbone), featurizer(st.features, prep)
+    return lay

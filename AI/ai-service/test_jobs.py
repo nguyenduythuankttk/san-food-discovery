@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-from jobs import Busy, JobRunner
+from jobs import Busy, JobRunner, now_iso
 from train_api import TrainAPI, read_images
 from train_flow import JobFailed
 
@@ -22,27 +22,28 @@ def wait(runner, job_id):
 if __name__ == "__main__":
     gate = threading.Event()
 
-    def ok(job_id, foods):
+    def ok(job_id, foods, luot):
         return {"version": 2, "skipped": [{"food_id": 32, "images": 12, "groups": 1}], "metrics": {"base_top1": 0.87, "foods": []}}
 
-    def fail(job_id, foods):
+    def fail(job_id, foods, luot):
         raise JobFailed("Tàu hũ đạt 71% trên 22 ảnh kiểm tra (cần ≥ 80%).", skipped=[{"food_id": 33}])
 
-    def slow(job_id, foods):
+    def slow(job_id, foods, luot):
         gate.wait(5)
-        return ok(job_id, foods)
+        return ok(job_id, foods, luot)
 
-    def crash(job_id, foods):
+    def crash(job_id, foods, luot):
         raise KeyError("lỗi lập trình")
 
     with tempfile.TemporaryDirectory() as tmp:
         r = JobRunner(tmp, {"head": ok, "fail": fail, "slow": slow, "crash": crash}, log=lambda s: None)
         j = r.start(1, [{"food_id": 31, "label": "tau_hu"}])
         assert j["status"] == "Running" and j["version"] is None and set(j) == {
-            "job_id", "status", "created_at", "finished_at", "version", "error", "skipped", "metrics"}, j
+            "job_id", "status", "created_at", "finished_at", "version", "error", "skipped", "metrics",
+            "mode", "progress", "kaggle_url"}, j
         j = wait(r, 1)
         assert j["status"] == "Done" and j["version"] == 2 and j["finished_at"] and j["skipped"][0]["food_id"] == 32, j
-        assert "foods" not in j and "mode" not in j  # phần nội bộ không trả cho Go
+        assert "foods" not in j and "viec" not in j and j["mode"] == "head"  # phần nội bộ không trả cho Go
 
         j = wait(r, r.start(2, [], "fail")["job_id"])
         assert j["status"] == "Failed" and j["error"].startswith("Tàu hũ đạt 71%") and j["metrics"] is None, j
@@ -75,6 +76,68 @@ if __name__ == "__main__":
         r2 = JobRunner(tmp, {"head": ok}, log=lambda s: None)
         j = r2.get(7)
         assert j["status"] == "Failed" and "khởi động lại" in j["error"] and j["finished_at"], j
+
+    # ---------- lượt dài (train trên Kaggle, mode "full"): tiến độ, huỷ, nối lại ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        toi, tha = threading.Event(), threading.Event()
+
+        def dai(job_id, foods, luot):
+            luot.bao("Đang gửi ảnh")
+            luot.bao("Đang train", url="https://www.kaggle.com/code/ai-do/x")
+            luot.nho({"ma_goi": "abc"})
+            luot.bao("Vòng 3/10")
+            toi.set()
+            luot.cho(30)
+            raise AssertionError("đã huỷ thì không được chạy tiếp")
+
+        r = JobRunner(tmp, {"head": lambda job_id, foods, luot: tha.wait(5) and ok(job_id, foods, luot), "full": dai}, log=lambda s: None)
+        assert r.start(1, [], "full")["progress"] is None
+        assert toi.wait(5)
+        j = r.get(1)
+        assert (j["status"], j["mode"], j["progress"], j["kaggle_url"]) == (
+            "Running", "full", "Vòng 3/10", "https://www.kaggle.com/code/ai-do/x"), j
+        try:
+            r.start(2, [])
+            raise AssertionError("đang train trên Kaggle thì lượt khác phải chờ")
+        except Busy:
+            pass
+        t = time.monotonic()
+        j = r.cancel(1)
+        assert time.monotonic() - t < 5 and j["status"] == "Failed" and j["finished_at"] and not r.busy(), j
+        assert j["error"].startswith("Đã dừng") and "Kaggle vẫn chạy" in j["error"] and j["progress"] is None, j
+        assert r.cancel(1)["status"] == "Failed" and r.cancel(99) is None  # bấm Dừng lần nữa / lượt không có
+        # lượt nhanh không dừng giữa chừng được: huỷ không làm hỏng nó
+        r.start(3, [])
+        assert r.cancel(3, cho=0.1)["status"] == "Running"
+        tha.set()
+        assert wait(r, 3)["status"] == "Done"
+
+        # AI tắt giữa lúc Kaggle đang train rồi bật lại: chạy tiếp đúng việc đã nhớ, không báo hỏng, không train lại
+        p = Path(tmp) / "jobs" / "8.json"
+        p.write_text(json.dumps({"job_id": 8, "status": "Running", "created_at": now_iso(), "mode": "full", "foods": [{"food_id": 31}],
+                                 "viec": {"ma_goi": "xyz"}, "progress": "Vòng 3/10", "kaggle_url": "u"}), encoding="utf-8")
+        nhan = []
+
+        def noi_lai(job_id, foods, luot):
+            nhan.append((job_id, foods, luot.viec))
+            return ok(job_id, foods, luot)
+        r2 = JobRunner(tmp, {"head": ok, "full": noi_lai}, log=lambda s: None)
+        assert wait(r2, 8)["status"] == "Done" and nhan == [(8, [{"food_id": 31}], {"ma_goi": "xyz"})], nhan
+        # xong rồi thì bật lại lần nữa không chạy lại
+        JobRunner(tmp, {"head": ok, "full": noi_lai}, log=lambda s: None)
+        time.sleep(0.1)
+        assert len(nhan) == 1
+        # tắt lúc chưa gửi xong (chưa có gì để nối): hỏng như lượt nhanh
+        p.write_text(json.dumps({"job_id": 8, "status": "Running", "created_at": now_iso(), "mode": "full", "foods": []}), encoding="utf-8")
+        assert JobRunner(tmp, {"full": noi_lai}, log=lambda s: None).get(8)["status"] == "Failed" and len(nhan) == 1
+
+        # route huỷ
+        class Chay:
+            def cancel(self, job_id):
+                return {"job_id": job_id, "status": "Failed"} if job_id == 8 else None
+        api = TrainAPI(type("C", (), {"can_train": True})(), None, Chay(), None)
+        assert api.handle("POST", "/train/8/cancel", {}, lambda n: b"") == (200, {"job_id": 8, "status": "Failed"})
+        assert api.handle("POST", "/train/9/cancel", {}, lambda n: b"") == (404, {"error": "training job not found"})
 
     # multipart: nhiều part "image", bỏ part tên khác
     b = b"--B\r\nContent-Disposition: form-data; name=\"image\"; filename=\"a\"\r\n\r\nAAA\r\n" \

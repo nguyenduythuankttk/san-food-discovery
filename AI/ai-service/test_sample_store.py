@@ -88,7 +88,7 @@ if __name__ == "__main__":
 
     # ---------- kho ảnh ----------
     with tempfile.TemporaryDirectory() as tmp:
-        store = SampleStore(tmp, config, featurize)
+        store = SampleStore(tmp, config, lambda: ("", featurize))
         a = [jpg(i) for i in range(3)]
         r = store.add(31, a, label="tau_hu")
         assert (r["added"], r["duplicate"], r["near_duplicate"], r["count"], r["groups"]) == (3, 0, 0, 3, 3), r
@@ -160,10 +160,62 @@ if __name__ == "__main__":
         assert {p.stem for p in store.dir(31).glob("*.jpg")} == idx_sha, "còn ảnh .jpg mồ côi"
         assert store.delete(31, store.index(31)[-1]["sha1"])
 
+        # chỉ đọc 1 phần kho (vd bỏ ảnh quét của khách trước khi gửi ra ngoài): đếm, chia tập đều không thấy ảnh bị bỏ
+        phan = store.loc(lambda r_: r_["group"] != "video-1")
+        assert "video-1" not in phan.groups(31) and "video-1" not in phan.split(31)
+        assert len(phan.index(31)) == sum(r_["group"] != "video-1" for r_ in store.index(31)) < len(store.index(31))
+
         # chưa có model 2 khúc: thêm ảnh báo lỗi rõ ràng
         try:
             SampleStore(tmp, config).add(31, a)
             raise AssertionError("phải lỗi")
         except RuntimeError as e:
             assert "tach_model" in str(e)
+
+    # ---------- 2 backbone: đặc trưng của backbone này không bao giờ lẫn sang backbone kia ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        dem = {"cu": 0, "moi": 0}
+
+        def cu(bgrs):
+            dem["cu"] += len(bgrs)
+            return featurize(bgrs)
+
+        def moi(bgrs):  # backbone học lại: cùng ảnh ra đặc trưng khác hẳn
+            dem["moi"] += len(bgrs)
+            return featurize(bgrs)[:, ::-1]
+        chay = ["", cu]
+        store = SampleStore(tmp, config, lambda: tuple(chay), augment=lat)
+        a, b = [jpg(i) for i in range(6)], [jpg(50 + i) for i in range(4)]
+        store.add(31, a, label="tau_hu")
+        chay[:] = ["-moi", moi]
+        dem["cu"] = 0
+        # thêm ảnh lúc backbone mới đang chạy: vẫn thấy ảnh gần trùng với ảnh thêm từ trước (tính bù bản gốc của 6 ảnh cũ)
+        r = store.add(31, b + [gan_giong(a[0])])
+        assert (r["added"], r["near_duplicate"]) == (4, 1) and dem["cu"] == 0, (r, dem)
+        assert dem["moi"] == 6 + 5 + 4 * 2, dem  # 6 bản gốc cũ + 5 ảnh vừa gửi + 2 bản tăng cường của 4 ảnh được giữ
+        # lúc train: đủ mọi ảnh, đủ bản tăng cường, đúng giá trị của backbone đang chạy
+        so_train = len([1 for r_ in store.index(31) if store.split(31)[r_["group"]] == "train"])
+        n = store.dataset(31)
+        assert len(n["train"]) == so_train * 3 and dem["moi"] == 6 + 5 + 8 + 6 * 2, (len(n["train"]), so_train, dem)
+        chay[:] = ["", cu]
+        c = store.dataset(31)
+        assert len(c["train"]) == so_train * 3 and dem["cu"] == 4 * 3, dem  # quay lại backbone cũ: chỉ bù 4 ảnh thêm sau
+        for s_ in ("train", "val", "test"):
+            assert np.allclose(np.sort(c[s_], 0), np.sort(n[s_][:, ::-1], 0), atol=0.1), s_
+        # bù rồi thì thôi, không tính lại
+        dem["cu"] = 0
+        store.dataset(31)
+        assert dem["cu"] == 0
+
+        # tính sẵn cho 1 backbone CHƯA chạy (trước khi kích hoạt model mới), không đụng file của backbone đang chạy
+        truoc = {p.name: p.read_bytes() for p in store.dir(31).glob("feats*.npz")}
+        assert store.foods() == [31]
+        store.bu_dac_trung(31, ("-sau", moi))
+        assert len(store.feats(31, "-sau")[0]) == 10 * 3
+        assert all((store.dir(31) / t).read_bytes() == nd for t, nd in truoc.items())
+        # xoá ảnh: mất ở đặc trưng của MỌI backbone
+        sha = store.index(31)[0]["sha1"]
+        store.delete(31, sha)
+        for duoi in ("", "-moi", "-sau"):
+            assert sha not in store.feats(31, duoi)[0].tolist() and len(store.feats(31, duoi)[0]) == 9 * 3, duoi
     print("test_sample_store: đạt")

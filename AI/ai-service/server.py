@@ -248,19 +248,24 @@ class Handler(BaseHTTPRequestHandler):
 def make_train_api(clf, prep):
     """Kho ảnh + bộ chạy job + route. Chưa tách model thì route trả 503, /predict vẫn chạy."""
     import train_flow
+    import train_kaggle
     from jobs import JobRunner
     from sample_store import SampleStore
     from tang_cuong import bo_tang_cuong
-    from train_api import TrainAPI, featurizer
+    from train_api import TrainAPI, dang_chay
 
-    samples = SampleStore(config.AI_DATA_DIR, config, featurizer(clf, prep) if clf.can_train else None,
+    samples = SampleStore(config.AI_DATA_DIR, config, dang_chay(clf, prep) if clf.can_train else None,
                           augment=bo_tang_cuong(config.SO_BAN_TANG_CUONG))
-    base = config.AI_DATA_DIR / "base" / "base_features.npz"
     # tạo sẵn base/ cạnh models/, jobs/ (Docker chạy user nobody trên volume /data): "docker compose cp ... ai:/data/base/"
     # cần thư mục đích có sẵn
-    base.parent.mkdir(parents=True, exist_ok=True)
-    modes = {"head": lambda job_id, foods: train_flow.run(job_id, foods, clf, clf.store, samples, base, config, activate,
-                                                          use_aug=config.TRAIN_DUNG_TANG_CUONG)}
+    (config.AI_DATA_DIR / "base").mkdir(parents=True, exist_ok=True)
+    modes = {
+        "head": lambda job_id, foods, luot: train_flow.run(
+            job_id, foods, clf, clf.store, samples, clf.store.base_features(clf.snapshot().backbone), config, activate,
+            use_aug=config.TRAIN_DUNG_TANG_CUONG),
+        "full": lambda job_id, foods, luot: train_kaggle.run(
+            job_id, foods, luot, clf, clf.store, samples, prep, config, activate),
+    }
     return TrainAPI(clf, samples, JobRunner(config.AI_DATA_DIR, modes), activate)
 
 

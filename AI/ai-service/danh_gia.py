@@ -56,7 +56,8 @@ def danh_gia(p_cu, nhan_cu, p_moi, nhan_moi, y_val, mon_goc, cfg, names=None):
         msgs.append("Thiếu dữ liệu kiểm tra 30 món gốc (base_features): không chấm được, giữ model cũ.")
     elif not g1:
         msgs.append(f"Model mới làm 30 món gốc đúng ít đi {giam:.1f} điểm ({t1_cu:.1%} -> {t1_moi:.1%}, cho phép ≤ "
-                    f"{cfg.G1_GIAM_TOI_DA:g}). Món mới đang lấn món cũ: kiểm lại ảnh món mới (sai món, lẫn món khác).")
+                    f"{cfg.G1_GIAM_TOI_DA:g})."
+                    + (" Món mới đang lấn món cũ: kiểm lại ảnh món mới (sai món, lẫn món khác)." if mon_moi else ""))
 
     # G2: từng món của version đang chạy
     cu = []
@@ -76,7 +77,7 @@ def danh_gia(p_cu, nhan_cu, p_moi, nhan_moi, y_val, mon_goc, cfg, names=None):
         thu_pham = max(set(nham), key=nham.count) if nham else None
         loi = f"{ten(thu_pham, names)} làm " if thu_pham in mon_moi else ""
         msgs.append(f"{loi}{ten(te['label'], names)} tụt {te['giam']:.0f} điểm ({te['top1_cu']:.0%} -> {te['top1_moi']:.0%}, "
-                    f"cho phép ≤ {cfg.G2_GIAM_TOI_DA:g}): 2 món quá giống nhau, cần lượt train sâu (cách B / C) hoặc thêm ảnh khác biệt.")
+                    f"cho phép ≤ {cfg.G2_GIAM_TOI_DA:g}): 2 món quá giống nhau, thêm ảnh khác biệt của 2 món.")
 
     # G3: từng món mới
     foods = []

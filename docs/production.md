@@ -149,4 +149,4 @@ Workflow **Bảo mật** (`.github/workflows/security.yml`) quét khóa lộ và
 uv pip compile AI/ai-service/requirements-headless.in --python-version 3.12 --universal --only-binary :all: --generate-hashes --emit-build-options --upgrade -o AI/ai-service/requirements-headless.txt
 ```
 
-Giữ hai chỉ thị `--require-hashes` và `--only-binary :all:` ở đầu tệp kết quả. Dùng Python 3.12 cho `scripts/requirements-ci.in`, Python 3.11 làm mốc tối thiểu cho `AI/ai-service/requirements.in` và `AI/tools/requirements.in`. Đối chiếu riêng các bản vá theo quy trình được phép. Mã băm giúp giữ đúng phiên bản đã duyệt.
+Giữ hai chỉ thị `--require-hashes` và `--only-binary :all:` ở đầu tệp kết quả. Dùng Python 3.12 cho `scripts/requirements-ci.in` và `AI/ai-service/requirements-kaggle.in` (công cụ Kaggle, chỉ cài trên máy bấm nút huấn luyện toàn bộ ảnh), Python 3.11 làm mốc tối thiểu cho `AI/ai-service/requirements.in` và `AI/tools/requirements.in`. Đối chiếu riêng các bản vá theo quy trình được phép. Mã băm giúp giữ đúng phiên bản đã duyệt.

@@ -11,6 +11,7 @@
 import json
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 import cv2
@@ -99,7 +100,7 @@ def ghi_base(base, arrays, labels=GOC):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         clf, models, base, arrays, rng = setup(tmp)
-        samples = SampleStore(Path(tmp) / "data", Cfg, featurize)
+        samples = SampleStore(Path(tmp) / "data", Cfg, lambda: ("", featurize))
 
         def activate(v, reason):
             clf.reload(v)
@@ -248,6 +249,14 @@ if __name__ == "__main__":
         out = chay(11, foods2)
         assert out["version"] == 6, out
 
+        # 9c) ảnh thêm cho món GỐC: lượt nhanh không học (chỉ đổi lớp cuối), phải nói rõ là cần lượt train toàn bộ ảnh
+        samples.add(3, [anh(rng, 5) for _ in range(6)], group="kiosk-1", source="kiosk", label="pho")
+        samples.add(31, [anh(rng, 3) for _ in range(6)], group="them-3", source="video")
+        out = chay(12, foods2 + [{"food_id": 3, "label": "pho", "name": "Phở"}])
+        bo_qua = {s["food_id"]: s for s in out["skipped"]}
+        assert out["version"] == 7 and (bo_qua[3]["images"], bo_qua[3]["groups"]) == (6, 1), out
+        assert "món gốc" in bo_qua[3]["reason"] and "toàn bộ ảnh" in bo_qua[3]["reason"], bo_qua[3]
+
         # 10) đọc / ghi cùng 1 file JSON từ nhiều luồng (Windows: os.replace đè lúc luồng khác đang mở đọc)
         p = Path(tmp) / "data" / "tranh_chap.json"
         write_json(p, {"n": 0})
@@ -274,4 +283,27 @@ if __name__ == "__main__":
             t.join()
         assert not loi, loi[:3]
         assert not list(p.parent.glob(".tranh_chap*")), "còn file tạm sót lại"
+    # ---------- server.make_train_api: nút train nhanh gọi đúng hàm, đúng file đặc trưng của backbone đang chạy ----------
+    with tempfile.TemporaryDirectory() as tmp:
+        import server
+        import train_kaggle
+        clf, models, base, arrays, rng = setup(tmp)
+        config.AI_DATA_DIR = Path(tmp) / "data"
+        da_goi, that = [], train_flow.run
+        train_flow.run = train_flow_gia = lambda *a, **k: da_goi.append(a) or {"version": 1, "skipped": [], "metrics": None}
+        api = server.make_train_api(clf, lambda bgr: featurize([bgr]))
+        api.jobs.start(1, [])
+        while api.jobs.busy():
+            time.sleep(0.01)
+        train_flow.run = that
+        assert api.jobs.get(1)["status"] == "Done", api.jobs.get(1)
+        assert da_goi[0][5] == base, da_goi[0][5]
+        # nút train toàn bộ ảnh
+        that, train_kaggle.run = train_kaggle.run, train_flow_gia
+        assert api.jobs.start(2, [], "full")["mode"] == "full"
+        while api.jobs.busy():
+            time.sleep(0.01)
+        train_kaggle.run = that
+        assert api.jobs.get(2)["status"] == "Done", api.jobs.get(2)
+        assert da_goi[1][:2] == (2, []) and da_goi[1][2].job["job_id"] == 2 and da_goi[1][3] is clf, da_goi[1]
     print("test_train_flow: đạt (thứ tự lỗi, thiếu base_features, K3 rollback, đổi mã món, giữ / bỏ lớp cũ, đọc / ghi đồng thời)")
