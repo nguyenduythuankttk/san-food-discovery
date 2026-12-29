@@ -2,6 +2,7 @@
 <!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
 <resources>
     <string name="unknown_title">Not sure</string>
+    <string name="unknown_suggest">Is your dish here?</string>
     <string name="unknown_tip_closer">Get closer</string>
     <string name="unknown_tip_light">More light</string>
     <string name="unknown_tip_whole_plate">Whole plate</string>

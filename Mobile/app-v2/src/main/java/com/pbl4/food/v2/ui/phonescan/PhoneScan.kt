@@ -131,6 +131,8 @@ data class PhoneScanUiState(
     val errorRes: Int? = null,
     /** Đã chốt: lượt quét lưu ở server (`source: "Phone"`) */
     val scan: Scan? = null,
+    /** Hết giờ mà chưa chốt được: món AI nghi nhất, để Trang 7 hỏi khách */
+    val suggestions: List<Candidate> = emptyList(),
     /** Quán gần có bán món vừa chốt -> hỏi "Có phải quán X?" */
     val ask: List<NearbyStoreHit> = emptyList(),
     /** Check-in lần đầu thành công -> khoảnh khắc đóng dấu với tên quán này */
@@ -138,6 +140,13 @@ data class PhoneScanUiState(
     /** Đã xong mọi bước sau khi chốt -> sang Trang 5 */
     val finished: Boolean = false,
     val messageRes: Int? = null,
+)
+
+/** Lượt chưa rõ món cho Trang 7. Server không lưu lượt này nên không có mã; món đứng đầu chỉ để vẽ thanh độ tin cậy. */
+internal fun PhoneScanUiState.unknownScan() = Scan(
+    id = 0, deviceId = null, imageUrl = null,
+    results = listOfNotNull(topName?.let { Candidate(name = it, confidence = topConfidence, foodId = 0) }),
+    recognized = false, threshold = threshold, framesConfirmed = null, createdAtMillis = null, suggestions = suggestions,
 )
 
 /** Dừng quét có thể trùng lúc HTTP trả kết quả hoặc ném IOException. Phiên cũ không được cập nhật màn hình. */
@@ -215,6 +224,7 @@ class PhoneScanViewModel : ViewModel() {
                     it.copy(
                         status = r.status, streak = r.streak, secondsLeft = left,
                         topName = r.top?.foodName ?: it.topName, topConfidence = r.top?.confidence ?: it.topConfidence,
+                        suggestions = r.suggestions,
                     )
                 }
                 when (r.status) {
@@ -316,7 +326,7 @@ fun PhoneScanRoute(
     LaunchedEffect(s.finished) { if (s.finished) s.scan?.let(onResult) }
     LaunchedEffect(s.status) {
         if (s.status == SessionStatus.NotRecognized) {
-            onNotRecognized(Scan(0, null, null, listOfNotNull(s.topName?.let { Candidate(name = it, confidence = s.topConfidence, foodId = 0) }), false, s.threshold, null, null))
+            onNotRecognized(s.unknownScan())
         }
     }
     LaunchedEffect(s.messageRes) { s.messageRes?.let { onMessage(it); vm.consumeMessage() } }

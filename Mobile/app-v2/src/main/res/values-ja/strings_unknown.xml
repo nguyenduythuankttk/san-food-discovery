@@ -2,6 +2,7 @@
 <!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
 <resources>
     <string name="unknown_title">不明</string>
+    <string name="unknown_suggest">この料理ですか？</string>
     <string name="unknown_tip_closer">近づける</string>
     <string name="unknown_tip_light">明るくする</string>
     <string name="unknown_tip_whole_plate">お皿全体を</string>

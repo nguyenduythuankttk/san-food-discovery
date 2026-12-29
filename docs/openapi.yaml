@@ -6298,7 +6298,7 @@ paths:
       tags:
         - "Phiên quét điện thoại"
       summary: "Gửi 1 khung (multipart trường `file`)"
-      description: "Chờ trả lời xong mới gửi khung sau. `streak ≥ confirm_frames` thì server lưu lượt quét (`source: \"Phone\"`) và trả `confirmed` kèm `scan`. Quá `timeout_s` kể từ lúc mở mà chưa chốt → `not_recognized`."
+      description: "Chờ trả lời xong mới gửi khung sau. `streak ≥ confirm_frames` thì server lưu lượt quét (`source: \"Phone\"`) và trả `confirmed` kèm `scan`. Quá `timeout_s` kể từ lúc mở mà chưa chốt → `not_recognized` kèm `suggestions`."
       security:
         - bearerAuth: []
       parameters:
@@ -12545,6 +12545,24 @@ components:
         threshold:
           type: "number"
           description: "Ngưỡng phiên đang dùng: ngưỡng AI gửi kèm khung gần nhất của phiên (AI không gửi thì `AI_MIN_CONFIDENCE`)"
+        suggestions:
+          type: "array"
+          maxItems: 3
+          items:
+            allOf:
+              - "$ref": "#/components/schemas/FoodBrief"
+              - type: "object"
+                properties:
+                  food_name:
+                    type: "string"
+                    description: "Tên tiếng Việt"
+                  confidence:
+                    type: "number"
+                    description: "Trung bình mọi khung của phiên"
+                required:
+                  - "food_name"
+                  - "confidence"
+          description: "Chỉ có khi `not_recognized`: các món AI nghi nhất, chắc nhất trước, tên 3 thứ tiếng, để app hỏi khách. Rỗng khi AI nghĩ đó không phải món ăn hoặc chưa xem khung nào. Đây là câu hỏi, không phải kết quả: server không lưu lượt quét."
       required:
         - "status"
         - "streak"

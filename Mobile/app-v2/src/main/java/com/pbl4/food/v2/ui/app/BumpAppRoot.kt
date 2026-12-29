@@ -241,9 +241,10 @@ fun BumpAppRoot() {
         is Route.Unknown -> {
             val scan = route.scan
             UnknownScreen(
-                UnknownUiState(confidence = scan.results.firstOrNull()?.confidence ?: 0f, threshold = scan.threshold),
+                UnknownUiState(confidence = scan.results.firstOrNull()?.confidence ?: 0f, threshold = scan.threshold, suggestions = scan.suggestions),
                 onBack = ::pop,
                 onNotifications = { onTab(BumpTab.Notifications) },
+                onDish = { push(Route.Detail(it)) },
                 // lượt quét kiosk: về màn trước (quét lại trên kiosk); quét bằng điện thoại thì mở lại màn quét (phiên mới)
                 onRescan = { if (route.fromPhone) { stack.removeAt(stack.lastIndex); push(Route.PhoneScan) } else pop() },
             )
