@@ -386,6 +386,7 @@ strings_stores.xml	cd_store_rating	%1$s sao	%1$s stars	星%1$s		app	D1: đọc c
 strings_stores.xml	cd_map_stores	Bản đồ các quán	Map of stores	お店のマップ		app		0	
 strings_unknown.xml	#!	 Chuỗi Trang 7 Chưa rõ món. Bản gốc tiếng Việt. Nhãn mẹo và nút tối đa 2 từ (spec 1.6). 							
 strings_unknown.xml	unknown_title	Chưa rõ	Not sure	不明		app		0	
+strings_unknown.xml	unknown_suggest	Có phải món này?	Is your dish here?	この料理ですか？		app	trên 1 đến 3 món AI nghi nhất	0	
 strings_unknown.xml	unknown_tip_closer	Lại gần	Get closer	近づける		app		0	
 strings_unknown.xml	unknown_tip_light	Thêm đèn	More light	明るくする		app		0	
 strings_unknown.xml	unknown_tip_whole_plate	Cả đĩa	Whole plate	お皿全体を		app		0	

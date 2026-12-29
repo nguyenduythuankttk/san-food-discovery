@@ -1,5 +1,6 @@
 package com.pbl4.food.v2.data
 
+import com.pbl4.food.v2.ui.components.Candidate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -33,8 +34,17 @@ data class ScanSession(
 
 data class FrameTop(val foodId: Long, val foodName: String, val confidence: Float)
 
-/** Kết quả `POST /scan-sessions/:id/frames`. [scan] chỉ có khi [status] = confirmed. */
-data class FrameResult(val status: SessionStatus, val streak: Int, val top: FrameTop?, val scan: Scan?)
+/**
+ * Kết quả `POST /scan-sessions/:id/frames`. [scan] chỉ có khi [status] = confirmed. [suggestions] (tối đa 3 món AI nghi nhất)
+ * chỉ có khi not_recognized; server cũ không trả thì rỗng.
+ */
+data class FrameResult(
+    val status: SessionStatus,
+    val streak: Int,
+    val top: FrameTop?,
+    val scan: Scan?,
+    val suggestions: List<Candidate> = emptyList(),
+)
 
 internal fun parseScanSession(o: JSONObject) = ScanSession(
     sessionId = o.getString("session_id"),
@@ -46,12 +56,16 @@ internal fun parseScanSession(o: JSONObject) = ScanSession(
     expiresAt = o.optString("expires_at"),
 )
 
-internal fun parseFrameResult(o: JSONObject) = FrameResult(
-    status = SessionStatus.of(o.getString("status")),
-    streak = o.optInt("streak", 0),
-    top = o.optJSONObject("top")?.let { FrameTop(it.getLong("food_id"), it.optString("food_name"), it.optDouble("confidence", 0.0).toFloat()) },
-    scan = o.optJSONObject("scan")?.let(::parseScan),
-)
+internal fun parseFrameResult(o: JSONObject): FrameResult {
+    val suggestions = o.optJSONArray("suggestions") ?: JSONArray()
+    return FrameResult(
+        status = SessionStatus.of(o.getString("status")),
+        streak = o.optInt("streak", 0),
+        top = o.optJSONObject("top")?.let { FrameTop(it.getLong("food_id"), it.optString("food_name"), it.optDouble("confidence", 0.0).toFloat()) },
+        scan = o.optJSONObject("scan")?.let(::parseScan),
+        suggestions = (0 until suggestions.length()).map { parseSuggestion(suggestions.getJSONObject(it)) },
+    )
+}
 
 interface ScanSessionRepo {
     suspend fun open(): ScanSession
@@ -69,7 +83,8 @@ class ApiScanSessionRepo(private val auth: AuthRepository) : ScanSessionRepo {
 /**
  * Dữ liệu giả (HOP-DONG-API mục 6). Các phiên luân phiên 2 kịch bản, bắt đầu bằng [Scenario.Confirm]:
  * - Confirm: streak tăng 1 → [CONFIRM_FRAMES] theo từng khung, khung cuối trả `confirmed` + scan (`source: "Phone"`).
- * - NotRecognized: món dẫn đầu luôn dưới ngưỡng (streak 0); quá `timeout_s` giây kể từ lúc mở phiên thì `not_recognized`.
+ * - NotRecognized: món dẫn đầu luôn dưới ngưỡng (streak 0); quá `timeout_s` giây kể từ lúc mở phiên thì `not_recognized`
+ *   kèm 3 món gợi ý.
  * Gửi khung cho phiên lạ -> 404 `scan session not found`; phiên đã xong -> 409 `scan session finished` (đúng chuỗi hợp đồng).
  */
 class FakeScanSessionRepo(private val now: () -> Long = System::currentTimeMillis) : ScanSessionRepo {
@@ -121,12 +136,15 @@ class FakeScanSessionRepo(private val now: () -> Long = System::currentTimeMilli
                     .put("streak", 0)
                     .put("top", top(0.31 + 0.02 * (st.frames % 5)))
                     .put("scan", JSONObject.NULL)
+                    .apply { if (timedOut) put("suggestions", JSONArray().put(top(0.35)).put(food(26, "Hủ tiếu", 0.22)).put(food(5, "Bún bò Huế", 0.11))) }
             }
         }
         return parseFrameResult(json)
     }
 
-    private fun top(confidence: Double) = JSONObject().put("food_id", FOOD_ID).put("food_name", FOOD_NAME).put("confidence", confidence)
+    private fun food(id: Long, name: String, confidence: Double) = JSONObject().put("food_id", id).put("food_name", name).put("confidence", confidence)
+
+    private fun top(confidence: Double) = food(FOOD_ID, FOOD_NAME, confidence)
 
     /** Giống object `GET /scans/:id`; `source` = "Phone" (giá trị mới của hợp đồng). */
     private fun fakeScan(): JSONObject = JSONObject()

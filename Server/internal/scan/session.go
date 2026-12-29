@@ -30,6 +30,9 @@ const (
 	sessionFPS     = 2                // app gửi bấy nhiêu khung/giây
 	sessionTimeout = 10 * time.Second // quá thời gian này chưa chốt -> not_recognized (8 -> 10 s ngày 20/11)
 	sessionTTL     = 30 * time.Second // sau thời gian này phiên bị xoá -> 404
+
+	maxSuggestions = 3    // số món gợi ý khi hết giờ
+	suggestMin     = 0.02 // món có trung bình dưới mức này chỉ loé lên ở một hai khung, không gợi ý
 )
 
 // decider: quy tắc chốt của AI/ai-service/decision.py viết lại bằng Go. ĐỔI QUY TẮC THÌ SỬA CẢ 2 BÊN.
@@ -56,7 +59,8 @@ func (d *decider) update(top []aiclient.Prediction) (int, []aiclient.Prediction)
 	if len(d.window) < d.confirmFrames {
 		return len(d.window), nil
 	}
-	return len(d.window), average(d.window)
+	res := average(d.window)
+	return len(d.window), res[:min(len(res), len(top))]
 }
 
 // average: trung bình confidence từng món qua các khung; món không lọt top-k của 1 khung tính 0 ở khung đó.
@@ -78,9 +82,6 @@ func average(tops [][]aiclient.Prediction) []aiclient.Prediction {
 		out[i].Confidence /= float64(len(tops))
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Confidence > out[j].Confidence })
-	if k := len(tops[len(tops)-1]); len(out) > k {
-		out = out[:k]
-	}
 	return out
 }
 
@@ -91,6 +92,7 @@ type phoneSession struct {
 	expiresAt time.Time
 	status    string
 	dec       decider
+	seen      [][]aiclient.Prediction // top-k của mọi khung AI đã xem, để gợi ý món khi hết giờ
 }
 
 // Sessions giữ phiên quét điện thoại và lần bấm "Quét" của máy quét trong RAM.
@@ -193,7 +195,8 @@ func (s *Sessions) Frame(c *gin.Context) {
 	}
 	if s.now().Sub(ps.startedAt) > sessionTimeout {
 		ps.status = SessionNotRecognized
-		c.JSON(http.StatusOK, gin.H{"status": ps.status, "streak": 0, "top": nil, "scan": nil, "threshold": ps.dec.threshold})
+		c.JSON(http.StatusOK, gin.H{"status": ps.status, "streak": 0, "top": nil, "scan": nil, "threshold": ps.dec.threshold,
+			"suggestions": s.suggest(ps.seen)})
 		return
 	}
 	// app chờ từng khung: hạn như khung camera (AI_TIMEOUT_FRAMES), không phải hạn ảnh chụp 1 lần
@@ -213,9 +216,13 @@ func (s *Sessions) Frame(c *gin.Context) {
 	}
 	if version != ps.dec.modelVersion || threshold != ps.dec.threshold {
 		ps.dec = decider{threshold: threshold, modelVersion: version, confirmFrames: s.confirmFrames}
+		ps.seen = nil
 	}
 	preds := prediction.Predictions
 	sort.SliceStable(preds, func(i, j int) bool { return preds[i].Confidence > preds[j].Confidence })
+	if len(preds) > 0 {
+		ps.seen = append(ps.seen, preds)
+	}
 	var top any
 	if len(preds) > 0 {
 		if byCode, err := s.h.svc.foods.FoodsByCode(); err == nil {
@@ -240,6 +247,53 @@ func (s *Sessions) Frame(c *gin.Context) {
 		out["status"], out["scan"] = ps.status, res
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// Suggestion: 1 món AI nghi khi phiên hết giờ, kèm tên 3 thứ tiếng + mã dị ứng như món đã chốt (Response.Food).
+type Suggestion struct {
+	*food.Brief
+	FoodName   string  `json:"food_name"`
+	Confidence float64 `json:"confidence"`
+}
+
+// suggest: các món AI nghi nhất tính trung bình mọi khung của lượt quét, để app hỏi khách khi hết giờ mà chưa chốt được.
+// Đứng đầu là nhóm không phải món ăn thì không gợi ý món nào. Đo với model v4 trên 3.249 ảnh của 30 món: 774 ảnh ra "Chưa rõ",
+// 82,6% số đó có món đúng trong 3 món này. Lỗi đọc DB thì chỉ ghi log: app vẫn có màn "Chưa rõ" như khi không có gợi ý.
+func (s *Sessions) suggest(tops [][]aiclient.Prediction) []Suggestion {
+	out := []Suggestion{}
+	if len(tops) == 0 {
+		return out
+	}
+	byCode, err := s.h.svc.foods.FoodsByCode()
+	if err != nil {
+		log.Printf("scan session: khong doc duoc mon de goi y: %v", err)
+		return out
+	}
+	var ids []uint
+	confidence := map[uint]float64{}
+	for i, p := range average(tops) {
+		f, ok := byCode[food.CanonicalLabel(p.Label)]
+		if i == 0 && f.NotDish {
+			return out
+		}
+		if !ok || f.NotDish || p.Confidence < suggestMin || confidence[f.FoodID] > 0 {
+			continue
+		}
+		confidence[f.FoodID] = p.Confidence
+		if ids = append(ids, f.FoodID); len(ids) == maxSuggestions {
+			break
+		}
+	}
+	foods, err := s.h.svc.foods.FindByIDs(ids)
+	if err != nil {
+		log.Printf("scan session: khong doc duoc ten mon goi y: %v", err)
+		return out
+	}
+	for i := range foods {
+		out = append(out, Suggestion{Brief: foods[i].Brief(), FoodName: foods[i].Name, Confidence: confidence[foods[i].FoodID]})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Confidence > out[j].Confidence })
+	return out
 }
 
 // save lưu khung vừa chốt thành scan (source Phone). Lỗi thì đã ghi response và xoá ảnh vừa tải.

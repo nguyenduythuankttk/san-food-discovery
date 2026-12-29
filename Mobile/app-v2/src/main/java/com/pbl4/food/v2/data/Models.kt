@@ -24,6 +24,8 @@ data class Scan(
     val source: String? = null,
     /** Món người dùng báo là đúng (POST /scans/:id/confirm), null = chưa báo */
     val confirmedFoodId: Long? = null,
+    /** Món AI nghi nhất khi quét điện thoại hết giờ mà chưa chốt được, chắc nhất trước: Trang 7 hỏi khách, không phải kết quả */
+    val suggestions: List<Candidate> = emptyList(),
 )
 
 /**
@@ -94,6 +96,17 @@ internal fun parseScan(o: JSONObject): Scan {
         createdAtMillis = o.stringOrNull("created_at")?.let { parseServerTime(it) },
         source = o.stringOrNull("source")?.takeIf { it.isNotBlank() },
         confirmedFoodId = if (o.isNull("confirmed_food_id") || !o.has("confirmed_food_id")) null else o.optLong("confirmed_food_id"),
+    )
+}
+
+/** 1 món gợi ý khi phiên quét hết giờ (`suggestions`): tên theo ngôn ngữ app, như món đã chốt trong [parseScan]. */
+internal fun parseSuggestion(o: JSONObject): Candidate {
+    val names = o.optJSONObject("names").stringMap()
+    names.values.forEach { FoodNames.remember(it, o.stringOrNull("label")) }
+    val code = AppLanguage.requestCode()
+    return Candidate(
+        name = pickName(names, code) ?: o.optString("food_name"), confidence = o.optDouble("confidence", 0.0).toFloat(),
+        foodId = o.getLong("food_id"), lang = pickNameLang(names, code),
     )
 }
 

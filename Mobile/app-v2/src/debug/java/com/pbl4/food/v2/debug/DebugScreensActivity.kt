@@ -70,6 +70,7 @@ import com.pbl4.food.v2.ui.stores.StoreCardScreen
 import com.pbl4.food.v2.ui.stores.StoreFilter
 import com.pbl4.food.v2.ui.theme.BumpAppFrame
 import com.pbl4.food.v2.ui.unknown.PreviewUnknown
+import com.pbl4.food.v2.ui.unknown.PreviewUnknownSuggestions
 import com.pbl4.food.v2.ui.unknown.UnknownScreen
 
 /**
@@ -88,7 +89,7 @@ import com.pbl4.food.v2.ui.unknown.UnknownScreen
  * Phần 2 (HOP-DONG-API mục 6, dữ liệu giả): phone-scan (camera thật + phiên giả chốt món) | phone-scan-fail (phiên giả
  * hết giờ -> Trang 7) | phone-mid (trạng thái giữa phiên, không bật camera) | phone-ask | phone-ask-many | checkin-moment |
  * camera-denied | qr-checkin (đã check-in trước) | qr-far (ở xa quán) | qr-moment (QR lần đầu -> khoảnh khắc -> Trang 9).
- * Mở thẳng 1 màn (home | home-expanded | scan | unknown | result | detail | detail-missing | stores | stores-noloc | store-card | store-card-long | regions):
+ * Mở thẳng 1 màn (home | home-expanded | scan | unknown | unknown-suggest | result | detail | detail-missing | stores | stores-noloc | store-card | store-card-long | regions):
  * adb shell am start -n com.pbl4.food.v2/.debug.DebugScreensActivity --es screen detail
  * Giai đoạn 2 đổi thành màn Gallery liệt kê mọi màn / thành phần.
  */
@@ -148,13 +149,18 @@ class DebugScreensActivity : ComponentActivity() {
                         )
                     }
                     // Trang 7: "Quét lại" -> Trang 4. unknown-edge: 0,596 với ngưỡng 0,6 phải hiện 59%, không phải 60%
-                    "unknown", "unknown-edge" -> {
+                    "unknown", "unknown-edge", "unknown-suggest" -> {
                         BackHandler { screen = "scan" }
                         UnknownScreen(
-                            if (screen == "unknown-edge") PreviewUnknown.copy(confidence = 0.596f) else PreviewUnknown,
+                            when (screen) {
+                                "unknown-edge" -> PreviewUnknown.copy(confidence = 0.596f)
+                                "unknown-suggest" -> PreviewUnknownSuggestions
+                                else -> PreviewUnknown
+                            },
                             onBack = { screen = "scan" },
                             onNotifications = {},
                             onRescan = { screen = "scan" },
+                            onDish = { screen = "detail" },
                             hasNewNotification = true,
                         )
                     }

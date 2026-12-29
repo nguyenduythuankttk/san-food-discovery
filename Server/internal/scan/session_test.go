@@ -424,6 +424,102 @@ func TestPhoneSessionTimesOut(t *testing.T) {
 	}
 }
 
+// suggestions khi hết giờ: "Phở 0.40, Bún bò Huế 0.30"
+func suggested(got map[string]any) string {
+	list, ok := got["suggestions"].([]any)
+	if !ok {
+		return fmt.Sprintf("không phải danh sách: %v", got["suggestions"])
+	}
+	var names []string
+	for _, v := range list {
+		x := v.(map[string]any)
+		if x["food_id"].(float64) <= 0 {
+			names = append(names, "thiếu food_id")
+		}
+		names = append(names, fmt.Sprintf("%s %.2f", x["food_name"], x["confidence"]))
+	}
+	return strings.Join(names, ", ")
+}
+
+// Hết giờ mà chưa chốt được: trả các món AI nghi nhất (trung bình mọi khung của lượt quét) để app hỏi khách.
+func TestPhoneSessionTimeoutSuggestsDishes(t *testing.T) {
+	const huTieu = `[{"label":"hu_tieu","confidence":0.5},{"label":"pho","confidence":0.2}]`
+	for _, tc := range []struct {
+		name   string
+		frames []string // AI trả gì ở từng khung
+		want   string
+	}{
+		{"trung bình mọi khung, không phải khung cuối", []string{phoLow, phoLow, huTieu}, "Phở 0.33, Bún bò Huế 0.20, Hủ tiếu 0.17"},
+		{"tối đa 3 món", []string{`[{"label":"pho","confidence":0.3},{"label":"hu_tieu","confidence":0.25},{"label":"cao_lau","confidence":0.2},{"label":"bun_bo_hue","confidence":0.15}]`},
+			"Phở 0.30, Hủ tiếu 0.25, Cao lầu 0.20"},
+		{"bỏ nhóm không phải món ăn", []string{`[{"label":"pho","confidence":0.4},{"label":"dien_tu","confidence":0.3},{"label":"hu_tieu","confidence":0.2}]`}, "Phở 0.40, Hủ tiếu 0.20"},
+		{"AI nghĩ là đồ vật: không gợi ý món", []string{electronicsHigh, electronicsHigh, phoLow}, ""},
+		{"bỏ nhãn chưa có trong danh mục", []string{`[{"label":"mon_la","confidence":0.5},{"label":"pho","confidence":0.3}]`}, "Phở 0.30"},
+		{"bỏ món chỉ loé lên", []string{`[{"label":"pho","confidence":0.7},{"label":"hu_tieu","confidence":0.01}]`}, "Phở 0.70"},
+		{"hai nhãn của cùng 1 món chỉ hiện 1 lần", []string{`[{"label":"pho","confidence":0.4},{"label":"Pho","confidence":0.3}]`}, "Phở 0.40"},
+		{"chưa có khung nào", nil, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, _ := newSessionEnv(t)
+			db := env.s.h.svc.repo.db
+			addFood(t, db, food.Food{Name: "Hủ tiếu", Label: "hu_tieu"})
+			addFood(t, db, food.Food{Name: "Cao lầu", Label: "cao_lau"})
+			addFood(t, db, food.Food{Name: "Đồ điện tử", Label: "dien_tu", NotDish: true})
+			me := uuid.New()
+			id := env.open(me)
+			start := env.clock
+			for i, reply := range tc.frames {
+				env.clock = env.clock.Add(time.Second)
+				code, got := env.frame(id, me, reply)
+				if _, has := got["suggestions"]; code != 200 || got["status"] != SessionScanning || has {
+					t.Fatalf("khung %d: %d %v", i+1, code, got)
+				}
+			}
+			env.clock = start.Add(sessionTimeout + time.Second)
+			code, got := env.frame(id, me, phoHigh) // khung sau giờ hết hạn không gửi AI, không được tính
+			if code != 200 || got["status"] != SessionNotRecognized || suggested(got) != tc.want {
+				t.Fatalf("hết giờ: %d %v\ngợi ý %q, muốn %q", code, got["status"], suggested(got), tc.want)
+			}
+		})
+	}
+}
+
+// Món gợi ý kèm tên 3 thứ tiếng như món đã chốt: khách Nhật thấy tên soạn sẵn, app khỏi dịch máy. Thiếu bản dịch thì lùi về tiếng Việt.
+func TestPhoneSessionSuggestionsCarryNames(t *testing.T) {
+	env, _ := newSessionEnv(t)
+	addFood(t, env.s.h.svc.repo.db, food.Food{Name: "Hủ tiếu", Label: "hu_tieu", Translations: []food.FoodTranslation{{Lang: "ja", Name: "フーティウ", Reviewed: true}}})
+	me := uuid.New()
+	id := env.open(me)
+	start := env.clock
+	env.frame(id, me, `[{"label":"hu_tieu","confidence":0.5}]`)
+	env.clock = start.Add(sessionTimeout + time.Second)
+	_, got := env.frame(id, me, phoHigh)
+	list, _ := got["suggestions"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("gợi ý: %v", got["suggestions"])
+	}
+	dish := list[0].(map[string]any)
+	names, _ := dish["names"].(map[string]any)
+	if dish["label"] != "hu_tieu" || dish["food_name"] != "Hủ tiếu" || names["ja"] != "フーティウ" || names["en"] != "Hủ tiếu" {
+		t.Fatalf("tên món gợi ý: %v", dish)
+	}
+}
+
+// Đổi model giữa lượt quét: chỉ gợi ý theo các khung của model đang chạy, như lúc chốt món.
+func TestPhoneSessionSuggestsFromCurrentModel(t *testing.T) {
+	env, _ := newSessionEnv(t)
+	me := uuid.New()
+	id := env.open(me)
+	start := env.clock
+	env.frame(id, me, phoLow)
+	env.modelVersion.Store(2)
+	env.frame(id, me, `[{"label":"bun_bo_hue","confidence":0.5}]`)
+	env.clock = start.Add(sessionTimeout + time.Second)
+	if _, got := env.frame(id, me, phoHigh); suggested(got) != "Bún bò Huế 0.50" {
+		t.Fatalf("gợi ý %q", suggested(got))
+	}
+}
+
 // HOP-DONG-API.md mục 3, 5: idle -> bấm Quét -> scanning -> có scan của thiết bị trong 8 giây -> confirmed;
 // lần bấm sau không có scan -> not_recognized. App (JWT) chỉ xem được thiết bị của mình.
 func TestDeviceScanStartAndLatest(t *testing.T) {
