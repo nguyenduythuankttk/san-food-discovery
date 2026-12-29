@@ -53,6 +53,10 @@ Demo train thêm món
     Bản sao trong thư mục người dùng gồm ảnh, đặc trưng gốc, lịch sử lượt train và các version.
 [ ] Dành khoảng 5 phút trình bày khi kho ảnh đã chuẩn bị. Đo thời gian train lúc tổng duyệt với cùng dữ liệu;
     tách khung, tải video và chạy CPU có thể lâu hơn phần trình bày. Có thể chạy một lượt trước để minh họa kết quả.
+[ ] Lúc tổng duyệt, chừa lại ít nhất 1 ảnh mới chưa đưa vào kho. Trong buổi demo, thêm ảnh đó ngay trước khi bấm “Huấn luyện
+    lại”. AI không train lại đúng bộ ảnh đã học: không có ảnh mới thì lượt báo “Không hoàn tất”, kể cả khi đã quay về bản cũ.
+    Hết ảnh mới thì tắt AI rồi khôi phục bản sao lưu ở bước trên. Máy có đặt AI_DATA_DIR thì kho nằm ở thư mục đó, không
+    phải AI\ai-service\data: sao lưu và khôi phục đúng thư mục đó.
 [ ] Trên laptop, đăng nhập web admin rồi mở http://localhost:8000/training/. Ghi lại phiên bản trong “Mô hình đang dùng”.
 [ ] Ở “Ảnh huấn luyện”, chọn đúng “Món”. Bấm “Chọn ảnh”, “Chọn thư mục” hoặc “Chọn video” nếu cần bổ sung.
     Đợi tải xong và kiểm lại mốc 100 ảnh, 5 nhóm. Bấm “Huấn luyện lại” một lần rồi theo dõi “Lịch sử huấn luyện”.

@@ -213,6 +213,13 @@ if __name__ == "__main__":
         store.bu_dac_trung(31, ("-sau", moi))
         assert len(store.feats(31, "-sau")[0]) == 10 * 3
         assert all((store.dir(31) / t).read_bytes() == nd for t, nd in truoc.items())
+        # 1 ảnh hỏng trên đĩa: tính đủ các ảnh còn lại, không làm hỏng cả lượt train vừa tải về
+        anh_hong = store.image_path(31, store.index(31)[-1]["sha1"])
+        nguyen = anh_hong.read_bytes()
+        anh_hong.write_bytes(b"")
+        store.bu_dac_trung(31, ("-hong", moi))
+        assert set(store.feats(31, "-hong")[0].tolist()) == {r_["sha1"] for r_ in store.index(31)[:-1]}
+        anh_hong.write_bytes(nguyen)
         # xoá ảnh: mất ở đặc trưng của MỌI backbone
         sha = store.index(31)[0]["sha1"]
         store.delete(31, sha)

@@ -41,10 +41,20 @@ THIEU_BASE = ("Chưa train được: máy chủ AI thiếu file base_features.np
               "<AI_DATA_DIR>/base/base_features.npz rồi bấm Train lại.")
 
 
+def thieu_base(path):
+    """Câu cho admin khi thiếu file đặc trưng 30 món gốc của bản đang dùng. Bản train trên Kaggle có file riêng, chỉ có ở máy
+    đã nhận lượt train đó: xin file base_features.npz về cũng không dùng được."""
+    ten = Path(path).name
+    if ten == "base_features.npz":
+        return THIEU_BASE
+    return (f"Chưa train được: máy chủ AI thiếu file {ten} (đặc trưng 30 món gốc của bản đang dùng). Chép file đó từ máy đã "
+            f"train ra bản này vào <AI_DATA_DIR>/base/{ten}, hoặc chọn dùng bản khác, rồi bấm lại.")
+
+
 def doc_base(path, skipped=None):
     """base_features.npz -> dict X_train, y_train (mã món), X_val, y_val (mã món), codes (30 mã gốc theo index)."""
     if not Path(path).is_file():
-        raise JobFailed(THIEU_BASE, skipped)
+        raise JobFailed(thieu_base(path), skipped)
     with np.load(path) as z:
         codes = [to_dish_code(x) for x in z["labels"]]
         c = np.array(codes)

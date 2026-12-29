@@ -12,6 +12,7 @@ Trong mỗi bộ, "now" là version của báo cáo, "before" là version cha (n
 Lượt train lập báo cáo ngay khi ghi version và lưu vào models/v<N>/bao_cao.json: sau này xoá ảnh thì số vẫn là của lúc đó.
 Version cũ chưa có file này thì lập lúc admin mở lần đầu, chấm trên các ảnh còn trong kho.
 """
+import contextlib
 import math
 
 import numpy as np
@@ -247,10 +248,11 @@ def lap(models, samples, cfg, v):
 
 
 def lay(models, samples, cfg, v):
-    """Báo cáo đã lưu của version v; chưa có thì lập rồi lưu."""
+    """Báo cáo đã lưu của version v; chưa có hoặc file hỏng thì lập rồi lưu."""
     p = models.vdir(v) / FILE
-    if p.is_file() and (bc := read_json(p)).get("format") == DANG:
-        return bc
+    with contextlib.suppress(ValueError):
+        if p.is_file() and (bc := read_json(p)).get("format") == DANG:
+            return bc
     try:
         bc = lap(models, samples, cfg, v)
     except StoreError as e:

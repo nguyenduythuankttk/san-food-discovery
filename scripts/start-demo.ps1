@@ -272,7 +272,7 @@ if ($goReady) {
 
 # ---------- 4. AI server.py (Go gọi khi quét điện thoại, scan-start, khung camera, ảnh tải lên) ----------
 if (Test-Http "http://127.0.0.1:8001/health") {
-    Row "AI server.py (8001)" $true "đã chạy sẵn"
+    Row "AI server.py (8001)" $true "đã chạy sẵn, không bật lại (code mới thì tắt cửa sổ 'PBL4 AI server.py' rồi chạy lại script)"
 } elseif ($CheckOnly) {
     Row "AI server.py (8001)" $false "chưa chạy"
 } elseif (Test-Local 8001) {

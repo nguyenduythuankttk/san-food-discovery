@@ -37,7 +37,7 @@ from labels_map import to_dish_code
 from model_store import file_tam, read_json, sha256_12, thay_file, write_json
 from sample_store import doc_anh
 from train_api import featurizer
-from train_flow import THIEU_BASE, JobFailed, anh_da_dung, chon_lop, da_hoc_roi, ghep_so_do, nhan_json
+from train_flow import JobFailed, anh_da_dung, chon_lop, da_hoc_roi, ghep_so_do, nhan_json, thieu_base
 from train_head import softmax
 
 BO_DU_LIEU, SCRIPT = "san-du-lieu-train", "san-train-toan-bo"  # tên trên Kaggle, trong tài khoản đang đăng nhập, riêng tư
@@ -98,7 +98,7 @@ def dong_goi(thu_muc, tai_khoan, chon, kho, models, v, cfg, thu):
         d.mkdir(parents=True)
     backbone, W0, b0, *_ = models.load(v)
     nhan = [lb for lb, _, _ in chon.lop]
-    anh, y, tap, ten, da_dung, tap_nhom = [], [], [], [], {}, {}
+    anh, y, tap, ten, da_dung, tap_nhom, hong = [], [], [], [], {}, {}, []
     for fid, lb in [(fid, lb) for lb, fid, _ in chon.lop if fid is not None] + list(chon.goc_them.items()):
         rows = kho.index(fid)
         nhom = tap_nhom[fid] = chia_mon_goc(rows) if lb in chon.goc else kho.split(fid)
@@ -106,9 +106,14 @@ def dong_goi(thu_muc, tai_khoan, chon, kho, models, v, cfg, thu):
         for t in ("train", "val"):
             for s in da_dung[fid][t]:
                 anh.append(kho.image_path(fid, s).read_bytes())
+                if doc_anh(anh[-1]) is None:
+                    hong.append(f"{chon.names.get(lb) or lb} ({fid}/{s}.jpg)")
                 y.append(nhan.index(lb))
                 tap.append(int(t == "val"))
                 ten.append(f"{fid}/{s}.jpg")
+    if hong:  # gửi đi thì Kaggle xếp hàng xong mới lỗi
+        raise JobFailed(f"Kho có {len(hong)} ảnh hỏng, không đọc được nên chưa gửi gì lên Kaggle: {', '.join(hong[:5])}"
+                        f"{'…' if len(hong) > 5 else ''}. Xoá các ảnh đó khỏi kho rồi bấm lại.", chon.skipped)
     np.savez(goi / "du_lieu.npz", W_cu=W0, b_cu=b0, anh=np.frombuffer(b"".join(anh), np.uint8),
              vi_tri=np.cumsum([0] + [len(a) for a in anh]), y=np.array(y, int), tap=np.array(tap, int), ten=np.array(ten, str))
     shutil.copyfile(backbone, goi / "backbone.onnx")
@@ -132,7 +137,8 @@ def dong_goi(thu_muc, tai_khoan, chon, kho, models, v, cfg, thu):
         "competition_sources": [], "kernel_sources": [], "model_sources": []})
     write_json(thu_muc / "ke_hoach.json", {
         "ma_goi": ma_goi, "version": v, "lop": chon.lop, "nhan_cu": chon.nhan_cu, "goc": chon.goc,
-        "not_dish": sorted(chon.not_dish), "skipped": chon.skipped, "samples": da_dung, "tap": tap_nhom})
+        "not_dish": sorted(chon.not_dish), "skipped": chon.skipped, "samples": da_dung, "tap": tap_nhom,
+        "params": cach_train(cfg)})
     return len(anh)
 
 
@@ -140,8 +146,9 @@ def gui(thu_muc, kg, luot, foods, v, models, samples, cfg, thu):
     """Gói, gửi, cho Kaggle chạy. Trả việc đã giao {"ref", "url", "luc"} (đã nhớ vào lượt)."""
     chon, kho = chon_mon(foods, v, models, samples, cfg)
     if not thu:
-        if not models.base_features(models.info(v)["manifest"]["backbone"]).is_file():  # báo cáo cần file này: báo trước khi học 2 giờ
-            raise JobFailed(THIEU_BASE, chon.skipped)
+        base = models.base_features(models.info(v)["manifest"]["backbone"])
+        if not base.is_file():  # báo cáo cần file này: báo trước khi học 2 giờ
+            raise JobFailed(thieu_base(base), chon.skipped)
         if hoc_het_roi(chon, kho, models, v):
             raise JobFailed(f"Model đang dùng (v{v}) đã học đúng bộ ảnh này ở lượt trước, train nữa cũng ra gần như cũ nên không "
                             "chạy. Thêm ảnh mới rồi bấm lại.", chon.skipped)
@@ -279,7 +286,7 @@ def nhan_model(job_id, thu_muc, kh, viec, W, b, ft_moi, so_do, models, samples, 
     v = models.new_version(W, b, nhan, so_do, {
         "backbone": backbone, "source": "kaggle", "job_id": job_id, "parent": kh["version"],
         "base_features": sha256_12(dac_trung), "samples": kh["samples"],
-        "params": {"mode": "full", "kaggle": viec["url"], **cach_train(cfg)}})
+        "params": {"mode": "full", "kaggle": viec["url"], **(kh.get("params") or cach_train(cfg))}})
     for fid, tap in kh["tap"].items():
         samples.khoa_tap(int(fid), tap)
     lap_sau_train(models, samples, cfg, v, lambda x: log(f"[train {job_id}] {x}"))

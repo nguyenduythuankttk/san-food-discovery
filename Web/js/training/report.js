@@ -231,7 +231,8 @@ async function load() {
     if (isApiError(err, 404)) {
       if (/^model version not found$/i.test(err.code)) return missing(`Không có v${version}`, 'Phiên bản này không còn trong kho của AI.')
       if (/^model report not available$/i.test(err.code)) return missing(`Chưa lập được báo cáo của v${version}`, 'Kho của AI thiếu ảnh kiểm tra hoặc số liệu đã lưu của phiên bản này.')
-      if (/page not found/i.test(err.code)) return missing('Máy chủ chưa có báo cáo', 'Cập nhật máy chủ Go và dịch vụ AI lên bản mới rồi mở lại trang này.')
+      // "404 page not found": Go bản cũ; "not found": Go đã mới nhưng dịch vụ AI còn bản cũ
+      if (/page not found|^not found$/i.test(err.code)) return missing('Máy chủ chưa có báo cáo', 'Cập nhật máy chủ Go và dịch vụ AI lên bản mới rồi mở lại trang này.')
     }
     showError(out.querySelector('.card'), err, load)
   }

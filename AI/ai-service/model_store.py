@@ -131,7 +131,7 @@ class ModelStore:
             pass
         da_chon = []
         with contextlib.suppress(OSError):
-            for dong in doc_text(self.root / "history.jsonl").splitlines():
+            for dong in thu_lai((self.root / "history.jsonl").read_bytes).splitlines():  # bytes: 1 dòng đứt giữa chữ có dấu chỉ hỏng dòng đó
                 with contextlib.suppress(ValueError, KeyError, TypeError):
                     da_chon.append(int(json.loads(dong)["version"]))
         return next((v for v in [*reversed(da_chon), *self.version_numbers()] if self.exists(v)), None)

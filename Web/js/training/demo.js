@@ -59,18 +59,26 @@ const summary = (id) => {
   const reason = [count < 30 && `có ${count} ảnh (cần ≥ 30)`, groups < 3 && `có ${groups} nhóm ảnh (cần ≥ 3)`].filter(Boolean).join('; ') || null
   return { count, groups, ready: !reason, reason }
 }
-/** Báo cáo mẫu là số thật của v5, bản khác dùng lại số đó. Mô hình gốc chưa thêm món và không có bản trước để so */
+/** Báo cáo mẫu là số thật của v5, bản khác dùng lại số đó. Mô hình gốc chưa thêm món và không có bản trước để so.
+ *  Bản vừa train xong ở trang Huấn luyện AI không còn trong danh sách (trang này nạp lại dữ liệu mẫu từ đầu): coi như học từ bản đang dùng */
 async function sampleReport(version) {
   const { default: sample } = await import('./demo-report.json')
   const at = models.versions.findIndex((v) => v.version === version)
-  const { source, job_id, created_at } = models.versions[at]
-  const report = { ...sample, version, source, job_id, created_at, mode: { kaggle: 'full', system: 'head' }[source] ?? null, parent: models.versions[at + 1]?.version ?? null }
+  const isNew = version > models.versions[0].version
+  if (at < 0 && !isNew) throw fail(404, 'model version not found')
+  const { source, job_id, created_at } = models.versions[at] ?? { source: 'system', job_id: version, created_at: ago(0) }
+  const report = { ...sample, version, source, job_id, created_at, mode: { kaggle: 'full', system: 'head' }[source] ?? null, parent: isNew ? models.current : (models.versions[at + 1]?.version ?? null) }
   if (report.parent) return report
-  const classes = sample.classes.filter((c) => c.kind === 'base').map((c) => ({ ...c, right_before: null, fixed: null, broken: null }))
+  const original = sample.classes.filter((c) => c.kind === 'base')
+  const known = new Set(original.map((c) => c.label))
+  const classes = original.map((c) => ({ ...c, right_before: null, fixed: null, broken: null, mistaken_for: c.mistaken_for.filter((m) => known.has(m.label)) }))
+  const images = (set) => classes.reduce((sum, c) => sum + c.images[set], 0)
   const base = { ...sample.sets.find((s) => s.id === 'base'), before: null }
   return {
     ...report,
     classes,
+    images: { train: images('train'), val: images('val'), test: images('test') },
+    model: { ...sample.model, classes: classes.length, head_params: classes.length * 2049 }, // 2.048 đặc trưng + 1 hệ số tự do mỗi món
     sets: [{ ...base, id: 'all' }, base],
     confusion: sample.confusion.filter(([i, j]) => i < classes.length && j < classes.length),
     changes: null,
