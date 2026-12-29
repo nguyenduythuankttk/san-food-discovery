@@ -1,4 +1,4 @@
-// Trang Huấn luyện AI: thu ảnh, duyệt ảnh quét, huấn luyện lại (nhanh: lớp cuối; toàn bộ ảnh: trên Kaggle), chọn phiên bản mô hình.
+// Trang Huấn luyện AI: thu ảnh, kêu gọi góp ảnh, duyệt ảnh quét và ảnh khách góp, huấn luyện lại (nhanh: lớp cuối; toàn bộ ảnh: trên Kaggle), chọn phiên bản mô hình.
 // Chỉ chế độ mẫu hỗ trợ thu ảnh trực tiếp từ kiosk.
 // Hợp đồng JSON + cách nối: docs/huong-dan-noi-endpoint-retrain.txt. Xem thử với dữ liệu mẫu: /training/?demo=1
 import { Camera, Check, CirclePlay, CircleStop, ExternalLink, Film, FolderOpen, ImagePlus, Images, Plus, RotateCcw, Trash2, X } from 'lucide'
@@ -8,6 +8,7 @@ import { dishCode } from '../shared/dish-code.js'
 import { initAdmin } from '../shared/layout.js'
 import { alertBox, badge, btn, confirmDialog, emptyState, field, formatDateTime, h, icon, imageUploader, loadingBlock, render, setBusy, showError, showFieldErrors, thumb, toast } from '../shared/ui.js'
 import { demoApi, demoBlob } from './demo.js'
+import { guessDish } from './photos.js'
 import { describePick, dirOf, droppedPicks } from './pick.js'
 import { MODEL_SOURCE, allFoods, confirmActivate } from './shared.js'
 
@@ -345,6 +346,8 @@ async function initSamples() {
   if (!pickable().some((f) => f.food_id === foodId)) foodId = pickable()[0]?.food_id ?? 0
   drawSamplesShell()
   loadSamples()
+  loadCalls()
+  loadPhotos()
 }
 
 const rulesBox = () =>
@@ -449,6 +452,7 @@ function drawSamplesShell() {
           <div data-progress class="empty:hidden" role="status" aria-live="polite"></div>
         </div>`
       }
+      <div data-call class="empty:hidden"></div>
       ${
         COLLECT &&
         h`<div class="rounded-tile border border-line p-4">
@@ -469,6 +473,7 @@ function drawSamplesShell() {
       <div data-grid></div>
     </div>`,
   )
+  drawCall()
   samplesEl.querySelector('[data-new-food]')?.addEventListener('click', openNewFood)
   samplesEl.querySelector('#sample-food')?.addEventListener('change', (e) => {
     foodId = Number(e.target.value)
@@ -477,6 +482,7 @@ function drawSamplesShell() {
     q.set('food', foodId)
     history.replaceState(null, '', `?${q}`)
     shown = GRID_STEP
+    drawCall()
     loadSamples()
   })
   for (const kind of ['images', 'folder', 'video']) {
@@ -495,6 +501,74 @@ function drawSamplesShell() {
       for (const q of picks) if (await xacNhanNhom(q.kind, q.files)) await addFiles(q.kind, q.files)
     })
   samplesEl.querySelector('[data-collect]')?.addEventListener('click', collect)
+}
+
+// ---- kêu gọi góp ảnh cho món đang chọn: người dùng app thấy trong màn chuông (GET /photo-calls) tới khi đủ số ảnh ----
+
+let calls = null // null = chưa tải được, hoặc Go chưa có API này: không hiện ô kêu gọi
+
+async function loadCalls() {
+  try {
+    calls = await api('/admin/photo-calls')
+  } catch (err) {
+    calls = null
+    if (!notWired(err)) toast(`Chưa tải được lời kêu gọi góp ảnh. ${errorMessage(err)}`, 'danger')
+  }
+  drawCall()
+}
+
+function drawCall() {
+  const el = samplesEl.querySelector('[data-call]')
+  if (!el) return
+  const food = foods.find((f) => f.food_id === foodId)
+  if (!calls || !food || food.not_dish) return render(el, '')
+  const call = calls.find((c) => c.food_id === foodId)
+  render(
+    el,
+    h`<form class="flex flex-col gap-3 rounded-tile border border-line p-4 sm:p-5 lg:flex-row lg:items-end lg:justify-between" novalidate>
+      <div class="min-w-0">
+        <p class="font-semibold text-fg">Kêu gọi góp ảnh</p>
+        <p class="mt-1 text-sm text-muted">${
+          !call
+            ? 'Người dùng app thấy lời nhờ trong màn chuông tới khi đủ số ảnh.'
+            : call.received < call.target
+              ? `Khách đã gửi ${call.received}/${call.target} ảnh, ${call.approved} ảnh được nhận.`
+              : `Đã đủ ${call.received}/${call.target} ảnh, ${call.approved} ảnh được nhận. App không còn hiện lời nhờ này.`
+        }</p>
+      </div>
+      <div class="flex flex-wrap items-end gap-2">
+        <div class="flex flex-col gap-1.5">
+          <label for="call-target" class="label">Số ảnh cần</label>
+          <input id="call-target" type="number" inputmode="numeric" min="1" max="1000" value="${call?.target ?? 100}" class="input sm:w-28">
+        </div>
+        <button type="submit" class="${btn()}">${call ? 'Lưu số ảnh' : 'Mở lời kêu gọi'}</button>
+        ${call && h`<button type="button" class="${btn('danger-ghost')}" data-close-call>Đóng</button>`}
+      </div>
+    </form>`,
+  )
+  const id = foodId
+  const send = async (button, options, done) => {
+    setBusy(button, true)
+    try {
+      await api(`/admin/photo-calls/${id}`, options)
+      toast(done)
+      await loadCalls()
+    } catch (err) {
+      toast(errorMessage(err), 'danger')
+      setBusy(button, false)
+    }
+  }
+  el.querySelector('form').addEventListener('submit', (e) => {
+    e.preventDefault()
+    const input = el.querySelector('#call-target')
+    const target = Number(input.value)
+    if (!Number.isInteger(target) || target < 1 || target > 1000) {
+      toast('Số ảnh cần phải từ 1 đến 1000.', 'danger')
+      return input.focus()
+    }
+    send(e.submitter, { method: 'PUT', body: { target } }, call ? 'Đã lưu số ảnh cần' : `Đã nhờ người dùng góp ảnh “${food.name}”`)
+  })
+  el.querySelector('[data-close-call]')?.addEventListener('click', (e) => send(e.currentTarget, { method: 'DELETE' }, 'Đã đóng lời kêu gọi. Ảnh đã gửi vẫn chờ duyệt.'))
 }
 
 // ---- tạo món mới ngay tại trang: tên tiếng Việt + nhãn chuẩn (giống AI to_dish_code) + kích cỡ + ảnh đại diện ----
@@ -651,6 +725,7 @@ async function openNewFood() {
       toast(queue.length ? `Đã tạo món “${name}”. Đang gửi ảnh dạy AI…` : `Đã tạo món “${name}”. Giờ thêm ảnh dạy AI cho món này.`)
       shown = GRID_STEP
       drawSamplesShell()
+      drawPhotos()
       loadSamples()
       for (const q of queue) await addFiles(q.kind, q.files)
     } catch (err) {
@@ -923,24 +998,27 @@ const CAND_SIZE = 12
 let cand = { items: [], total: 0 }
 const judging = new Set() // scan_id đang gửi Nhận/Bỏ: khoá cả hai nút, kể cả khi danh sách vẽ lại giữa chừng
 
+/** Tải thêm một trang của danh sách chờ duyệt; key: tên trường mã của ảnh */
+async function nextPage(path, list, key) {
+  // ảnh đã Nhận/Bỏ rời khỏi danh sách của server: tính trang theo số ảnh còn hiện (không bỏ sót), lọc ảnh trùng
+  // ảnh mới chen lên đầu đẩy ảnh cũ xuống: trang toàn ảnh trùng thì sang trang sau, hết danh sách thì lấy lại trang 1
+  const seen = new Set(list.items.map((x) => x[key]))
+  let page = Math.floor(list.items.length / CAND_SIZE) + 1
+  for (;;) {
+    const r = await api(path, { query: { page, size: CAND_SIZE } })
+    const fresh = r.items.filter((x) => !seen.has(x[key]))
+    if (fresh.length || page === 1) return { items: [...list.items, ...fresh], total: r.total }
+    page = r.items.length < CAND_SIZE ? 1 : page + 1
+  }
+}
+
 async function loadCandidates(more = false) {
   if (!more) {
     cand = { items: [], total: 0 }
     section(candEl, 'Duyệt ảnh quét', '', loadingBlock('Đang tải ảnh quét…', 'py-8'))
   }
   try {
-    // ảnh đã Nhận/Bỏ rời khỏi danh sách của server: tính trang theo số ảnh còn hiện (không bỏ sót), lọc ảnh trùng
-    // scan mới xác nhận chen lên đầu đẩy ảnh cũ xuống: trang toàn ảnh trùng thì sang trang sau, hết danh sách thì lấy lại trang 1
-    const seen = new Set(cand.items.map((c) => c.scan_id))
-    let page = Math.floor(cand.items.length / CAND_SIZE) + 1
-    let r, fresh
-    for (;;) {
-      r = await api('/admin/training-candidates', { query: { page, size: CAND_SIZE } })
-      fresh = r.items.filter((c) => !seen.has(c.scan_id))
-      if (fresh.length || page === 1) break
-      page = r.items.length < CAND_SIZE ? 1 : page + 1
-    }
-    cand = { items: [...cand.items, ...fresh], total: r.total }
+    cand = await nextPage('/admin/training-candidates', cand, 'scan_id')
   } catch (err) {
     if (!DEMO && notWired(err)) return (candEl.hidden = true) // Go chưa có API này: ẩn cả thẻ thay vì khung vàng (?demo=1 vẫn hiện)
     return failed(candEl.querySelector('[data-body]'), err, 'GET /admin/training-candidates', () => loadCandidates())
@@ -996,6 +1074,106 @@ function drawCandidates() {
       drawCandidates()
     }),
   )
+}
+
+// ================= ảnh khách góp: báo "Không có trong này", màn Chưa rõ, lời kêu gọi góp ảnh =================
+
+const photosEl = document.getElementById('photos')
+let photos = { items: [], total: 0 }
+const judgingPhotos = new Set()
+
+/** Gọi sau khi có danh sách món (initSamples): thẻ này cần ô chọn món */
+async function loadPhotos(more = false) {
+  photosEl.hidden = false
+  if (!more) {
+    photos = { items: [], total: 0 }
+    section(photosEl, 'Ảnh khách góp', '', loadingBlock('Đang tải ảnh khách góp…', 'py-8'))
+  }
+  try {
+    photos = await nextPage('/admin/training-photos', photos, 'photo_id')
+  } catch (err) {
+    if (!DEMO && notWired(err)) return (photosEl.hidden = true)
+    return failed(photosEl.querySelector('[data-body]'), err, 'GET /admin/training-photos', () => loadPhotos())
+  }
+  drawPhotos()
+}
+
+const photoCard = (p, i) => {
+  const said = p.food_name || p.name
+  const busy = judgingPhotos.has(p.photo_id)
+  return h`<li class="flex flex-col overflow-hidden rounded-tile ring-1 ring-edge">
+    <a href="${p.image_url}" target="_blank" rel="noreferrer noopener" aria-label="Xem ảnh góp #${p.photo_id} cỡ lớn (tab mới)">${thumb(p.image_url, said ? `Khách ghi: ${said}` : 'Khách không ghi tên món', 'aspect-[4/3]')}</a>
+    <div class="flex flex-1 flex-col gap-3 p-3">
+      <div>
+        <p class="font-display font-bold break-words text-fg">${said || 'Khách không ghi tên món'}</p>
+        <p class="text-xs text-muted">${p.predicted ? `AI đoán ${p.predicted} ${percent(p.confidence)} · ` : ''}${formatDateTime(p.created_at)}</p>
+      </div>
+      <div class="mt-auto flex flex-col gap-1.5">
+        <label for="photo-dish-${p.photo_id}" class="label">Nhận vào món</label>
+        <select id="photo-dish-${p.photo_id}" class="input" data-dish="${i}" ${busy && 'disabled'}>
+          <option value="0">Chọn món</option>
+          ${foods.map((f) => h`<option value="${f.food_id}" ${f.food_id === p.dish && 'selected'}>${f.name}${f.not_dish ? ' (không phải món)' : ''}</option>`)}
+        </select>
+        <p class="text-xs text-muted" data-base-note ${!foods.some((f) => f.food_id === p.dish && isBase(f)) && 'hidden'}>Món gốc: ảnh được cất lại, nhưng AI chưa học ảnh khách của món này.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" class="${btn('danger-ghost', 'sm', 'flex-1')}" data-photo="${i}" data-approve="0" ${busy && 'disabled'}>${icon(Trash2)}Bỏ</button>
+        <button type="button" class="${btn('primary', 'sm', 'flex-1')}" data-photo="${i}" data-approve="1" ${busy && 'disabled'}>${icon(Check)}Nhận</button>
+      </div>
+    </div>
+  </li>`
+}
+
+function drawPhotos() {
+  for (const p of photos.items) p.dish ||= guessDish(p, foods) // món đang chọn trong ô; admin đổi thì giữ qua các lần vẽ lại
+  section(
+    photosEl,
+    `Ảnh khách góp${photos.total ? ` (${photos.total})` : ''}`,
+    'Người dùng app gửi khi máy nhận sai hoặc chưa rõ món. Kiểm lại món rồi mới nhận; ảnh mờ hoặc có mặt người thì bỏ.',
+    !photos.items.length
+      ? h`<p class="text-sm text-muted">Không có ảnh chờ duyệt.</p>`
+      : h`<ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">${photos.items.map(photoCard)}</ul>
+        ${photos.items.length < photos.total && h`<button type="button" class="${btn('secondary', 'sm', 'mt-4')}" data-more>Tải thêm</button>`}`,
+  )
+  photosEl.querySelector('[data-more]')?.addEventListener('click', (e) => {
+    setBusy(e.currentTarget, true)
+    loadPhotos(true)
+  })
+  photosEl.querySelectorAll('[data-dish]').forEach((el) =>
+    el.addEventListener('change', () => {
+      const p = photos.items[Number(el.dataset.dish)]
+      p.dish = Number(el.value)
+      el.parentElement.querySelector('[data-base-note]').hidden = !foods.some((f) => f.food_id === p.dish && isBase(f))
+    }),
+  )
+  photosEl.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', () => judgePhoto(photos.items[Number(b.dataset.photo)], b)))
+}
+
+async function judgePhoto(p, b) {
+  const approve = b.dataset.approve === '1'
+  const card = b.closest('li')
+  if (approve && !p.dish) {
+    toast('Chọn món cho ảnh này trước khi nhận.', 'danger')
+    return card.querySelector('select').focus()
+  }
+  judgingPhotos.add(p.photo_id)
+  card.querySelectorAll('button, select').forEach((x) => (x.disabled = true))
+  setBusy(b, true)
+  let keep = false
+  try {
+    await api(`/admin/training-photos/${p.photo_id}`, { method: 'POST', body: approve ? { approve, food_id: p.dish } : { approve } })
+    if (approve && p.dish === foodId) loadSamples()
+    loadCalls() // số ảnh của lời kêu gọi đổi theo
+  } catch (err) {
+    toast(errorMessage(err), 'danger')
+    keep = !isApiError(err, 409) && !/^photo not found$/i.test(err.code) // đã duyệt ở nơi khác, hoặc người gửi vừa xoá tài khoản: cũng rời danh sách
+  }
+  judgingPhotos.delete(p.photo_id)
+  if (!keep) {
+    photos.items = photos.items.filter((x) => x !== p)
+    photos.total--
+  }
+  drawPhotos()
 }
 
 drawTrain()

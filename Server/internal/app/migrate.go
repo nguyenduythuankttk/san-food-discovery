@@ -67,7 +67,7 @@ func Migrate(ctx context.Context, db *gorm.DB, mdb *mongo.Database, cfg *config.
 		&device.Device{},
 		&scan.Scan{}, &scan.ScanResult{},
 		&checkin.Checkin{},
-		&training.TrainingJob{},
+		&training.TrainingJob{}, &training.TrainingPhoto{}, &training.PhotoCall{},
 		&audit.Entry{},
 	); err != nil {
 		return fmt.Errorf("Migrate loi: %w", err)

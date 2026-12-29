@@ -1,8 +1,10 @@
 package com.pbl4.food.v2.ui.app
 
 import com.pbl4.food.v2.ui.phonescan.PhoneScanRoute
-import com.pbl4.food.v2.ui.notifications.NotificationsUiState
-import com.pbl4.food.v2.ui.notifications.NotificationsScreen
+import com.pbl4.food.v2.ui.notifications.NotificationsRoute
+import com.pbl4.food.v2.ui.contribute.ContributeRoute
+import com.pbl4.food.v2.ui.contribute.SendPhotoDialog
+import com.pbl4.food.v2.ui.reviews.DraftPhoto
 import com.pbl4.food.v2.ui.menu.MenuItem
 import com.pbl4.food.v2.ui.menu.MenuDrawer
 import androidx.compose.foundation.layout.Box
@@ -48,6 +50,7 @@ import com.pbl4.food.v2.data.jwtSubject
 import com.pbl4.food.v2.data.AppLanguage
 import com.pbl4.food.v2.ui.i18n.currentAppLanguage
 import com.pbl4.food.v2.data.LocationReader
+import com.pbl4.food.v2.data.PhotoCall
 import com.pbl4.food.v2.data.Store
 import com.pbl4.food.v2.data.Scan
 import com.pbl4.food.v2.ui.common.StatusScreen
@@ -74,8 +77,11 @@ sealed interface Route {
     /** Quét món bằng camera điện thoại (luồng phụ, HOP-DONG-API mục 2) */
     data object PhoneScan : Route
     data class Result(val scan: com.pbl4.food.v2.data.Scan) : Route
-    /** [fromPhone]: tới từ quét bằng điện thoại -> "Quét lại" mở lại màn quét (không về Trang chủ). */
-    data class Unknown(val scan: com.pbl4.food.v2.data.Scan, val fromPhone: Boolean = false) : Route
+    /**
+     * [fromPhone]: tới từ quét bằng điện thoại -> "Quét lại" mở lại màn quét (không về Trang chủ). [frame] = khung cuối của lượt
+     * quét hết giờ mà chưa rõ món: server không lưu, chỉ gửi khi khách bấm "Gửi ảnh cho SAN học".
+     */
+    data class Unknown(val scan: com.pbl4.food.v2.data.Scan, val fromPhone: Boolean = false, val frame: ByteArray? = null) : Route
     data class Detail(val foodId: Long) : Route
     data object Home : Route
     /** Trang 8. [foodId] khác null: chỉ quán có món này (từ "Tìm quán" / "Quán gần"); [foodLang] = tiếng của [foodName]. */
@@ -99,6 +105,8 @@ sealed interface Route {
     data object Qr : Route
     /** Tab chuông (mockup bump-man-thieu-1) */
     data object Notifications : Route
+    /** Góp ảnh 1 món cho SAN học (thẻ ở tab chuông) */
+    data class Contribute(val call: PhotoCall) : Route
     /** Gợi ý món (Menu ☰, hoặc Tìm kiếm không ra món: [prefill] = từ khoá) */
     data class FoodSuggest(val prefill: String? = null) : Route
     /** Quán của tôi (chủ quán: Menu ☰, Sửa hồ sơ) */
@@ -123,7 +131,7 @@ sealed interface Route {
  * Trang 5 / Trang 6 "Tìm quán" -> Trang 8 Quán gần đây (quán có món đó) -> bấm quán -> Trang 9 Thẻ quán -> sticker món -> Trang 6.
  * Chưa đăng nhập: Trang 13 Màn chào (lần đầu) -> Trang 14 Đăng nhập <-> Trang 18 Đăng ký -> Trang 19 OTP ([SignedOutRoot]).
  * Đã đăng nhập, mở vào Home. 5 tab (người dùng chốt 13/11): nhà = Home, la bàn = Trang 10 Ba miền, chat = Trang 12
- * Cộng đồng, chuông = Thông báo (chưa có API: màn trống), người = Trang 11 Hồ sơ.
+ * Cộng đồng, chuông = Thông báo (mới có lời nhờ góp ảnh, bấm -> màn Góp ảnh), người = Trang 11 Hồ sơ.
  * Home: nút vuông máy ảnh -> quét bằng camera điện thoại (bấm thẻ camera ở đó -> màn "Máy quét": quét QR kiosk);
  * nút "Thẻ quán" -> Trang 8 (mọi quán); ô tìm kiếm -> Trang 16 (nút QR -> Trang 17; QR dán tại quán -> check-in ->
  * Trang 9; QR kiosk -> kết quả).
@@ -194,7 +202,7 @@ fun BumpAppRoot() {
             onTab = onTab,
             onUseKiosk = { push(Route.KioskQr) },
             onResult = { scan -> stack.removeAt(stack.lastIndex); push(scanRoute(scan, fromPhone = true)) },
-            onNotRecognized = { scan -> stack.removeAt(stack.lastIndex); push(Route.Unknown(scan, fromPhone = true)) },
+            onNotRecognized = { scan, frame -> stack.removeAt(stack.lastIndex); push(Route.Unknown(scan, fromPhone = true, frame = frame)) },
             onMessage = { toast(context, it) },
         )
 
@@ -234,12 +242,19 @@ fun BumpAppRoot() {
                 com.pbl4.food.v2.ui.result.WrongDishDialog(
                     fix.guesses, fix.selected, fix.sending, fix.errorRes,
                     onSelect = fixVm::select, onSubmit = fixVm::submit, onDismiss = { asking = false },
+                    askName = fix.sendsPhoto, name = fix.name, onName = fixVm::setName,
                 )
             }
         }
 
         is Route.Unknown -> {
             val scan = route.scan
+            // ảnh gửi được cho SAN học: khung cuối còn trong máy, hoặc ảnh lượt quét đã lưu ở server (chốt nhãn chưa có món)
+            val photo = remember(route) {
+                route.frame?.let { DraftPhoto(jpeg = it) } ?: scan.imageUrl?.takeIf { it.isNotBlank() }?.let { DraftPhoto(url = it) }
+            }
+            var asking by remember(route) { mutableStateOf(false) }
+            var sent by remember(route) { mutableStateOf(false) }
             UnknownScreen(
                 UnknownUiState(confidence = scan.results.firstOrNull()?.confidence ?: 0f, threshold = scan.threshold, suggestions = scan.suggestions),
                 onBack = ::pop,
@@ -247,7 +262,19 @@ fun BumpAppRoot() {
                 onDish = { push(Route.Detail(it)) },
                 // lượt quét kiosk: về màn trước (quét lại trên kiosk); quét bằng điện thoại thì mở lại màn quét (phiên mới)
                 onRescan = { if (route.fromPhone) { stack.removeAt(stack.lastIndex); push(Route.PhoneScan) } else pop() },
+                onSendPhoto = if (photo == null || sent) null else ({ asking = true }),
             )
+            if (asking && photo != null) {
+                SendPhotoDialog(
+                    photo,
+                    send = { name ->
+                        if (photo.jpeg != null) AppGraph.trainingPhotos.send(photo.jpeg, name = name)
+                        else AppGraph.trainingPhotos.sendScan(scan.id, name)
+                    },
+                    onSent = { asking = false; sent = true; toast(context, R.string.photo_thanks) },
+                    onDismiss = { asking = false },
+                )
+            }
         }
 
         is Route.Detail -> FoodDetailRoute(
@@ -332,8 +359,9 @@ fun BumpAppRoot() {
 
         Route.Qr -> QrRoute(onBack = ::pop, onStore = { id, already -> push(Route.StoreCard(id, already)) }, onScanResult = openClaimed)
 
-        // Cần backend: chưa có API thông báo -> danh sách rỗng (màn trống)
-        Route.Notifications -> NotificationsScreen(NotificationsUiState(), onMenu = openMenu, onOpen = {}, onSelectTab = onTab)
+        Route.Notifications -> NotificationsRoute(onMenu = openMenu, onTab = onTab, onPhotoCall = { push(Route.Contribute(it)) })
+
+        is Route.Contribute -> ContributeRoute(route.call, onBack = ::pop)
     }
     val current = stack.last()
     MenuDrawer(

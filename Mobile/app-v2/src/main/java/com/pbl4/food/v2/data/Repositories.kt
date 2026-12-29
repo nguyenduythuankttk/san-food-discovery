@@ -123,10 +123,11 @@ class FoodSuggestionRepository(private val auth: AuthRepository) {
         return (0 until arr.length()).map { parse(arr.getJSONObject(it)) }
     }
 
-    /** Gửi gợi ý, hoặc "Cũng muốn" 1 hàng có sẵn (gửi lại đúng tên). Đã gợi ý rồi thì server không đếm thêm. */
-    suspend fun suggest(name: String, description: String? = null): FoodSuggestion {
+    /** Gửi gợi ý, hoặc "Cũng muốn" 1 hàng có sẵn (gửi lại đúng tên). Đã gợi ý rồi thì server không đếm thêm. [imageUrls]: tối đa 5 link từ POST /uploads. */
+    suspend fun suggest(name: String, description: String? = null, imageUrls: List<String> = emptyList()): FoodSuggestion {
         val body = JSONObject().put("name", name.trim())
         if (!description.isNullOrBlank()) body.put("description", description.trim())
+        if (imageUrls.isNotEmpty()) body.put("image_urls", JSONArray(imageUrls))
         return parse(auth.authed("POST", "/food-suggestions", body) as JSONObject)
     }
 

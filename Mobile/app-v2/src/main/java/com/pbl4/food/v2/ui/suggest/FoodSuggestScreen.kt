@@ -1,5 +1,7 @@
 package com.pbl4.food.v2.ui.suggest
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,6 +71,12 @@ import com.pbl4.food.v2.ui.components.paperGrain
 import com.pbl4.food.v2.ui.components.scaled
 import com.pbl4.food.v2.ui.i18n.stringResource
 import com.pbl4.food.v2.ui.i18n.pluralStringResource
+import com.pbl4.food.v2.ui.reviews.DraftPhoto
+import com.pbl4.food.v2.ui.reviews.PhotoRow
+import com.pbl4.food.v2.ui.reviews.REVIEW_MAX_PHOTOS
+import com.pbl4.food.v2.ui.reviews.addDraftPhotos
+import com.pbl4.food.v2.ui.reviews.readPicked
+import com.pbl4.food.v2.ui.reviews.rememberPhotoPicker
 import com.pbl4.food.v2.ui.theme.BumpTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +96,9 @@ data class FoodSuggestUiState(
     /** đang gửi: "" = form, còn lại = key của hàng đang bấm "Cũng muốn" */
     val sending: String? = null,
     val notice: SuggestNotice? = null,
+    /** ảnh kèm gợi ý; [decoding] = số lần chọn còn đang đọc ảnh (nút Gửi chờ) */
+    val photos: List<DraftPhoto> = emptyList(),
+    val decoding: Int = 0,
 )
 
 class FoodSuggestViewModel : ViewModel() {
@@ -106,19 +118,52 @@ class FoodSuggestViewModel : ViewModel() {
         }
     }
 
-    /** Gửi từ form ([fromRow] = null) hoặc bấm "Cũng muốn" ở 1 hàng; gửi được thì gọi [onSent] (form xoá ô nhập). */
+    /** Mỗi lần vào màn: ô nhập trống thì ảnh của lần trước cũng bỏ. */
+    fun enter() {
+        _state.update { it.copy(photos = emptyList()) }
+        load()
+    }
+
+    /** [context]: application context */
+    fun addPhotos(context: Context, uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        _state.update { it.copy(decoding = it.decoding + 1, notice = null) }
+        viewModelScope.launch {
+            val (jpegs, tooMany) = readPicked(context, uris) { _state.value.photos }
+            _state.update {
+                it.copy(
+                    decoding = it.decoding - 1, photos = addDraftPhotos(it.photos, jpegs),
+                    notice = if (tooMany) SuggestNotice(R.string.photos_limit, error = true) else it.notice,
+                )
+            }
+        }
+    }
+
+    fun removePhoto(index: Int) = _state.update { it.copy(photos = it.photos.filterIndexed { i, _ -> i != index }) }
+
+    /** Tải lên lần lượt; ảnh nào tải xong thì giữ link, gửi lại sau lỗi không tải lại. */
+    private suspend fun uploadPhotos(): List<String> = _state.value.photos.map { photo ->
+        photo.url ?: AppGraph.posts.upload(photo.jpeg!!).also { url ->
+            _state.update { s -> s.copy(photos = s.photos.map { if (it === photo) DraftPhoto(url, photo.jpeg) else it }) }
+        }
+    }
+
+    /** Gửi từ form ([fromRow] = null, kèm ảnh) hoặc bấm "Cũng muốn" ở 1 hàng; gửi được thì gọi [onSent] (form xoá ô nhập). */
     fun send(name: String, description: String?, fromRow: FoodSuggestion? = null, onSent: () -> Unit = {}) {
         if (_state.value.sending != null) return
         if (name.isBlank()) return _state.update { it.copy(notice = SuggestNotice(R.string.suggest_name_required, error = true)) }
         _state.update { it.copy(sending = fromRow?.key ?: "", notice = null) }
         viewModelScope.launch {
             try {
-                val g = AppGraph.foodSuggestions.suggest(name, description)
+                val g = AppGraph.foodSuggestions.suggest(name, description, if (fromRow == null) uploadPhotos() else emptyList())
                 val already = _state.value.items.any { it.key == g.key && it.mine }
                 // hàng mới / số người mới lên đầu theo thứ tự server: tải lại cả bảng
                 val items = runCatching { AppGraph.foodSuggestions.list() }.getOrElse { _state.value.items }
                 _state.update {
-                    it.copy(sending = null, items = items, notice = SuggestNotice(if (already) R.string.suggest_already else R.string.suggest_sent, g.name))
+                    it.copy(
+                        sending = null, items = items, notice = SuggestNotice(if (already) R.string.suggest_already else R.string.suggest_sent, g.name),
+                        photos = if (fromRow == null) emptyList() else it.photos,
+                    )
                 }
                 onSent()
             } catch (e: Exception) {
@@ -132,8 +177,10 @@ class FoodSuggestViewModel : ViewModel() {
 @Composable
 fun FoodSuggestRoute(prefill: String?, onBack: () -> Unit) {
     val vm: FoodSuggestViewModel = viewModel()
-    LaunchedEffect(Unit) { vm.load() }
+    LaunchedEffect(Unit) { vm.enter() }
     val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val pick = rememberPhotoPicker(REVIEW_MAX_PHOTOS - state.photos.size) { vm.addPhotos(context.applicationContext, it) }
     var name by rememberSaveable { mutableStateOf(prefill.orEmpty()) }
     var description by rememberSaveable { mutableStateOf("") }
     FoodSuggestScreen(
@@ -146,12 +193,14 @@ fun FoodSuggestRoute(prefill: String?, onBack: () -> Unit) {
         onMeToo = { vm.send(it.name, null, fromRow = it) },
         onRetry = vm::load,
         onBack = onBack,
+        onAddPhotos = pick,
+        onRemovePhoto = vm::removePhoto,
     )
 }
 
 /**
  * Gợi ý món (chưa có mockup, dựng bằng thành phần SAN sẵn có): header ← "Gợi ý món"; khối gửi (câu dẫn, ô tên, ô mô tả,
- * nút "Gửi"); dưới là bảng mọi người đang gợi ý, mỗi hàng = 1 món đã gom các gợi ý trùng tên, số người và nút "Cũng muốn"
+ * hàng ảnh, nút "Gửi"); dưới là bảng mọi người đang gợi ý, mỗi hàng = 1 món đã gom các gợi ý trùng tên, số người và nút "Cũng muốn"
  * (đã gợi ý thì chỉ hiện "Đã gợi ý"). Admin duyệt trên web (Món ăn → Món người dùng gợi ý).
  */
 @Composable
@@ -166,6 +215,8 @@ fun FoodSuggestScreen(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onAddPhotos: () -> Unit = {},
+    onRemovePhoto: (Int) -> Unit = {},
 ) {
     val c = BumpTheme.colors
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -186,7 +237,7 @@ fun FoodSuggestScreen(
                 contentPadding = PaddingValues(start = side, end = side, top = w * 0.05f, bottom = w * 0.08f),
                 verticalArrangement = Arrangement.spacedBy(w * 0.035f),
             ) {
-                item(key = "form") { SuggestForm(state, name, onName, description, onDescription, onSend, w) }
+                item(key = "form") { SuggestForm(state, name, onName, description, onDescription, onAddPhotos, onRemovePhoto, onSend, w) }
                 item(key = "title") {
                     Text(
                         stringResource(R.string.suggest_list_title),
@@ -223,6 +274,8 @@ private fun SuggestForm(
     onName: (String) -> Unit,
     description: String,
     onDescription: (String) -> Unit,
+    onAddPhotos: () -> Unit,
+    onRemovePhoto: (Int) -> Unit,
     onSend: () -> Unit,
     w: Dp,
 ) {
@@ -243,10 +296,12 @@ private fun SuggestForm(
             description, onDescription, Modifier.fillMaxWidth(),
             placeholder = stringResource(R.string.suggest_description),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { onSend() }),
+            keyboardActions = KeyboardActions(onSend = { if (state.decoding == 0) onSend() }),
             seed = 403,
         )
-        BumpButton(stringResource(R.string.suggest_send), onSend, Modifier.fillMaxWidth(), loading = state.sending == "")
+        Text(stringResource(R.string.reviews_photos), style = scaled(BumpScale.row(), FontWeight.SemiBold), color = c.ink)
+        PhotoRow(state.photos, w, onAddPhotos, onRemovePhoto, enabled = state.sending == null)
+        BumpButton(stringResource(R.string.suggest_send), onSend, Modifier.fillMaxWidth(), loading = state.sending == "" || state.decoding > 0)
         state.notice?.let { n ->
             Text(
                 if (n.arg != null) stringResource(n.res, n.arg) else stringResource(n.res),

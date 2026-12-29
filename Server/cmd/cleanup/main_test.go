@@ -18,6 +18,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/store"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/training"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/storage"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/testdb"
@@ -44,7 +45,7 @@ func TestCleanup(t *testing.T) {
 	t.Cleanup(func() { mdb.Drop(ctx); client.Disconnect(ctx) })
 
 	db := testdb.Open(t)
-	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &food.Suggestion{}, &scan.Scan{}))
+	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &food.Suggestion{}, &scan.Scan{}, &training.TrainingPhoto{}))
 	phone := "0900000001"
 	bob, carol := user.User{UserName: "bob", Email: "b@x.vn"}, user.User{UserName: "carol", Email: "c@x.vn", Phone: &phone}
 	must(db.Create(&bob).Error)
@@ -68,6 +69,7 @@ func TestCleanup(t *testing.T) {
 	// ảnh minh chứng yêu cầu nhận quán (cả yêu cầu bị từ chối vẫn giữ để chủ quán xem lý do)
 	must(db.Create(&store.Claim{StoreID: quan.StoreID, UserID: bob.UserID, Phone: "0900", Images: []string{file("claim.jpg", 48*time.Hour)}}).Error)
 	must(db.Create(&food.Suggestion{UserID: bob.UserID, Key: "bun_mam", Name: "Bún mắm", Images: []string{file("goi-y-mon.jpg", 48*time.Hour)}}).Error)
+	must(db.Create(&training.TrainingPhoto{UserID: bob.UserID, ImageURL: file("gop.jpg", 48*time.Hour)}).Error)
 	file("moi.jpg", time.Minute) // không ai dùng nhưng vừa tải lên -> giữ
 
 	text := func(s string) *string { return &s }
@@ -103,7 +105,7 @@ func TestCleanup(t *testing.T) {
 			t.Errorf("danh sách thiếu %q:\n%s", want, all)
 		}
 	}
-	for _, not := range []string{"moi.jpg", "dung.jpg", "goi-y-mon.jpg", "bình luận còn lại"} {
+	for _, not := range []string{"moi.jpg", "dung.jpg", "goi-y-mon.jpg", "gop.jpg", "bình luận còn lại"} {
 		if strings.Contains(all, not) {
 			t.Errorf("danh sách không được có %q:\n%s", not, all)
 		}

@@ -282,7 +282,8 @@ func (c *cleaner) scanFiles(ctx context.Context, used map[string]bool) error {
 	}
 	var urls []string
 	err := c.db.Raw(`SELECT avatar FROM users WHERE avatar IS NOT NULL AND deleted_at IS NULL
-		UNION ALL SELECT url FROM food_images UNION ALL SELECT url FROM store_images UNION ALL SELECT image_url FROM scans`).Scan(&urls).Error
+		UNION ALL SELECT url FROM food_images UNION ALL SELECT url FROM store_images UNION ALL SELECT image_url FROM scans
+		UNION ALL SELECT image_url FROM training_photos`).Scan(&urls).Error
 	if err != nil {
 		return err
 	}

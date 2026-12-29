@@ -83,10 +83,12 @@ func dropUnused(c *gin.Context, db *gorm.DB, mdb *mongo.Database, images *upload
 	images.Discard(c, slices.DeleteFunc(urls, func(u string) bool { return used[u] }))
 }
 
-// accountImages: ảnh của tài khoản có link nằm ở MySQL (ảnh đại diện, ảnh xác minh nhận quán, đề nghị quán, gợi ý món).
+// accountImages: ảnh của tài khoản có link nằm ở MySQL (ảnh đại diện, ảnh góp dạy AI gửi riêng, ảnh xác minh nhận quán,
+// đề nghị quán, gợi ý món).
 func accountImages(db *gorm.DB, id uuid.UUID) ([]string, error) {
 	var urls []string
-	if err := db.Raw("SELECT avatar FROM users WHERE user_id = ? AND avatar IS NOT NULL", id).Scan(&urls).Error; err != nil {
+	if err := db.Raw(`SELECT avatar FROM users WHERE user_id = ? AND avatar IS NOT NULL
+		UNION ALL SELECT image_url FROM training_photos WHERE user_id = ? AND scan_id IS NULL AND image_url <> ''`, id, id).Scan(&urls).Error; err != nil {
 		return nil, err
 	}
 	var lists []jsonlist.Strings

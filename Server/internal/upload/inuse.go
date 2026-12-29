@@ -10,8 +10,8 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/like"
 )
 
-// InUse: link nào trong urls còn được chỗ khác dùng (MySQL: avatar, ảnh món, ảnh quán, ảnh lượt quét, đề nghị / nhận
-// quán, gợi ý món; MongoDB: bài, bình luận, đánh giá, trả lời). Gọi sau khi đã xoá nội dung cũ, trước khi xoá file:
+// InUse: link nào trong urls còn được chỗ khác dùng (MySQL: avatar, ảnh món, ảnh quán, ảnh lượt quét, ảnh góp dạy AI,
+// đề nghị / nhận quán, gợi ý món; MongoDB: bài, bình luận, đánh giá, trả lời). Gọi sau khi đã xoá nội dung cũ, trước khi xoá file:
 // RequireOwned chỉ kiểm link nằm trong nơi lưu của server chứ không kiểm ai tải, nên đánh giá gắn được ảnh quán
 // của người khác; xoá theo đánh giá là hỏng ảnh quán (SV-SOCIAL-080).
 // ponytail: mỗi link 1 truy vấn LIKE cho cột danh sách JSON; đủ cho vài chục ảnh của 1 tài khoản.
@@ -23,7 +23,8 @@ func InUse(ctx context.Context, db *gorm.DB, mdb *mongo.Database, urls []string)
 	var rows []string
 	err := db.WithContext(ctx).Raw(`SELECT avatar FROM users WHERE deleted_at IS NULL AND avatar IN ?
 		UNION SELECT url FROM food_images WHERE url IN ? UNION SELECT url FROM store_images WHERE url IN ?
-		UNION SELECT image_url FROM scans WHERE image_url IN ?`, urls, urls, urls, urls).Scan(&rows).Error
+		UNION SELECT image_url FROM scans WHERE image_url IN ? UNION SELECT image_url FROM training_photos WHERE image_url IN ?`,
+		urls, urls, urls, urls, urls).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

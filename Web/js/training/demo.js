@@ -41,6 +41,14 @@ const candidates = Array.from({ length: 17 }, (_, i) => {
   const f = foods[i % 3]
   return { scan_id: 400 - i, image_url: `/san/food_${sticker[f.food_id]}.webp`, food_id: f.food_id, food_name: f.name, food_label: f.label, source: i % 2 ? 'Phone' : 'ESP32', confirmed_at: ago(i * 7) }
 })
+// ảnh khách góp: báo sai món (có món AI đoán), màn Chưa rõ, lời kêu gọi
+const photos = [
+  { photo_id: 9, scan_id: 402, food_id: null, food_name: '', name: 'Bún chả', image_url: '/san/food_bun_thit_nuong.webp', predicted: 'Bún bò Huế', confidence: 0.78, created_at: ago(4) },
+  { photo_id: 8, scan_id: null, food_id: null, food_name: '', name: '', image_url: '/san/food_banh_khot.webp', predicted: '', confidence: null, created_at: ago(31) },
+  { photo_id: 7, scan_id: null, food_id: 32, food_name: 'Bánh căn', name: '', image_url: '/san/food_banh_can.webp', predicted: '', confidence: null, created_at: ago(52) },
+  { photo_id: 5, scan_id: 398, food_id: null, food_name: '', name: 'pho', image_url: '/san/food_pho.webp', predicted: 'Bún bò Huế', confidence: 0.81, created_at: ago(90) },
+]
+let calls = [{ food_id: 32, food_name: 'Bánh căn', label: 'banh_can_moi', image_url: '', target: 100, received: 12, approved: 5, mine: 0, created_at: ago(60 * 20) }]
 let collecting = null
 
 const summary = (id) => {
@@ -156,6 +164,31 @@ export async function demoApi(path, { method = 'GET', body, query } = {}) {
     const [c] = candidates.splice(i, 1)
     if (body.approve) samples[c.food_id].unshift({ sha1: sha(), group: `scan-${c.scan_id}`, created_at: new Date().toISOString() })
     return { scan_id: c.scan_id, training_status: body.approve ? 'approved' : 'rejected' }
+  }
+  if (path === '/admin/training-photos') {
+    const size = query?.size ?? 12
+    const page = query?.page ?? 1
+    return { items: photos.slice((page - 1) * size, page * size), total: photos.length }
+  }
+  if ((m = path.match(/^\/admin\/training-photos\/(\d+)$/))) {
+    const i = photos.findIndex((p) => p.photo_id === Number(m[1]))
+    if (i < 0) throw fail(409, 'photo already reviewed')
+    const [p] = photos.splice(i, 1)
+    const call = calls.find((c) => c.food_id === (body.food_id ?? p.food_id))
+    if (body.approve) {
+      ;(samples[body.food_id] ??= []).unshift({ sha1: sha(), group: `scan-gop-${p.photo_id}`, created_at: new Date().toISOString() })
+      if (call) call.approved++
+    } else if (call) call.received--
+    return { photo_id: p.photo_id, training_status: body.approve ? 'approved' : 'rejected' }
+  }
+  if (path === '/admin/photo-calls') return structuredClone(calls)
+  if ((m = path.match(/^\/admin\/photo-calls\/(\d+)$/))) {
+    const f = foods.find((x) => x.food_id === Number(m[1]))
+    const call = calls.find((c) => c.food_id === f.food_id)
+    if (method === 'DELETE') calls = calls.filter((c) => c !== call)
+    else if (call) call.target = body.target
+    else calls.unshift({ food_id: f.food_id, food_name: f.name, label: f.label, image_url: '', target: body.target, received: 0, approved: 0, mine: 0, created_at: new Date().toISOString() })
+    return method === 'DELETE' ? undefined : { food_id: f.food_id, target: body.target }
   }
   throw fail(404, '404 page not found')
 }

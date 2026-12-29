@@ -143,20 +143,21 @@ class AuthRepository(
 
     /**
      * Gửi 1 ảnh JPEG dạng multipart (trường "image", như app cũ và web) tới API cần đăng nhập: POST /uploads (trả {url}),
-     * PUT /users/me/avatar (trả hồ sơ). 401 thì gọi nhẹ GET /users/me để [authed] tự gia hạn token rồi thử lại 1 lần.
+     * PUT /users/me/avatar (trả hồ sơ), POST /training-photos (kèm ô chữ [fields]). 401 thì gọi nhẹ GET /users/me để
+     * [authed] tự gia hạn token rồi thử lại 1 lần.
      */
-    suspend fun authedUpload(method: String, path: String, jpeg: ByteArray): JSONObject {
+    suspend fun authedUpload(method: String, path: String, jpeg: ByteArray, fields: Map<String, String> = emptyMap()): JSONObject {
         val token = tokens.value?.access ?: throw ApiException(401, ErrorMessages.SESSION_EXPIRED)
         return try {
-            multipartJpeg(method, path, jpeg, token)
+            multipartJpeg(method, path, jpeg, fields, token)
         } catch (e: ApiException) {
             if (e.status != 401) throw e
             authed("GET", "/users/me")
-            multipartJpeg(method, path, jpeg, tokens.value?.access ?: throw e)
+            multipartJpeg(method, path, jpeg, fields, tokens.value?.access ?: throw e)
         }
     }
 
-    private suspend fun multipartJpeg(method: String, path: String, jpeg: ByteArray, token: String): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun multipartJpeg(method: String, path: String, jpeg: ByteArray, fields: Map<String, String>, token: String): JSONObject = withContext(Dispatchers.IO) {
         val boundary = "bump" + System.currentTimeMillis()
         val conn = URL("${AppGraph.apiUrl}/api/v1$path").openConnection() as HttpURLConnection
         try {
@@ -167,11 +168,7 @@ class AuthRepository(
             conn.setRequestProperty("Authorization", "Bearer $token")
             conn.setRequestProperty("Accept-Language", AppLanguage.requestCode())
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            conn.outputStream.use { out ->
-                out.write("--$boundary\r\nContent-Disposition: form-data; name=\"image\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".toByteArray())
-                out.write(jpeg)
-                out.write("\r\n--$boundary--\r\n".toByteArray())
-            }
+            conn.outputStream.use { it.write(multipartBody(boundary, "image", jpeg, fields)) }
             val code = conn.responseCode
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code >= 400) throw ApiException(code, runCatching { JSONObject(text).optString("error") }.getOrDefault(""))
@@ -221,4 +218,11 @@ class AuthRepository(
         tokens.value = null
         needsRole.value = false
     }
+}
+
+/** Thân yêu cầu multipart: các ô chữ [fields] trước, rồi 1 ảnh JPEG ở trường [field]. */
+internal fun multipartBody(boundary: String, field: String, jpeg: ByteArray, fields: Map<String, String> = emptyMap()): ByteArray {
+    val text = fields.map { (name, value) -> "--$boundary\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n" }.joinToString("")
+    val photo = "--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"photo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+    return (text + photo).toByteArray() + jpeg + "\r\n--$boundary--\r\n".toByteArray()
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/store"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/training"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/testdb"
@@ -57,7 +58,7 @@ func TestMongoDeleteAccount(t *testing.T) {
 	must(post.Migrate(ctx, mdb))
 
 	db := testdb.Open(t)
-	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &food.Suggestion{}, &scan.Scan{}, &checkin.Checkin{}))
+	must(db.AutoMigrate(&user.User{}, &store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{}, &food.Suggestion{}, &scan.Scan{}, &checkin.Checkin{}, &training.TrainingPhoto{}))
 	alice, bob := user.User{UserName: "alice", Email: "a@x.vn"}, user.User{UserName: "bob", Email: "b@x.vn"}
 	must(db.Create(&alice).Error)
 	must(db.Create(&bob).Error)
@@ -134,6 +135,13 @@ func TestMongoDeleteAccount(t *testing.T) {
 	must(db.Create(&food.Suggestion{UserID: alice.UserID, Key: "bun_mam", Name: "Bún mắm", Images: []string{file("a9.jpg")}}).Error)
 	must(db.Create(&food.Suggestion{UserID: bob.UserID, Key: "bun_mam", Name: "Bún mắm", Images: []string{shared}}).Error)
 
+	// ảnh góp dạy AI: ảnh gửi riêng xoá theo tài khoản, ảnh của lượt quét ở lại cùng lượt quét, ảnh người khác góp thì giữ
+	quet := scan.Scan{UserID: &alice.UserID, ImageURL: file("quet.jpg"), Source: scan.PHONE}
+	must(db.Create(&quet).Error)
+	must(db.Create(&[]training.TrainingPhoto{{UserID: alice.UserID, ImageURL: file("gop1.jpg")},
+		{UserID: alice.UserID, ScanID: &quet.ScanID, ImageURL: quet.ImageURL}, {UserID: bob.UserID, ImageURL: file("gop2.jpg")}}).Error)
+	call(201, a, "POST", "/posts", map[string]any{"image_urls": []string{"http://img/gop2.jpg"}})
+
 	var logs bytes.Buffer // SMTP trống nên mã OTP in ra log
 	log.SetOutput(&logs)
 	call(204, a, "POST", "/users/me/otp", nil)
@@ -169,10 +177,15 @@ func TestMongoDeleteAccount(t *testing.T) {
 	}
 	for name, kept := range map[string]bool{"a1.jpg": false, "a2.jpg": false, "a3.jpg": false, "a4.jpg": false,
 		"a5.jpg": false, "a6.jpg": false, "a7.jpg": false, "a8.jpg": false, "a9.jpg": false, "a10.jpg": true,
-		"b1.jpg": false, "b2.jpg": true, "q1.jpg": true} {
+		"b1.jpg": false, "b2.jpg": true, "q1.jpg": true, "gop1.jpg": false, "gop2.jpg": true, "quet.jpg": true} {
 		if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != kept {
 			t.Fatalf("ảnh %s: còn = %v, muốn %v", name, err == nil, kept)
 		}
+	}
+	var photos []training.TrainingPhoto
+	must(db.Find(&photos).Error)
+	if len(photos) != 1 || photos[0].UserID != bob.UserID {
+		t.Fatalf("ảnh góp còn lại sau khi xoá alice: %+v", photos)
 	}
 	// test bỏ qua hàm DeleteByUser của review cho món (không có dữ liệu): gọi thẳng để chắc không lỗi
 	if _, err := review.NewRepository(db, mdb, review.FoodTarget).DeleteByUser(ctx, alice.UserID.String()); err != nil {

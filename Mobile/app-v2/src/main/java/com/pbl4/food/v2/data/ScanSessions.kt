@@ -200,11 +200,7 @@ private suspend fun postJpegOnce(path: String, field: String, jpeg: ByteArray, t
         conn.setRequestProperty("Authorization", "Bearer $token")
         conn.setRequestProperty("Accept-Language", AppLanguage.requestCode())
         conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-        conn.outputStream.use { out ->
-            out.write("--$boundary\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"frame.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n".toByteArray())
-            out.write(jpeg)
-            out.write("\r\n--$boundary--\r\n".toByteArray())
-        }
+        conn.outputStream.use { it.write(multipartBody(boundary, field, jpeg)) }
         val code = conn.responseCode
         val text = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
         if (code >= 400) throw ApiException(code, runCatching { JSONObject(text).optString("error") }.getOrDefault(""))

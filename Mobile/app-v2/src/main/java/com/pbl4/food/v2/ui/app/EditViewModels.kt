@@ -25,16 +25,22 @@ import kotlinx.coroutines.launch
 
 /**
  * Hộp "Có phải là món nào dưới đây?". [guesses] = 3 món AI đoán tiếp theo ([nextGuesses]); [selected] = food_id đang
- * chọn, [WrongDishViewModel.NONE_OF_THESE] = "Không có trong này", null = chưa chọn (nút "Gửi" mờ). [done] = đã gửi
- * xong: giao diện cảm ơn rồi đóng hộp. Không đóng dấu sticker, không hỏi quán (spec 1.19).
+ * chọn, [WrongDishViewModel.NONE_OF_THESE] = "Không có trong này", null = chưa chọn (nút "Gửi" mờ). [hasPhoto] = lượt quét
+ * có ảnh trên server; [name] = tên món khách gõ. [done] = đã gửi xong: giao diện cảm ơn rồi đóng hộp. Không đóng dấu
+ * sticker, không hỏi quán (spec 1.19).
  */
 data class WrongDishState(
     val guesses: List<Candidate> = emptyList(),
     val selected: Long? = null,
+    val hasPhoto: Boolean = false,
+    val name: String = "",
     val sending: Boolean = false,
     val done: Boolean = false,
     @param:StringRes val errorRes: Int? = null,
-)
+) {
+    /** Chọn "Không có trong này": gửi ảnh cho quản trị viên, nên hỏi tên món và nói rõ ảnh sẽ được gửi. */
+    val sendsPhoto: Boolean get() = hasPhoto && selected == WrongDishViewModel.NONE_OF_THESE
+}
 
 class WrongDishViewModel : ViewModel() {
     private val _state = MutableStateFlow(WrongDishState())
@@ -43,24 +49,27 @@ class WrongDishViewModel : ViewModel() {
 
     fun open(scan: Scan) {
         this.scan = scan
-        _state.value = WrongDishState(guesses = nextGuesses(scan))
+        _state.value = WrongDishState(guesses = nextGuesses(scan), hasPhoto = !scan.imageUrl.isNullOrBlank())
     }
 
     fun select(foodId: Long) = _state.update { it.copy(selected = foodId, errorRes = null) }
 
+    fun setName(text: String) = _state.update { it.copy(name = text) }
+
     fun submit() {
         val current = scan ?: return
-        val pick = _state.value.selected ?: return
-        if (_state.value.sending || _state.value.done) return
-        if (pick == NONE_OF_THESE) {
-            // Cần backend (sau demo): API báo sai không kèm món. Giờ chỉ cảm ơn, không gửi gì.
+        val s = _state.value
+        val pick = s.selected ?: return
+        if (s.sending || s.done) return
+        if (pick == NONE_OF_THESE && !s.hasPhoto) { // không có ảnh thì không có gì để gửi
             _state.update { it.copy(done = true) }
             return
         }
         _state.update { it.copy(sending = true, errorRes = null) }
         viewModelScope.launch {
             try {
-                scan = AppGraph.scanFeedback.confirm(current, pick)
+                if (s.sendsPhoto) AppGraph.trainingPhotos.sendScan(current.id, s.name)
+                else scan = AppGraph.scanFeedback.confirm(current, pick)
                 _state.update { it.copy(sending = false, done = true) }
             } catch (e: Exception) {
                 _state.update { it.copy(sending = false, errorRes = ErrorMessages.of(e)) }

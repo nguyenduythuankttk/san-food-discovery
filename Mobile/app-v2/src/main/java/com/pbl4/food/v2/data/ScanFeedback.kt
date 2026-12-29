@@ -15,7 +15,8 @@ fun nextGuesses(scan: Scan, n: Int = 3): List<Candidate> =
 /**
  * Gửi món đúng: POST /scans/:id/confirm {food_id} (server: food_id BẮT BUỘC, món phải có trong danh mục, lượt quét phải
  * thuộc người đang đăng nhập; 404 "scan not found" / "food not found").
- * "Không có trong này" chưa gửi được gì (cần API "báo sai không kèm món" — bạn Thuận làm sau demo) -> app chỉ cảm ơn.
+ * "Không có trong này" không có món để gửi: gửi ảnh của lượt quét cho quản trị viên xem ([TrainingPhotoRepository.sendScan]);
+ * lượt quét không có ảnh thì app chỉ cảm ơn.
  * Lượt quét giả của luồng quét điện thoại ([Scan.source] = "Phone" khi [fakePhone]) không có trên server -> trả bản sao
  * đã đánh dấu, không gọi mạng.
  */

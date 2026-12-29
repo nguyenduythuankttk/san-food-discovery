@@ -27,6 +27,11 @@ let trainingJobs = [
   trainingJob({ job_id: 6, status: 'Failed', error: payload, progress: null, kaggle_url: 'javascript:window.__injected=1' }),
   trainingJob({ job_id: 5, status: 'Done', version: 2, progress: null, metrics: { base_top1: 0.891, base_top1_before: 0.873, foods: [], added_base: { images: 40, top1_before: 0.6, top1: 0.85 } } }),
 ]
+// ảnh khách góp: chỉ có ở phần thử của nó, các trang khác thấy danh sách trống
+let foods = []
+let photoCalls = []
+let photos = []
+const photo = (over) => ({ photo_id: 11, scan_id: null, food_id: null, food_name: '', name: '', image_url: '/san/food_pho.webp', predicted: '', confidence: null, created_at: new Date().toISOString(), ...over })
 const device = (id) => ({ device_id: id, name: id === 31 ? payload : `Scanner ${id}`, enabled: id === 31 ? enabled : true, latitude: 16, longitude: 108, role: 'admin', owner_id: 'qa', last_seen_at: null, created_at: new Date().toISOString() })
 await context.addInitScript((session) => { if (!location.pathname.endsWith('/login.html')) localStorage.setItem('pbl4.admin.session', JSON.stringify(session)) }, session)
 await context.route('**/*', async route => {
@@ -87,6 +92,16 @@ await context.route('**/*', async route => {
   } else if (path === '/api/v1/admin/training-jobs/7/cancel') {
     Object.assign(trainingJobs[0], { status: 'Failed', error: 'Đã dừng lượt này', progress: null })
     body = trainingJobs[0]
+  }
+  else if (path === '/api/v1/foods') body = { items: foods, total: foods.length }
+  else if (path === '/api/v1/admin/foods/31/training-samples') body = { food_id: 31, count: 0, groups: 0, ready: false, reason: null, min_images: 100, min_groups: 5, samples: [] }
+  else if (path === '/api/v1/admin/training-photos') body = { items: photos, total: photos.length }
+  else if (path.startsWith('/api/v1/admin/training-photos/')) { photos = photos.filter((p) => !path.endsWith(`/${p.photo_id}`)); body = {} }
+  else if (path === '/api/v1/admin/photo-calls') body = photoCalls
+  else if (path === '/api/v1/admin/photo-calls/31') {
+    photoCalls = method === 'DELETE' ? [] : [{ food_id: 31, target: route.request().postDataJSON().target, received: 3, approved: 1 }]
+    if (method === 'DELETE') return route.fulfill({ status: 204 })
+    body = {}
   }
   else if (path.startsWith('/api/v1/')) body = { items: [], total: 0 }
   else if (url.origin === new URL(base).origin) return route.continue()
@@ -338,6 +353,32 @@ try {
   await train.getByRole('button', { name: /Huấn luyện/ }).first().waitFor({ state: 'detached' })
   assert.deepEqual(trainingPosts().slice(1), [['/admin/training-jobs/7/cancel', null], ['/admin/training-jobs', { mode: 'head' }]])
   assert.equal(await train.getByRole('button', { name: 'Dừng lượt này' }).count(), 0, 'the quick run cannot be stopped')
+
+  // ảnh khách góp: tên khách gõ là dữ liệu lạ; phải chọn món mới nhận được; mở, đóng lời kêu gọi góp ảnh
+  foods = [{ food_id: 1, name: 'Phở', label: 'pho' }, { food_id: 31, name: 'Tàu hũ', label: 'tau_hu' }]
+  photos = [photo({ photo_id: 12, scan_id: 381, name: payload, predicted: 'Phở', confidence: 0.81 }), photo({ name: 'tau hu' })]
+  await page.goto(`${base}/training/`)
+  const card = (id) => page.locator('#photos li').filter({ has: page.locator(`#photo-dish-${id}`) })
+  const judged = () => sent.filter(([p]) => p.startsWith('/admin/training-photos/'))
+  await card(12).getByText(payload).waitFor()
+  assert.match(await card(12).innerText(), /AI đoán Phở 81\.0%/)
+  assert.equal(await page.evaluate(() => window.__injected), undefined)
+  assert.equal(await card(11).locator('select').inputValue(), '31', 'a typed name preselects the matching dish')
+  await card(12).getByRole('button', { name: 'Nhận' }).click()
+  assert(await card(12).locator('select').evaluate((el) => el === document.activeElement), 'a photo without a dish must send the admin to the dish field')
+  assert.deepEqual(judged(), [], 'a photo cannot be accepted without a dish')
+  await card(12).locator('select').selectOption('1')
+  await card(12).getByText('Món gốc').waitFor()
+  await card(12).getByRole('button', { name: 'Nhận' }).click()
+  await card(12).waitFor({ state: 'detached' })
+  await card(11).getByRole('button', { name: 'Bỏ' }).click()
+  await page.locator('#photos').getByText('Không có ảnh chờ duyệt').waitFor()
+  assert.deepEqual(judged(), [['/admin/training-photos/12', { approve: true, food_id: 1 }], ['/admin/training-photos/11', { approve: false }]])
+  await page.locator('#call-target').fill('40')
+  await page.getByRole('button', { name: 'Mở lời kêu gọi' }).click()
+  await page.getByText('Khách đã gửi 3/40 ảnh, 1 ảnh được nhận.').waitFor()
+  await page.getByRole('button', { name: 'Đóng', exact: true }).last().click()
+  await page.getByRole('button', { name: 'Mở lời kêu gọi' }).waitFor()
   // A login next value containing backslashes must stay on the admin origin.
   await context.clearCookies()
   await page.evaluate(() => localStorage.clear())
@@ -372,5 +413,5 @@ try {
     frame.src = '/login.html'
     document.body.append(frame)
   })), null, 'framed page must be empty')
-  console.log('PASS: profile, health, CSP, 2FA, cookie session, admins, audit, low-rated queue, kiosk, devices, drawer, stats, store filters, QR, training, login')
+  console.log('PASS: profile, health, CSP, 2FA, cookie session, admins, audit, low-rated queue, kiosk, devices, drawer, stats, store filters, QR, training, guest photos, login')
 } finally { await browser.close() }

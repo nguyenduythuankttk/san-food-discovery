@@ -280,6 +280,25 @@ POST /api/v1/admin/training-candidates/:scan_id    {"approve": true}   hoặc {"
   502: {"error": "cannot read scan image"} (không đọc được ảnh từ nơi lưu)
   Web: nút "Nhận" / "Bỏ"; xong thì bỏ thẻ đó khỏi lưới, giảm tổng.
 
+5b. Ảnh khách góp và lời kêu gọi góp ảnh (29/12, Server/internal/training/photos.go)
+------------------------------------------------------------------------------------
+POST /api/v1/training-photos        (khách đã đăng nhập; tối đa 20 ảnh / phút, 100 / ngày)
+  Multipart "image", hoặc JSON {"scan_id": 381} để dùng lại ảnh lượt quét của chính mình; kèm "food_id" hoặc "name",
+  bỏ trống cả hai khi khách không biết món. 201: {"photo_id": 12}. Báo lại cùng scan_id thì đổi câu trả lời, không thêm dòng.
+GET /api/v1/admin/training-photos?page=1&size=12
+  200: {"items": [{"photo_id": 12, "scan_id": 381, "food_id": null, "food_name": "", "name": "Bún mắm",
+        "image_url": "https://<r2>/....jpg", "predicted": "Bún bò Huế", "confidence": 0.41, "created_at": "..."}], "total": 3}
+POST /api/v1/admin/training-photos/:id     {"approve": true, "food_id": 31}   hoặc {"approve": false}
+  approve -> gửi AI POST /samples/<food_id>?group=scan-gop-<photo_id đầu tiên của người đó trong ngày>. Cả ngày chung 1 nhóm để
+  ảnh cùng một đĩa không vừa nằm ở tập train vừa nằm ở tập test; nhóm bắt đầu bằng "scan-" nên train_kaggle.py coi là ảnh của
+  khách và không gửi lên Kaggle. AI không nhận thì ảnh vẫn chờ duyệt. approve=false -> xoá file nếu là ảnh gửi riêng.
+  400 "food_id required", 404 "photo not found", 409 "photo already reviewed".
+GET /api/v1/photo-calls             (app) lời kêu gọi chưa đủ ảnh: [{"food_id": 32, "food_name": "Tàu hũ", "target": 100, "received": 12, ...}]
+GET /api/v1/admin/photo-calls       (web) mọi lời kêu gọi đang mở, thêm "approved"
+PUT /api/v1/admin/photo-calls/:food_id     {"target": 100}   mở hoặc đổi số ảnh cần (1 đến 1000)
+DELETE /api/v1/admin/photo-calls/:food_id  đóng; ảnh đã gửi ở lại chờ duyệt, mở lại thì đếm từ 0
+  Web: thẻ "Ảnh khách góp" dưới "Duyệt ảnh quét"; ô "Kêu gọi góp ảnh" trong phần ảnh của từng món.
+
 
 6. Thứ tự nối đề xuất
 ---------------------

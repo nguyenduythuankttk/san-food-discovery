@@ -103,7 +103,12 @@ const KNOWN_ERRORS = {
   // duyệt ảnh scan làm ảnh huấn luyện (Server/internal/training/candidates.go)
   'scan not found': 'Ảnh scan này không còn chờ duyệt.',
   'scan already reviewed': 'Ảnh này đã được duyệt hoặc bỏ.',
-  'cannot read scan image': 'Không đọc được ảnh scan.',
+  'cannot read scan image': 'Không đọc được ảnh từ nơi lưu.',
+  'no valid image': 'AI không đọc được ảnh này.',
+  // ảnh khách góp để dạy AI (Server/internal/training/photos.go)
+  'food_id required': 'Chọn món cho ảnh này trước khi nhận.',
+  'photo not found': 'Không còn ảnh này, có thể người gửi vừa xoá tài khoản.',
+  'photo already reviewed': 'Ảnh này đã được duyệt hoặc bỏ.',
   'store already has an owner': 'Quán này đã có chủ. Từ chối yêu cầu này.',
   'you already have a store': 'Người gửi đã có quán khác. Từ chối yêu cầu này.',
   'food already exists': 'Món này đã có trong danh mục.',

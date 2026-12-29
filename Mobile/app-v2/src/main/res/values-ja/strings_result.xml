@@ -17,4 +17,6 @@
     <string name="wrong_dish_none">この中にない</string>
     <string name="wrong_dish_send">送信</string>
     <string name="wrong_dish_thanks">お知らせありがとうございます！</string>
+    <string name="wrong_dish_name">料理名（わかる場合）</string>
+    <string name="wrong_dish_photo_note">この写真は料理認識の学習用に送信されます。</string>
 </resources>
