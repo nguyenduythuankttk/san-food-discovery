@@ -155,6 +155,8 @@ if __name__ == "__main__":
         # ---------- lưu lại lúc train xong: sau này xoá ảnh thì báo cáo vẫn đúng lúc đó ----------
         lay = bao_cao.lay(k.models, k.samples, config, 2)
         assert lay == bc and (k.models.vdir(2) / "bao_cao.json").is_file()
+        (k.models.vdir(2) / "bao_cao.json").write_bytes(bytes(20))  # mất điện lúc ghi
+        assert bao_cao.lay(k.models, k.samples, config, 2) == bc, "file báo cáo hỏng thì lập lại"
         k.samples.delete(31, k.anh[31]["test"][0])
         assert bao_cao.lay(k.models, k.samples, config, 2) == bc
         ra = io.StringIO()

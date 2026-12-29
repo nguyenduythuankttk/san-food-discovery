@@ -261,6 +261,8 @@ class SampleStore:
             if p is None:
                 continue
             goc = doc_anh(p.read_bytes())
+            if goc is None:  # ảnh hỏng trên đĩa: bỏ qua ảnh này, đừng làm mất cả lượt train đã xong
+                continue
             anh = [goc, *(self.augment(goc, s) if any(ban) else [])]
             ban = [a for a in ban if a < len(anh)]
             out += [(s, np.asarray(f, np.float16), a) for a, f in zip(ban, featurize([anh[a] for a in ban]))]

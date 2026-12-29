@@ -130,6 +130,9 @@ if __name__ == "__main__":
         store.set_current(2, "admin")
         hong()
         assert store.current() == 2
+        with open(store.root / "history.jsonl", "ab") as f:
+            f.write("{\"version\": 1, \"reason\": \"chọ".encode()[:-1])  # mất điện lúc ghi: dòng cuối đứt giữa một chữ có dấu
+        assert store.current() == 2, "bỏ qua dòng ghi dở, không được làm AI không bật lên nổi"
         (store.root / "history.jsonl").unlink()
         assert store.current() == 1, "không còn dấu vết nào thì về bản gốc"
 

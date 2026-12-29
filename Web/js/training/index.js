@@ -190,8 +190,8 @@ const runningBox = (job) => {
 }
 
 function drawTrain() {
-  // vẽ lại thay hết nút: giữ chỗ người dùng bàn phím đang đứng
-  const focused = trainEl.contains(document.activeElement) && document.activeElement.localName
+  // vẽ lại thay hết nút: giữ chỗ người dùng bàn phím đang đứng. Có thể có 2 link (báo cáo, Kaggle) nên link thì tìm theo địa chỉ
+  const focused = trainEl.contains(document.activeElement) && document.activeElement
   const body = (() => {
     if (!models) return loadingBlock('Đang tải mô hình…', 'py-8')
     if (models.error) return h`<div data-error></div>`
@@ -229,7 +229,7 @@ function drawTrain() {
   })
   trainEl.querySelector('[data-train="full"]')?.addEventListener('click', confirmFull)
   trainEl.querySelector('[data-stop]')?.addEventListener('click', () => confirmStop(running().job_id))
-  if (focused) trainEl.querySelector(focused)?.focus({ preventScroll: true })
+  if (focused) [...trainEl.querySelectorAll(focused.localName)].find((el) => el.href === focused.href)?.focus({ preventScroll: true })
 }
 
 // ================= lượt train =================

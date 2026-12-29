@@ -289,25 +289,41 @@ if __name__ == "__main__":
         assert s.kho() == truoc and s.clf.version == 1 and s.models.version_numbers() == [1]
 
         # ---------- đang chờ mà AI tắt: bật lại thì nhận tiếp kết quả của đúng lượt đó, không gửi lại; mất mạng vài lần vẫn chờ ----------
-        luot = s.luot(24, huy_khi="Đang xếp hàng")
-        nho = {}
-        luot.nho = lambda viec: nho.update(viec)
-        don = train_kaggle.don
-        train_kaggle.don = lambda *_: None  # máy tắt ngang: không kịp dọn
-        try:
-            s.chay(24, luot=luot)
-        except DaHuy:
-            pass
-        train_kaggle.don = don
-        s.lenh()
+        def tat_luc_cho(job_id, foods=()):
+            """Gửi lượt đi rồi AI tắt ngang. Trả việc đã giao cho Kaggle, để bật lại thì nhận tiếp."""
+            s.kich_ban(trang_thai=["QUEUED"])
+            luot, nho = s.luot(job_id, huy_khi="Đang xếp hàng"), {}
+            luot.nho = lambda viec: nho.update(viec)
+            don = train_kaggle.don
+            train_kaggle.don = lambda *_: None  # máy tắt ngang: không kịp dọn
+            try:
+                s.chay(job_id, foods, luot=luot)
+            except DaHuy:
+                pass
+            train_kaggle.don = don
+            s.lenh()
+            return nho
+
+        nho = tat_luc_cho(24)
         s.kich_ban(trang_thai=["RUNNING", "COMPLETE"], mat_mang={"kernels status": 2, "kernels output": 1})
-        kh = s.data / "kaggle" / "24" / "ke_hoach.json"  # lượt gửi đi bằng bản AI cũ: kế hoạch chưa ghi nhóm không phải món ăn
-        write_json(kh, {k: v for k, v in read_json(kh).items() if k != "not_dish"})
+        kh = s.data / "kaggle" / "24" / "ke_hoach.json"  # lượt gửi đi bằng bản AI cũ: kế hoạch chưa ghi nhóm không phải món ăn, cách học
+        write_json(kh, {k: v for k, v in read_json(kh).items() if k not in ("not_dish", "params")})
         # ảnh bị xoá trong lúc chờ không làm hỏng lượt
         s.samples.delete(3, s.samples.index(3)[0]["sha1"])
         out = s.chay(24, luot=s.luot(24, viec=nho))
         assert out["version"] == 2 and not [x for x in s.lenh() if x.startswith("datasets") or x == "kernels push"]
         assert any("thử lại" in x for x in s.bao), s.bao
+
+        # ---------- lên bản AI đổi cách học trong lúc chờ: version ghi cách học lúc GỬI, nên train lại theo cách mới vẫn được ----------
+        s.them(3, "kiosk-2", 1, "pho", source="kiosk")
+        pho = [{"food_id": 3, "label": "pho", "name": "Phở"}]
+        nho, cach = tat_luc_cho(25, pho), Cfg.KAGGLE_TRAIN
+        s.kich_ban(trang_thai=["COMPLETE"])
+        Cfg.KAGGLE_TRAIN = {**cach, "nhan_mem": 0.2}
+        v = s.chay(25, pho, luot=s.luot(25, viec=nho))["version"]
+        assert s.models.info(v)["manifest"]["params"]["nhan_mem"] == cach["nhan_mem"] == 0.1, s.models.info(v)["manifest"]["params"]
+        assert not train_kaggle.hoc_het_roi(*train_kaggle.chon_mon(pho, v, s.models, s.samples, Cfg), s.models, v)
+        Cfg.KAGGLE_TRAIN = cach
 
         # ---------- món đang có trong model mà chỉ còn ảnh quét của khách: không âm thầm bỏ món đó ----------
         s.kich_ban(trang_thai=["COMPLETE"])
@@ -362,11 +378,26 @@ if __name__ == "__main__":
         so = {x["id"]: x["n"] for x in s.bao_cao(v)["sets"]}
         assert (so.get("added_val"), so.get("added_test")) == (len(tap["val"]), len(tap["test"])) and tap["val"] and tap["test"], (so, tap)
 
-        # ---------- thiếu file đặc trưng 30 món gốc thì không lập được báo cáo: báo ngay, không đợi học xong 2 giờ ----------
-        s.models.base_features(s.models.info(1)["manifest"]["backbone"]).unlink()
+        # ---------- ảnh học bị hỏng trên đĩa: nói tên ảnh trước khi gửi, không để Kaggle lỗi sau khi đã xếp hàng ----------
+        tau_hu = [{"food_id": 31, "label": "tau_hu", "name": "Tàu hũ"}]
         s.them(31, "video-6", 1, "tau_hu")
         s.lenh()
-        loi(lambda: s.chay(4, [{"food_id": 31, "label": "tau_hu", "name": "Tàu hũ"}]), "base_features.npz")
+        hong = s.samples.image_path(31, tap["train"][0])
+        nguyen = hong.read_bytes()
+        hong.write_bytes(b"")
+        loi(lambda: s.chay(7, tau_hu), "Tàu hũ", hong.name)
+        assert not [x for x in s.lenh() if x.startswith(("datasets", "kernels"))]
+        hong.write_bytes(nguyen)
+
+        # ---------- thiếu file đặc trưng 30 món gốc thì không lập được báo cáo: báo ngay, không đợi học xong 2 giờ ----------
+        s.models.base_features(s.models.info(1)["manifest"]["backbone"]).unlink()
+        loi(lambda: s.chay(4, tau_hu), "base_features.npz")
+        # bản train trên Kaggle có file riêng: phải nói đúng tên file đó, cả ở lượt nhanh
+        s.activate(3, "bật lại")
+        thieu = s.models.base_features(s.models.info(3)["manifest"]["backbone"])
+        thieu.unlink()
+        loi(lambda: s.chay(5, tau_hu), thieu.name, "bản đang dùng")
+        loi(lambda: train_flow.run(6, tau_hu, s.clf, s.models, s.samples, thieu, Cfg, log=lambda x: None), thieu.name, "bản đang dùng")
         assert s.lenh() == [], "chưa gửi gì lên Kaggle"
 
     with tempfile.TemporaryDirectory() as tmp:

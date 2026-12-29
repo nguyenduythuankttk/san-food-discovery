@@ -254,6 +254,16 @@ try {
   await page.goto(`${base}/training/report.html?v=1&demo=1`)
   await page.getByText('Đây là mô hình gốc nên không có bản trước để so.').waitFor()
   assert.doesNotMatch(await page.locator('#report').innerText(), /v0|lượt #|undefined|null|NaN/)
+  // mọi số trong trang là của mô hình 30 món: không lẫn món thêm sau, số ảnh, số lớp của bản khác
+  await page.getByRole('button', { name: 'Thông số kỹ thuật cụ thể' }).click()
+  const original = await page.locator('#report').innerText()
+  assert.doesNotMatch(original, /Tàu hũ|Bánh bao|Đồ điện tử|18\.021|2\.635|67\.617|33 lớp/)
+  assert.match(original, /17\.581 \/ 2\.515 \/ 0/)
+  assert.match(original, /61\.470 tham số, 30 lớp/)
+  // bản vừa train xong trong chế độ xem thử: sang trang báo cáo là trang khác, dữ liệu mẫu nạp lại từ đầu
+  await page.goto(`${base}/training/report.html?v=6&demo=1`)
+  await page.getByRole('heading', { name: 'Báo cáo v6', exact: true }).waitFor()
+  await page.locator('article').getByRole('button', { name: 'Dùng bản này' }).waitFor()
 
   // báo cáo huấn luyện (số thật của một lượt train thử): bản mới chờ admin chọn, phần kỹ thuật mở bằng nút, tên món là dữ liệu lạ
   const answer = (body, status = 200) => (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
@@ -307,9 +317,14 @@ try {
   await page.route('**/api/v1/admin/models/5/report', answer({ error: 'model report not available' }, 404))
   await page.reload()
   await page.getByText('Chưa lập được báo cáo của v5').waitFor()
+  // Go mới, dịch vụ AI còn là bản cũ: nói rõ phải cập nhật, không báo lỗi chung chung
+  await page.route('**/api/v1/admin/models/5/report', answer({ error: 'not found' }, 404))
+  await page.reload()
+  await page.getByText('Máy chủ chưa có báo cáo').waitFor()
   await page.unrouteAll()
 
-  // huấn luyện toàn bộ ảnh (Kaggle): hỏi trước khi gửi, hiện tiến độ, dừng được giữa chừng
+  // huấn luyện toàn bộ ảnh (Kaggle): hỏi trước khi gửi, hiện tiến độ, dừng được giữa chừng; đang có bản mới chờ đọc báo cáo
+  await page.route('**/api/v1/admin/models', answer({ current: 4, base_labels: ['pho'], versions: [model(5), model(4)] }))
   await page.goto(`${base}/training/`)
   const train = page.locator('#train')
   const full = train.getByRole('button', { name: 'Huấn luyện toàn bộ ảnh' })
@@ -341,6 +356,10 @@ try {
   await train.getByText('xong vòng 4/10').waitFor({ timeout: 15000 })
   assert.equal(await page.evaluate(() => scrollY), scrolled, 'a progress update must not scroll the page')
   assert(await train.getByRole('button', { name: 'Dừng lượt này' }).evaluate((b) => b === document.activeElement), 'a progress update must not steal focus')
+  await train.getByRole('link', { name: /Kaggle/ }).focus()
+  trainingJobs[0].progress = 'Kaggle đang train, xong vòng 5/10'
+  await train.getByText('xong vòng 5/10').waitFor({ timeout: 15000 })
+  assert.equal(await page.evaluate(() => document.activeElement.href), trainingJobs[0].kaggle_url, 'a progress update must keep focus on the same link')
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 844 })
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 0), false, `training page overflows at ${width}px`)
