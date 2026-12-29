@@ -141,6 +141,7 @@ func TestTrainingModelsAndSamples(t *testing.T) {
 		t.Fatal(err)
 	}
 	const group = "video số 1 & 2"
+	const report = `{"version":1,"sets":[{"id":"all","n":2515,"now":{"top1":0.8728}}],"truong_moi":[1,null]}`
 	jpeg := []byte{0xff, 0xd8, 0xff, 0xd9}
 	var requests atomic.Int32
 	var foodID atomic.Uint64
@@ -155,6 +156,11 @@ func TestTrainingModelsAndSamples(t *testing.T) {
 		case "POST /models/99/activate":
 			w.WriteHeader(http.StatusNotFound)
 			fmt.Fprint(w, `{"error":"model version not found"}`)
+		case "GET /models/1/report":
+			fmt.Fprint(w, report)
+		case "GET /models/2/report":
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `{"error":"model report not available"}`)
 		case "GET " + samplePath:
 			fmt.Fprintf(w, `{"food_id":%d,"count":2,"groups":1,"min_images":100,"min_groups":5,"ready":false,"reason":"có 2 ảnh (cần ≥ 100)","samples":[]}`, foodID.Load())
 		case "POST " + samplePath:
@@ -182,7 +188,7 @@ func TestTrainingModelsAndSamples(t *testing.T) {
 	foodID.Store(uint64(f.dish.FoodID))
 	samples := fmt.Sprintf("/foods/%d/training-samples", f.dish.FoodID)
 	for _, route := range []struct{ method, path string }{
-		{"GET", "/models"}, {"POST", "/models/1/activate"},
+		{"GET", "/models"}, {"POST", "/models/1/activate"}, {"GET", "/models/1/report"},
 		{"GET", "/training-jobs"}, {"POST", "/training-jobs"},
 		{"GET", samples}, {"POST", samples}, {"GET", samples + "/" + digest + ".jpg"}, {"DELETE", samples + "/" + digest},
 	} {
@@ -206,6 +212,12 @@ func TestTrainingModelsAndSamples(t *testing.T) {
 		t.Fatalf("activate: %v", result)
 	}
 	trainingError(t, f.call("admin", "POST", "/models/99/activate", nil, ""), 404, "model version not found")
+	// báo cáo của AI tới web nguyên vẹn, kể cả trường Go chưa biết
+	if rec := f.call("admin", "GET", "/models/1/report", nil, ""); rec.Code != 200 || rec.Body.String() != report {
+		t.Fatalf("báo cáo: %d %s", rec.Code, rec.Body)
+	}
+	trainingError(t, f.call("admin", "GET", "/models/2/report", nil, ""), 404, "model report not available")
+	trainingError(t, f.call("admin", "GET", "/models/x/report", nil, ""), 400, "invalid version")
 	// ready / reason của AI tới web nguyên vẹn (web không tự tính lại điều kiện đủ ảnh)
 	if result := trainingJSON[map[string]any](t, f.call("admin", "GET", samples, nil, ""), 200); result["min_images"] != float64(100) ||
 		result["ready"] != false || result["reason"] != "có 2 ảnh (cần ≥ 100)" {

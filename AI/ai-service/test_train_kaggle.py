@@ -1,7 +1,7 @@
-"""Kiểm 1 lượt train toàn bộ ảnh trên Kaggle, từ lúc bấm nút tới lúc đổi model, bằng Kaggle giả (kaggle_gia.py):
+"""Kiểm 1 lượt train toàn bộ ảnh trên Kaggle, từ lúc bấm nút tới lúc có báo cáo, bằng Kaggle giả (kaggle_gia.py):
 python test_train_kaggle.py   (không cần tài khoản, mạng, GPU, PyTorch, file model)
 
-Mọi thứ khác là thật: đóng gói, gửi, chờ, tải về, kiểm lại, cổng G1–G4, ghi version, kho ảnh, kho model.
+Mọi thứ khác là thật: đóng gói, gửi, chờ, tải về, kiểm lại, ghi version, lập báo cáo, kho ảnh, kho model.
 """
 import json
 import os
@@ -101,9 +101,18 @@ class San:
         luot = Luot({"job_id": job_id, "viec": viec}, luu)
         return luot
 
-    def chay(self, job_id, foods=(), luot=None, **kw):
-        return train_kaggle.run(job_id, list(foods), luot or self.luot(job_id), self.clf, self.models, self.samples, self.prep, Cfg,
-                                self.activate, log=lambda s: None, lenh=GIA, **kw)
+    def chay(self, job_id, foods=(), luot=None, dung=True, **kw):
+        """1 lượt train. dung: rồi admin bấm "Dùng bản này"."""
+        truoc = self.clf.version
+        out = train_kaggle.run(job_id, list(foods), luot or self.luot(job_id), self.clf, self.models, self.samples, self.prep, Cfg,
+                               log=lambda s: None, lenh=GIA, **kw)
+        assert self.clf.version == self.models.current() == truoc, "train xong không được tự đổi model đang chạy"
+        if dung and out["version"]:
+            self.activate(out["version"], "admin")
+        return out
+
+    def bao_cao(self, v):
+        return read_json(self.models.vdir(v) / "bao_cao.json")
 
     def lenh(self):
         """Các lệnh Kaggle đã nhận từ lần hỏi trước."""
@@ -113,7 +122,7 @@ class San:
         return [" ".join(x.split()[:2]) for x in out]
 
     def kho(self):
-        """Mọi file của kho model + kho ảnh (kiểm lượt không đạt thì không ghi gì)."""
+        """Mọi file của kho model + kho ảnh (kiểm lượt hỏng thì không ghi gì)."""
         return {str(p.relative_to(self.data)): p.read_bytes() for d in ("models", "samples", "base") for p in (self.data / d).rglob("*") if p.is_file()}
 
     def them(self, fid, nhom, n, label, source="video", ban_co=False):
@@ -126,15 +135,17 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         s = San(tmp)
 
-        # ---------- chưa có món mới: học lại 30 món gốc, tốt hơn thì thay ----------
-        out = s.chay(1)
-        assert out["version"] == 2 and s.clf.version == 2 and out["skipped"] == [], out
+        # ---------- chưa có món mới: học lại 30 món gốc ----------
+        out = s.chay(1, dung=False)
+        assert out["version"] == 2 and out["skipped"] == [], out
         assert out["metrics"]["base_top1"] > s.top1_v1 + 0.05 and out["metrics"]["base_top1_before"] == s.top1_v1, out["metrics"]
         v2 = s.models.info(2)
         assert v2["manifest"]["source"] == "kaggle" and v2["manifest"]["job_id"] == 1 and v2["manifest"]["parent"] == 1
         h2 = v2["manifest"]["backbone"]
         assert h2 != s.models.info(1)["manifest"]["backbone"] and s.models.base_features(h2).is_file()
         assert v2["manifest"]["params"]["mode"] == "full" and v2["manifest"]["params"]["kaggle"].startswith("https://www.kaggle.com/code/ai-do/")
+        cach = v2["manifest"]["params"]
+        assert cach["optimizer"].startswith("AdamW") and "RandAugment" in cach["augment"] and "lặp lại" in cach["balance"], cach
         assert v2["metrics"]["val_top1"] == out["metrics"]["base_top1"] and "threshold" in v2["metrics"]
         # admin thấy được từng chặng, có cả tin từ trong lượt chạy của Kaggle
         assert any("gửi" in x for x in s.bao) and any("xếp hàng" in x for x in s.bao) and any("vòng 1/1" in x for x in s.bao), s.bao
@@ -149,10 +160,18 @@ if __name__ == "__main__":
         con = {p.name for p in (s.data / "kaggle" / "1").rglob("*") if p.is_file()}
         assert "ket_qua.json" in con and not any(t.endswith((".onnx", ".npz")) for t in con), con
 
+        # ---------- báo cáo so 2 bản có backbone khác nhau ----------
+        bc = s.bao_cao(2)
+        assert (bc["parent"], bc["source"], bc["mode"]) == (1, "kaggle", "full") and bc["images"] == {"train": 90, "val": 36, "test": 0}, bc["images"]
+        so = {x["id"]: x for x in bc["sets"]}["base"]
+        assert (so["before"]["top1"], so["now"]["top1"]) == tuple(round(out["metrics"][k], 6) for k in ("base_top1_before", "base_top1")), so
+
         # ---------- bấm lần nữa khi chưa có ảnh mới: báo ngay, không bắt chờ 2 giờ để ra bản gần như cũ ----------
         s.lenh()
+        loi(lambda: s.chay(101), "v2 đã học đúng bộ ảnh này", "báo cáo")  # chưa dùng v2
+        s.activate(2, "admin")
         loi(lambda: s.chay(101), "v2", "đã học đúng bộ ảnh này", "Thêm ảnh mới")
-        assert s.lenh() == [] and s.clf.version == 2, "không có gì mới thì không gọi Kaggle"
+        assert s.lenh() == [], "không có gì mới thì không gọi Kaggle"
 
         # ---------- quay về v1 vẫn dùng đúng đặc trưng của v1, rồi trở lại v2 ----------
         x_pho = np.zeros((1, 16), np.float32)
@@ -208,6 +227,13 @@ if __name__ == "__main__":
         assert not het()
         s.samples.delete(3, s.samples.index(3)[-1]["sha1"])
         assert het()
+        # cùng ảnh mà đổi cách học, hoặc đổi dấu không phải món ăn: học lại là ra bản khác nên được train
+        assert not het([{**foods[0], "not_dish": False}, *foods[1:]])
+        cach = Cfg.KAGGLE_TRAIN
+        Cfg.KAGGLE_TRAIN = {**cach, "nhan_mem": 0.2}
+        assert not het()
+        Cfg.KAGGLE_TRAIN = cach
+        assert het()
         s.activate(1, "rollback")
         assert not het()
         s.activate(3, "bật lại")
@@ -220,7 +246,9 @@ if __name__ == "__main__":
         # ---------- lượt nhanh vẫn chạy được trên backbone mới, và cả sau khi quay về backbone cũ ----------
         def nhanh(job_id):
             bb = s.clf.snapshot().backbone
-            return train_flow.run(job_id, foods[:1], s.clf, s.models, s.samples, s.models.base_features(bb), Cfg, s.activate, log=lambda x: None)
+            out = train_flow.run(job_id, foods[:1], s.clf, s.models, s.samples, s.models.base_features(bb), Cfg, log=lambda x: None)
+            s.activate(out["version"], "admin")
+            return out
         s.them(31, "video-7", 6, "tau_hu")
         out = nhanh(3)
         assert out["version"] == 4 and s.models.info(4)["manifest"]["backbone"] == s.models.info(3)["manifest"]["backbone"]
@@ -235,19 +263,12 @@ if __name__ == "__main__":
         s.them(3, "kiosk-1", 3, "pho", source="kiosk")
         truoc = s.kho()
 
-        # ---------- không hơn / hơn vài ảnh (có thể do may rủi) / kém hơn / kết quả đáng ngờ: giữ model cũ, không ghi gì vào kho ----------
-        for i, (kieu, doan) in enumerate((("y_nguyen", ["không hơn"]), ("hon_it", ["không hơn rõ", "sửa đúng thêm 8 ảnh", "làm sai 0 ảnh"]),
-                                          ("kem", ["không hơn"]), ("onnx_lech", ["khác lúc train"]),
-                                          ("cu_lech", ["model đang dùng"]), ("thieu_file", ["thiếu", "kiem_tra.npz"]),
+        # ---------- kết quả đáng ngờ (không phải kém: là không tin được): không ghi gì vào kho ----------
+        for i, (kieu, doan) in enumerate((("onnx_lech", ["khác lúc train"]), ("cu_lech", ["model đang dùng"]),
+                                          ("thieu_file", ["thiếu", "kiem_tra.npz"]),
                                           ("loi:Kaggle không cấp GPU cho lượt này.", ["không cấp GPU"]))):
             s.kich_ban(ket_qua=kieu, trang_thai=["COMPLETE"])
             loi(lambda: s.chay(10 + i), *doan)
-        # có món mới thì cổng G1–G4 quyết, không đòi "hơn"
-        for g in range(6):
-            s.them(32, f"video-{g}", 6, "tau_hu")
-        truoc = s.kho()
-        s.kich_ban(ket_qua="kem", trang_thai=["COMPLETE"])
-        loi(lambda: s.chay(18, [{"food_id": 32, "label": "tau_hu", "name": "Tàu hũ"}]), "30 món gốc")
         # ---------- Kaggle báo lỗi / bị dừng trên trang Kaggle / chưa đăng nhập / hết giờ GPU ----------
         s.kich_ban(trang_thai=["RUNNING", "ERROR"])
         loi(lambda: s.chay(20), "allocate more memory")
@@ -293,8 +314,8 @@ if __name__ == "__main__":
         for g in range(6):
             s.them(31, f"scan-{g}", 6, "tau_hu", source="scan")
         bb = s.clf.snapshot().backbone
-        train_flow.run(30, [{"food_id": 31, "label": "tau_hu"}], s.clf, s.models, s.samples, s.models.base_features(bb), Cfg, s.activate,
-                       log=lambda x: None)
+        s.activate(train_flow.run(30, [{"food_id": 31, "label": "tau_hu"}], s.clf, s.models, s.samples, s.models.base_features(bb), Cfg,
+                                  log=lambda x: None)["version"], "admin")
         assert s.clf.labels[-1] == "tau_hu"
         s.lenh()
         loi(lambda: s.chay(31, [{"food_id": 31, "label": "tau_hu", "name": "Tàu hũ"}]), "Tàu hũ", "ảnh quét của khách")
@@ -312,7 +333,7 @@ if __name__ == "__main__":
             s.samples.delete(31, r["sha1"])
         truoc = s.kho()
         out = s.chay(33, thu=True)
-        assert out["version"] is None and out["ly_do"] and s.kho() == truoc and s.clf.version == v, out
+        assert out["version"] is None and out["metrics"]["base_top1"] < 0.5 and s.kho() == truoc and s.clf.version == v, out
         t = json.loads((s.kaggle / "goi" / "cau_hinh.json").read_text(encoding="utf-8"))["train"]
         assert t["epoch"] == 1 and t["toi_da_moi_mon"] == 20, t
 
@@ -326,4 +347,36 @@ if __name__ == "__main__":
         a = out["metrics"]["added_base"]
         assert out["version"] == 3 and a["images"] == 6 and a["top1"] - a["top1_before"] >= 4 / 6, out["metrics"]
         assert out["metrics"]["base_top1"] - out["metrics"]["base_top1_before"] < 0.03, out["metrics"]
+        # báo cáo tách riêng ảnh thêm của món gốc, không đếm 2 lần ảnh học
+        bc = s.bao_cao(3)
+        assert {x["id"]: x["n"] for x in bc["sets"]} == {"all": 42, "known": 42, "base": 36, "base_extra": 6}, bc["sets"]
+        assert bc["images"] == {"train": 114, "val": 42, "test": 0} and bc["classes"][2]["images"]["train"] == 54, bc["images"]
+
+        # ---------- ảnh thêm lúc đang dùng v3, rồi quay về v1 mới train: báo cáo vẫn chấm đủ ảnh món mới trên cả hai bản ----------
+        for g in range(6):
+            s.them(31, f"video-{g}", 6, "tau_hu")
+        s.activate(1, "rollback")
+        assert not len(s.samples.feats(31, "")[0]), "ảnh thêm lúc dùng v3 chỉ có đặc trưng của v3"
+        v = s.chay(3, [{"food_id": 31, "label": "tau_hu", "name": "Tàu hũ"}], dung=False)["version"]
+        tap = s.models.info(v)["manifest"]["samples"]["31"]
+        so = {x["id"]: x["n"] for x in s.bao_cao(v)["sets"]}
+        assert (so.get("added_val"), so.get("added_test")) == (len(tap["val"]), len(tap["test"])) and tap["val"] and tap["test"], (so, tap)
+
+        # ---------- thiếu file đặc trưng 30 món gốc thì không lập được báo cáo: báo ngay, không đợi học xong 2 giờ ----------
+        s.models.base_features(s.models.info(1)["manifest"]["backbone"]).unlink()
+        s.them(31, "video-6", 1, "tau_hu")
+        s.lenh()
+        loi(lambda: s.chay(4, [{"food_id": 31, "label": "tau_hu", "name": "Tàu hũ"}]), "base_features.npz")
+        assert s.lenh() == [], "chưa gửi gì lên Kaggle"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        s = San(tmp)
+        # ---------- không hơn / hơn vài ảnh / kém hơn: vẫn ra version kèm báo cáo cho admin tự xem, model đang dùng giữ nguyên ----------
+        for i, (kieu, sua, hong) in enumerate((("y_nguyen", 0, 0), ("hon_it", 8, 0), ("kem", None, None))):
+            s.kich_ban(ket_qua=kieu, trang_thai=["COMPLETE"])
+            s.them(3, f"kiosk-{i}", 1, "pho", source="kiosk")  # mỗi lượt có ảnh mới, không thì bị báo đã học rồi
+            out = s.chay(10 + i, [{"food_id": 3, "label": "pho", "name": "Phở"}], dung=False)
+            d = s.bao_cao(out["version"])["changes"]
+            assert out["version"] == 2 + i and s.clf.version == 1, out
+            assert (d["fixed"], d["broken"]) == (sua, hong) if sua is not None else d["broken"] > 20 > d["fixed"], (kieu, d)
     print(f"test_train_kaggle: đạt ({time.monotonic() - t0:.0f} giây)")

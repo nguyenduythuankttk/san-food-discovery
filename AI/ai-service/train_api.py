@@ -3,6 +3,8 @@
 Hợp đồng: docs/huong-dan-noi-endpoint-retrain.txt mục 1–3 ("name" của món do Go điền từ bảng foods).
   GET    /models                         {"current", "versions": [...] mới nhất trước, "base_labels": [30 mã món gốc]}
   POST   /models/<v>/activate            {"current": v} | 404 {"error": "model version not found"}
+  GET    /models/<v>/report              báo cáo số liệu của version đó (bao_cao.py) + "ms_per_image": mili giây nhận 1 ảnh trên máy này
+                                         | 404 "model version not found" | 404 "model report not available" (kho thiếu dữ liệu)
   GET    /samples/<food_id>              {"food_id", "count", "groups", "min_images", "min_groups", "ready", "reason", "samples"}
                                          ready / reason (tiếng Việt, null khi đủ): cùng cách kiểm với lượt train
   POST   /samples/<food_id>[?group=&source=]  multipart, field "image" lặp 1..20 lần -> {"added", "duplicate", "near_duplicate", "count", "groups"}
@@ -27,6 +29,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+import bao_cao
 from jobs import Busy
 
 MAX_SAMPLE_BODY = 9 << 20  # Go giới hạn 8 MB (http.MaxBytesReader), chừa thêm cho header multipart
@@ -45,8 +48,8 @@ def read_images(content_type, body):
 
 
 class TrainAPI:
-    def __init__(self, clf, samples, jobs, activate):
-        self.clf, self.samples, self.jobs, self.activate = clf, samples, jobs, activate
+    def __init__(self, clf, samples, jobs, activate, prep=None):
+        self.clf, self.samples, self.jobs, self.activate, self.prep = clf, samples, jobs, activate, prep
 
     # ---------- GET /models ----------
     def models(self):
@@ -73,6 +76,17 @@ class TrainAPI:
             base = []
         return {"current": self.clf.version, "versions": versions, "base_labels": base}
 
+    # ---------- GET /models/<v>/report ----------
+    def toc_do(self):
+        """Mili giây nhận 1 ảnh trên máy này (cả tiền xử lý), lần nhanh nhất trong 5 lần. Mọi version cùng kiến trúc nên đo bằng
+        version đang chạy."""
+        anh, lan = np.zeros((self.samples.cfg.ANH_CANH_NGAN, self.samples.cfg.ANH_CANH_NGAN, 3), np.uint8), []
+        for _ in range(5):
+            t = time.perf_counter()
+            self.clf.probs(self.prep(anh))
+            lan.append(time.perf_counter() - t)
+        return round(min(lan) * 1000, 1)
+
     # ---------- định tuyến ----------
     def handle(self, method, raw_path, headers, read_body):
         """Trả (mã HTTP, đối tượng JSON | (bytes, content-type) | None) hoặc None nếu không phải route của file này."""
@@ -94,6 +108,17 @@ class TrainAPI:
                 return 409, {"error": "training already running"}
             self.activate(v, "admin chọn version (rollback / đổi version)")
             return 200, {"current": v}
+
+        m = re.fullmatch(r"/models/(\d+)/report", path)
+        if m and method == "GET":
+            v = int(m.group(1))
+            if not self.clf.store.exists(v):
+                return 404, {"error": "model version not found"}
+            try:
+                return 200, {**bao_cao.lay(self.clf.store, self.samples, self.samples.cfg, v), "ms_per_image": self.toc_do()}
+            except bao_cao.ThieuSoLieu as e:
+                print(f"[AI] chưa lập được báo cáo của version {v}: {e}")
+                return 404, {"error": "model report not available"}
 
         m = re.fullmatch(r"/samples/(\d+)", path)
         if m:

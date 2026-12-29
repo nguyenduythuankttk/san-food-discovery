@@ -10,7 +10,7 @@ Vào  (/kaggle/input):   bộ ảnh 30VNFoods (thư mục Train + Validate, KHÔ
 Ra   (/kaggle/working): ket_qua.json {"ok", "loi", "ma_goi", ...}; ok thì có thêm backbone.onnx, head.npz,
        base_features.npz (đặc trưng 30 món gốc bằng backbone mới, cùng dạng AI/tools/build_base_features.py) và
        kiem_tra.npz (đặc trưng val của model cũ + vài chục ảnh val để máy chủ tính lại, xem có khớp không).
-Máy chủ không tin số ở đây: nó tự tính lại rồi mới cho qua cổng G1–G4 (train_kaggle.py).
+Máy chủ không tin số ở đây: nó tự chấm lại rồi mới ghi version và báo cáo (train_kaggle.py).
 Lỗi lường trước vẫn thoát 0 và ghi câu lỗi vào ket_qua.json, để máy chủ báo đúng câu đó cho admin.
 
 Công thức = lượt rn50_strong (28/09: RandAugment, RandomErasing, label smoothing 0,1, AdamW, cosine), khác 2 chỗ: bắt đầu từ
@@ -391,11 +391,17 @@ def chon_may():
     return torch.device("cuda")
 
 
+# Máy chủ AI ghi vào báo cáo cho người kỹ thuật: sửa hoc(), bien_doi() hay lap_mon_it_anh() thì sửa câu ở đây
+CACH_TRAIN = {"optimizer": "AdamW, learning rate giảm theo cosine",
+              "augment": "RandomResizedCrop 50 đến 100%, lật ngang, RandAugment (2 phép, mức 7), RandomErasing 25%",
+              "balance": "ảnh món thêm được lặp lại cho bằng món gốc ít ảnh nhất"}
+
+
 def hoc(m, W, b, ds, ds_val, n_goc, chi_goc, tf, t, dev, han):
     """Train cả model tại chỗ (m giữ trọng số của vòng tốt nhất). Trả (W, b, số đo từng vòng).
 
     Chọn vòng theo top-1 cân bằng trên ảnh val (món mới chỉ có ~20 ảnh val, chọn theo top-1 chung thì gần như bị bỏ qua);
-    không có món mới (chi_goc) thì theo top-1 chung, đúng số mà cổng kiểm định đòi phải tăng."""
+    không có món mới (chi_goc) thì theo top-1 chung, đúng số ghi là điểm của version."""
     import torch
 
     y_val = np.array([y for *_, y in ds_val])

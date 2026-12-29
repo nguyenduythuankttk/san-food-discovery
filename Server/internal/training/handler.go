@@ -52,6 +52,19 @@ func (h *Handler) ActivateModel(c *gin.Context) {
 	c.Data(http.StatusOK, "application/json", out)
 }
 
+func (h *Handler) ModelReport(c *gin.Context) {
+	version, ok := httpx.ParseID(c, "version")
+	if !ok {
+		return
+	}
+	out, err := h.svc.ai.ModelReport(c.Request.Context(), version)
+	if err != nil {
+		respondError(c, err)
+		return
+	}
+	c.Data(http.StatusOK, "application/json", out)
+}
+
 type startJobRequest struct {
 	Mode string `json:"mode" binding:"omitempty,oneof=head full"`
 }

@@ -119,6 +119,54 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/v1/admin/models/{version}/report:
+    get:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Báo cáo số liệu của một version model"
+      description: "Chuyển nguyên từ AI. Chấm version đó và version nó được train ra trên cùng các ảnh không dùng để học: số đo từng bộ ảnh, từng món, bảng nhầm lẫn, bảng ngưỡng, quá trình học. Tên món là mã món (`foods.label`). Các trường: `docs/huong-dan-noi-endpoint-retrain.txt` mục 1."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: "Báo cáo."
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        "400":
+          description: "Tham số không hợp lệ: `invalid version`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          description: "`model version not found`, `model report not available` (kho AI không còn đủ dữ liệu của version này)."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          description: "Lỗi cơ sở dữ liệu hoặc lỗi nội bộ."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: "AI không phản hồi hoặc không có model hai khúc. AI không phản hồi trả `ai service unavailable`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   /api/v1/admin/training-jobs:
     get:
       tags: ["Quản trị: huấn luyện AI"]
@@ -10360,8 +10408,8 @@ components:
         status: {type: string, enum: [Pending, Running, Done, Failed]}
         created_at: {type: string, format: date-time}
         finished_at: {type: string, format: date-time, nullable: true}
-        version: {type: integer, nullable: true}
-        error: {type: string, nullable: true}
+        version: {type: integer, nullable: true, description: "Version lượt này tạo ra. AI vẫn dùng version cũ tới khi admin chọn (`POST /admin/models/{version}/activate`)."}
+        error: {type: string, nullable: true, description: "Vì sao lượt không chạy được."}
         progress: {type: string, nullable: true, description: "Câu tiến độ tiếng Việt của AI khi lượt đang chạy (hiện chỉ lượt `full` có), null khi chưa có hoặc đã xong.", example: "Kaggle đang train, xong vòng 3/10"}
         kaggle_url: {type: string, nullable: true, description: "Trang của lượt trên Kaggle (chỉ lượt `full`)."}
         skipped:
@@ -10387,7 +10435,7 @@ components:
         foods:
           type: array
           items: {$ref: "#/components/schemas/TrainingFoodScore"}
-        base_top1_before: {type: number, description: "Chỉ lượt `full`: điểm 30 món gốc của model đang dùng trước lượt này, đo trên cùng ảnh với `base_top1`."}
+        base_top1_before: {type: number, description: "Điểm 30 món gốc của model đang dùng lúc train, đo trên cùng ảnh với `base_top1`. Lượt trước 29/12/2026 có thể không có."}
         added_base:
           type: object
           description: "Chỉ lượt `full` và khi admin đã thêm ảnh cho món gốc: điểm trước / sau trên các ảnh kiểm tra thêm đó."

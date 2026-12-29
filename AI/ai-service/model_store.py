@@ -17,6 +17,7 @@
 
 File này không cần thư viện ngoài numpy (không cần onnx / onnxruntime) để test chạy được trên CI.
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -120,15 +121,20 @@ class ModelStore:
         return (self.vdir(version) / HEAD_FILE).is_file()
 
     def current(self):
-        """Version đang chạy; current.json hỏng / trỏ version không còn thì lấy version lớn nhất."""
+        """Version đang chạy. current.json hỏng / trỏ version không còn thì lấy version được chọn gần nhất mà vẫn còn (nhật ký
+        history.jsonl), không có nữa thì v1. Không lấy version mới nhất: bản đó có thể chưa ai đồng ý dùng."""
         try:
             v = int(read_json(self.root / "current.json")["version"])
             if self.exists(v):
                 return v
         except (OSError, ValueError, KeyError, TypeError):
             pass
-        vs = [v for v in self.version_numbers() if self.exists(v)]
-        return vs[-1] if vs else None
+        da_chon = []
+        with contextlib.suppress(OSError):
+            for dong in doc_text(self.root / "history.jsonl").splitlines():
+                with contextlib.suppress(ValueError, KeyError, TypeError):
+                    da_chon.append(int(json.loads(dong)["version"]))
+        return next((v for v in [*reversed(da_chon), *self.version_numbers()] if self.exists(v)), None)
 
     def info(self, version):
         """manifest + metrics + labels của 1 version (không đọc head)."""
@@ -141,6 +147,16 @@ class ModelStore:
             "metrics": read_json(d / "metrics.json"),
             "labels": read_json(d / "labels.json"),
         }
+
+    def con_cua(self, version):
+        """info() của các version train ra từ version này, mới nhất trước. Version hỏng thì bỏ qua."""
+        out = []
+        for v in reversed(self.version_numbers()):
+            with contextlib.suppress(OSError, ValueError, StoreError):
+                x = self.info(v)
+                if x["manifest"].get("parent") == version:
+                    out.append(x)
+        return out
 
     def duoi_dac_trung(self, backbone):
         """Đuôi tên file đặc trưng của 1 backbone (hash): "" cho backbone gốc của v1, "-<hash>" cho backbone khác."""

@@ -63,6 +63,7 @@ const KNOWN_ERRORS = {
   'training already running': 'AI đang huấn luyện. Hãy chờ hoàn tất.',
   'ai service unavailable': 'Dịch vụ AI không phản hồi.',
   'model version not found': 'Không tìm thấy phiên bản mô hình.',
+  'model report not available': 'Chưa lập được báo cáo của phiên bản này.',
   'model not split: run ai/tools/tach_model.py': 'Dịch vụ AI chưa có model hai khúc để huấn luyện.',
   'training job not found': 'Không tìm thấy lượt huấn luyện.',
   'sample not found': 'Không tìm thấy ảnh huấn luyện.',

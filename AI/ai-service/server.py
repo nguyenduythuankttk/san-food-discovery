@@ -263,12 +263,12 @@ def make_train_api(clf, prep):
     (config.AI_DATA_DIR / "base").mkdir(parents=True, exist_ok=True)
     modes = {
         "head": lambda job_id, foods, luot: train_flow.run(
-            job_id, foods, clf, clf.store, samples, clf.store.base_features(clf.snapshot().backbone), config, activate,
+            job_id, foods, clf, clf.store, samples, clf.store.base_features(clf.snapshot().backbone), config,
             use_aug=config.TRAIN_DUNG_TANG_CUONG),
         "full": lambda job_id, foods, luot: train_kaggle.run(
-            job_id, foods, luot, clf, clf.store, samples, prep, config, activate),
+            job_id, foods, luot, clf, clf.store, samples, prep, config),
     }
-    return TrainAPI(clf, samples, JobRunner(config.AI_DATA_DIR, modes), activate)
+    return TrainAPI(clf, samples, JobRunner(config.AI_DATA_DIR, modes), activate, prep)
 
 
 def main():

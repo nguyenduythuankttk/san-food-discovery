@@ -26,7 +26,7 @@ if __name__ == "__main__":
         return {"version": 2, "skipped": [{"food_id": 32, "images": 12, "groups": 1}], "metrics": {"base_top1": 0.87, "foods": []}}
 
     def fail(job_id, foods, luot):
-        raise JobFailed("Tàu hũ đạt 71% trên 22 ảnh kiểm tra (cần ≥ 80%).", skipped=[{"food_id": 33}])
+        raise JobFailed("Không có món nào đủ ảnh để train (Tàu hũ: có 12 ảnh (cần ≥ 100)).", skipped=[{"food_id": 33}])
 
     def slow(job_id, foods, luot):
         gate.wait(5)
@@ -46,7 +46,7 @@ if __name__ == "__main__":
         assert "foods" not in j and "viec" not in j and j["mode"] == "head"  # phần nội bộ không trả cho Go
 
         j = wait(r, r.start(2, [], "fail")["job_id"])
-        assert j["status"] == "Failed" and j["error"].startswith("Tàu hũ đạt 71%") and j["metrics"] is None, j
+        assert j["status"] == "Failed" and j["error"].startswith("Không có món nào đủ ảnh") and j["metrics"] is None, j
         j = wait(r, r.start(3, [], "crash")["job_id"])
         assert j["status"] == "Failed" and "Lỗi hệ thống" in j["error"], j
 

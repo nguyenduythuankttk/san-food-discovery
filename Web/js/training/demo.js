@@ -1,5 +1,7 @@
 // Dữ liệu mẫu cho /training/?demo=1: giả backend ngay trong trình duyệt, đúng dạng JSON ở docs/huong-dan-noi-endpoint-retrain.txt.
 // Chỉ để xem giao diện khi chưa có API thật; tải lại trang là mất hết.
+import { dishCode } from '../shared/dish-code.js'
+
 const now = Date.now()
 const ago = (min) => new Date(now - min * 60_000).toISOString()
 
@@ -9,22 +11,29 @@ const foods = [
   { food_id: 31, name: 'Bún chả', label: 'bun_cha' },
   { food_id: 32, name: 'Bánh căn', label: 'banh_can_moi' },
 ]
+// tên món cho trang Báo cáo; báo cáo mẫu (demo-report.json) là số thật của một lượt train thử ngày 29/12/2026
+const reportFoods =
+  'Bánh bèo|Bánh bột lọc|Bánh căn|Bánh canh|Bánh chưng|Bánh cuốn|Bánh đúc|Bánh giò|Bánh khọt|Bánh mì|Bánh pía|Bánh tét|Bánh tráng nướng|Bánh xèo|Bún bò Huế|Bún đậu mắm tôm|Bún mắm|Bún riêu|Bún thịt nướng|Cá kho tộ|Canh chua|Cao lầu|Cháo lòng|Cơm tấm|Gỏi cuốn|Hủ tiếu|Mì Quảng|Nem chua|Phở|Xôi xéo|Tàu hũ|Bánh bao|Đồ điện tử'
+    .split('|')
+    .map((name) => ({ name, label: dishCode(name) }))
 const sticker = { 1: 'pho', 2: 'bun_bo_hue', 31: 'bun_thit_nuong', 32: 'banh_can' }
 const sha = () => Math.random().toString(16).slice(2).padEnd(12, '0')
 const makeSamples = (n, groups) => Array.from({ length: n }, (_, i) => ({ sha1: sha(), group: `g${i % groups}`, created_at: ago(i) }))
 const samples = { 1: [], 2: [], 31: makeSamples(46, 5), 32: makeSamples(12, 1) }
 
 const models = {
-  current: 2,
+  current: 4, // v5 vừa train xong, chờ admin đọc báo cáo
   versions: [
-    { version: 2, created_at: ago(60 * 26), source: 'system', job_id: 4, base_top1: 0.8692, foods: [{ food_id: 31, label: 'bun_cha', name: 'Bún chả', top1: 0.84, test_images: 25 }] },
+    { version: 5, created_at: ago(12), source: 'system', job_id: 5, base_top1: 0.8604, foods: [{ food_id: 33, label: 'tau_hu', name: 'Tàu hũ', top1: 0.75, test_images: 20 }, { food_id: 34, label: 'banh_bao', name: 'Bánh bao', top1: 0.7, test_images: 20 }] },
+    { version: 4, created_at: ago(60 * 26), source: 'system', job_id: 4, base_top1: 0.8648, foods: [{ food_id: 33, label: 'tau_hu', name: 'Tàu hũ', top1: 0.9, test_images: 20 }] },
     { version: 1, created_at: ago(60 * 24 * 9), source: 'factory', job_id: null, base_top1: 0.8728, foods: [] },
   ],
   base_labels: ['bun_bo_hue', 'pho'], // món gốc (food_id 1, 2): trang chỉ cho thêm ảnh món mới
 }
 const jobs = [
-  { job_id: 4, mode: 'head', status: 'Done', created_at: ago(60 * 26), finished_at: ago(60 * 26 - 1), version: 2, error: null, skipped: [], metrics: { base_top1: 0.8692, foods: [{ food_id: 31, name: 'Bún chả', top1: 0.84 }] } },
-  { job_id: 3, mode: 'head', status: 'Failed', created_at: ago(60 * 30), finished_at: ago(60 * 30 - 1), version: null, error: 'Bún chả chỉ đạt 71% trên 18 ảnh kiểm tra (cần ≥ 80%)', skipped: [], metrics: null },
+  { job_id: 5, mode: 'head', status: 'Done', created_at: ago(13), finished_at: ago(12), version: 5, error: null, skipped: [], metrics: { base_top1_before: 0.8648, base_top1: 0.8604, foods: [{ food_id: 33, name: 'Tàu hũ', top1: 0.75 }, { food_id: 34, name: 'Bánh bao', top1: 0.7 }] } },
+  { job_id: 4, mode: 'head', status: 'Done', created_at: ago(60 * 26), finished_at: ago(60 * 26 - 1), version: 4, error: null, skipped: [], metrics: { base_top1_before: 0.8728, base_top1: 0.8648, foods: [{ food_id: 33, name: 'Tàu hũ', top1: 0.9 }] } },
+  { job_id: 3, mode: 'head', status: 'Failed', created_at: ago(60 * 30), finished_at: ago(60 * 30 - 1), version: null, error: 'Không có món nào đủ ảnh để train (Bún chả: có 18 ảnh (cần ≥ 100)).', skipped: [], metrics: null },
 ]
 // lượt toàn bộ ảnh thật mất khoảng 2 giờ; bản mẫu đổi câu mỗi 5 giây
 const FULL_STEPS = ['Đang gửi model đang dùng và 58 ảnh đã thu lên Kaggle', 'Đang xếp hàng chờ GPU của Kaggle, có khi mất cả giờ', 'Đang train trên Kaggle: xong vòng 4/10, 30 món gốc đúng 87.9%', 'Đã tải về, máy chủ đang kiểm lại model mới']
@@ -42,15 +51,36 @@ const summary = (id) => {
   const reason = [count < 30 && `có ${count} ảnh (cần ≥ 30)`, groups < 3 && `có ${groups} nhóm ảnh (cần ≥ 3)`].filter(Boolean).join('; ') || null
   return { count, groups, ready: !reason, reason }
 }
+/** Báo cáo mẫu là số thật của v5, bản khác dùng lại số đó. Mô hình gốc chưa thêm món và không có bản trước để so */
+async function sampleReport(version) {
+  const { default: sample } = await import('./demo-report.json')
+  const at = models.versions.findIndex((v) => v.version === version)
+  const { source, job_id, created_at } = models.versions[at]
+  const report = { ...sample, version, source, job_id, created_at, mode: { kaggle: 'full', system: 'head' }[source] ?? null, parent: models.versions[at + 1]?.version ?? null }
+  if (report.parent) return report
+  const classes = sample.classes.filter((c) => c.kind === 'base').map((c) => ({ ...c, right_before: null, fixed: null, broken: null }))
+  const base = { ...sample.sets.find((s) => s.id === 'base'), before: null }
+  return {
+    ...report,
+    classes,
+    sets: [{ ...base, id: 'all' }, base],
+    confusion: sample.confusion.filter(([i, j]) => i < classes.length && j < classes.length),
+    changes: null,
+    not_dish: null,
+    threshold_before: null,
+    training: { params: {}, seconds: null, epochs: null, best_epoch: null, machine: null, history: [] },
+  }
+}
 const wait = (ms = 250) => new Promise((ok) => setTimeout(ok, ms))
 const fail = (status, error) => Object.assign(new Error(error), { status, code: error })
 
 export async function demoApi(path, { method = 'GET', body, query } = {}) {
   await wait()
   let m
-  if (path === '/foods') return foods
+  if (path === '/foods') return query?.include_not_dish ? { items: reportFoods, total: reportFoods.length } : foods
   if (path === '/admin/devices') return { items: [{ device_id: 3, name: 'Kiosk phòng bảo vệ' }, { device_id: 5, name: 'Kiosk căng tin' }], total: 2 }
   if (path === '/admin/models') return structuredClone(models)
+  if ((m = path.match(/^\/admin\/models\/(\d+)\/report$/))) return sampleReport(Number(m[1]))
   if ((m = path.match(/^\/admin\/models\/(\d+)\/activate$/))) {
     models.current = Number(m[1])
     return { current: models.current }
@@ -75,10 +105,9 @@ export async function demoApi(path, { method = 'GET', body, query } = {}) {
         version: v,
         progress: null,
         skipped: foods.filter((f) => f.food_id > 30 && !ready.includes(f)).map((f) => ({ food_id: f.food_id, label: f.label, name: f.name, ...summary(f.food_id), images: summary(f.food_id).count })),
-        metrics: full ? { base_top1_before: 0.8692, base_top1: 0.884, foods: learned } : { base_top1: 0.868, foods: learned },
+        metrics: { base_top1_before: 0.8648, base_top1: full ? 0.884 : 0.868, foods: learned },
       })
       models.versions.unshift({ version: v, created_at: job.finished_at, source: full ? 'kaggle' : 'system', job_id: job.job_id, base_top1: job.metrics.base_top1, foods: learned })
-      models.current = v
     }, full ? 20000 : 6000)
     return structuredClone(job)
   }

@@ -13,6 +13,7 @@ func registerTraining(admin *gin.RouterGroup, db *gorm.DB, ai *aiclient.Client, 
 	h := training.NewHandler(training.NewService(training.NewRepository(db), ai), images)
 	admin.GET("/models", h.Models)
 	admin.POST("/models/:version/activate", h.ActivateModel)
+	admin.GET("/models/:version/report", h.ModelReport)
 	admin.POST("/training-jobs", h.StartJob)
 	admin.GET("/training-jobs", h.Jobs)
 	admin.POST("/training-jobs/:id/cancel", h.CancelJob)

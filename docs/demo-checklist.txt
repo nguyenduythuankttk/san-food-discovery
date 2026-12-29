@@ -53,13 +53,14 @@ Demo train thêm món
     Bản sao trong thư mục người dùng gồm ảnh, đặc trưng gốc, lịch sử lượt train và các version.
 [ ] Dành khoảng 5 phút trình bày khi kho ảnh đã chuẩn bị. Đo thời gian train lúc tổng duyệt với cùng dữ liệu;
     tách khung, tải video và chạy CPU có thể lâu hơn phần trình bày. Có thể chạy một lượt trước để minh họa kết quả.
-[ ] Trên laptop, đăng nhập web admin rồi mở http://localhost:8000/training/. Ghi lại version trong “Model đang dùng”.
+[ ] Trên laptop, đăng nhập web admin rồi mở http://localhost:8000/training/. Ghi lại phiên bản trong “Mô hình đang dùng”.
 [ ] Ở “Ảnh huấn luyện”, chọn đúng “Món”. Bấm “Chọn ảnh”, “Chọn thư mục” hoặc “Chọn video” nếu cần bổ sung.
-    Đợi tải xong và kiểm lại mốc 100 ảnh, 5 nhóm. Bấm “Train lại” một lần rồi theo dõi “Lượt train”.
-[ ] Khi đạt, xem version mới cùng kết quả kiểm định rồi dùng một ảnh khác để thử nhận diện.
-    Nếu “Không đạt”, đọc nguyên lý do trong “Kết quả”. Mở “Version model” và chỉ ra version vẫn mang nhãn “Đang dùng”.
-    Muốn quay về bản gốc khi một version khác đang chạy, chọn “Dùng version này” ở dòng v1, bấm “Đổi version”,
-    rồi xác nhận dòng v1 hiện “Đang dùng”. Nếu v1 đã có nhãn này thì phần dự phòng đã sẵn sàng.
+    Đợi tải xong và kiểm lại mốc 100 ảnh, 5 nhóm. Bấm “Huấn luyện lại” một lần rồi theo dõi “Lịch sử huấn luyện”.
+[ ] Khi lượt hiện “Xong”, bấm “Xem báo cáo”. Phần trên nói bằng lời bản mới hơn hay kém bản đang dùng; nút “Thông số kỹ thuật
+    cụ thể” ở cuối mở mọi số đo. AI vẫn dùng bản cũ tới khi bấm “Dùng bản này”: bấm xong thì quét thử một ảnh khác.
+    Nếu “Không hoàn tất”, đọc nguyên lý do trong “Kết quả”.
+    Muốn quay về bản gốc khi một phiên bản khác đang chạy, chọn “Dùng bản này” ở dòng v1 của bảng “Phiên bản mô hình”, bấm
+    “Đổi phiên bản”, rồi xác nhận dòng v1 hiện “Đang dùng”. Nếu v1 đã có nhãn này thì phần dự phòng đã sẵn sàng.
 
 ==================================================================
 C. KHI GẶP SỰ CỐ
@@ -101,5 +102,5 @@ C.7 Điện thoại không vào được server
 C.8 Train lại báo lỗi
   - Thiếu base_features.npz: xin file từ người phụ trách AI (tính 1 lần trên Kaggle bằng AI\tools\build_base_features.py), đặt vào AI\ai-service\data\base\base_features.npz rồi thử lại.
   - AI 8001 tắt: mở http://127.0.0.1:8001/health trên laptop. Chạy .\scripts\start-demo.ps1 để bật AI nếu cần.
-  - HTTP 409: đã có một lượt train đang chờ hoặc đang chạy. Xem mục “Lượt train”, chờ lượt đó kết thúc rồi mới bấm lại.
+  - HTTP 409: đã có một lượt train đang chờ hoặc đang chạy. Xem mục “Lịch sử huấn luyện”, chờ lượt đó kết thúc rồi mới bấm lại.
   - Món chưa đủ ảnh hoặc nhóm: xem số mẫu trong kho sau khi lọc ảnh trùng, bổ sung theo mục Demo train thêm món.
