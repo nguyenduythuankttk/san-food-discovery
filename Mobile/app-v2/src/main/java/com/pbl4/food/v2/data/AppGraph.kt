@@ -32,6 +32,9 @@ object AppGraph {
     lateinit var reviews: ReviewRepository
         private set
     lateinit var scanFeedback: ScanFeedbackRepository
+    /** Ảnh khách góp để dạy máy nhận ra món */
+    lateinit var trainingPhotos: TrainingPhotoRepository
+        private set
     lateinit var searchHistory: SearchHistoryRepository
         private set
     lateinit var foodSuggestions: FoodSuggestionRepository
@@ -73,6 +76,7 @@ object AppGraph {
         posts = PostRepository(http, auth)
         reviews = ReviewRepository(auth)
         scanFeedback = ScanFeedbackRepository(auth, fakePhone = fakeApi)
+        trainingPhotos = TrainingPhotoRepository(auth)
         searchHistory = SearchHistoryRepository(auth)
         foodSuggestions = FoodSuggestionRepository(auth)
         seller = SellerRepository(http, auth)

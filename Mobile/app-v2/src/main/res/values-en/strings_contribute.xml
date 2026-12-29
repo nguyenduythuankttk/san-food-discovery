@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<resources>
+    <string name="photo_call_text">SAN needs photos of %1$s</string>
+    <string name="photo_call_received">%1$d/%2$d received</string>
+    <string name="contribute_title">Share photos</string>
+    <string name="contribute_pick">Choose photos</string>
+    <plurals name="contribute_send">
+        <item quantity="one">Send %1$d photo</item>
+        <item quantity="other">Send %1$d photos</item>
+    </plurals>
+    <string name="contribute_note">An admin reviews each photo before it is used to train SAN. Please don\'t send photos showing faces.</string>
+    <string name="photo_thanks">Thanks for sending photos!</string>
+    <string name="photos_limit">Up to 5 photos at a time. Extra photos were left out.</string>
+</resources>

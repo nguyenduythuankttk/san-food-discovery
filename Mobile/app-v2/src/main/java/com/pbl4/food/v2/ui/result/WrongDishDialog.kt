@@ -37,13 +37,15 @@ import com.pbl4.food.v2.ui.components.Candidate
 import com.pbl4.food.v2.ui.components.FoodSticker
 import com.pbl4.food.v2.ui.components.handBorder
 import com.pbl4.food.v2.ui.components.scaled
+import com.pbl4.food.v2.ui.contribute.DishNameField
 import com.pbl4.food.v2.ui.theme.BumpTheme
 
 /**
  * Hộp "Có phải là món nào dưới đây?" (mockup bump-man-g-1.png màn giữa; spec 1.19 Q5). Thẻ hộp thoại chung
  * ([BumpDialog]); dòng phụ "Không bắt buộc"; tối đa 3 dòng món AI đoán tiếp theo (nút chọn tròn + sticker + tên, dòng đang
  * chọn nền vàng nghệ — cùng kiểu dòng chọn quán của hộp "Bạn đang ở quán nào?"); dòng "Không có trong này" (chữ, không
- * nút tròn như mockup); nút "Gửi" (mờ khi chưa chọn) / "Huỷ". Không ghi %.
+ * nút tròn như mockup); nút "Gửi" (mờ khi chưa chọn) / "Huỷ". Không ghi %. [askName]: đang chọn "Không có trong này" của
+ * lượt quét có ảnh -> thêm ô tên món + câu "Ảnh này sẽ được gửi…" (29/12, sau mockup).
  *
  * Khác mockup có lý do: mockup đặt 2 nút DƯỚI thẻ (đè lên màn), ở đây 2 nút nằm trong thẻ như mọi hộp thoại khác của app
  * (Cài đặt, chọn quán).
@@ -59,6 +61,9 @@ fun WrongDishDialog(
     onSelect: (Long) -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit,
+    askName: Boolean = false,
+    name: String = "",
+    onName: (String) -> Unit = {},
 ) {
     val c = BumpTheme.colors
     val w = BumpScale.w().dp
@@ -98,6 +103,7 @@ fun WrongDishDialog(
                 )
             }
         }
+        if (askName) DishNameField(name, onName, enabled = !sending)
         errorRes?.let { Text(stringResource(it), style = BumpTheme.typography.label, color = c.brick, textAlign = TextAlign.Center) }
     }
 }

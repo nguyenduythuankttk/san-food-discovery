@@ -292,6 +292,8 @@ strings_result.xml	wrong_dish_optional	Không bắt buộc	Optional	任意		app	
 strings_result.xml	wrong_dish_none	Không có trong này	None of these	この中にない		app		0	
 strings_result.xml	wrong_dish_send	Gửi	Send	送信		app		0	
 strings_result.xml	wrong_dish_thanks	Cảm ơn bạn đã báo!	Thanks for letting us know!	お知らせありがとうございます！		app		0	
+strings_result.xml	wrong_dish_name	Tên món, nếu bạn biết	Dish name, if you know it	料理名（わかる場合）		app	ô nhập không bắt buộc, hiện khi chọn Không có trong này	0	
+strings_result.xml	wrong_dish_photo_note	Ảnh này sẽ được gửi để dạy máy nhận ra món.	This photo will be sent to teach SAN to recognize the dish.	この写真は料理認識の学習用に送信されます。		app		0	
 strings_scan.xml	#!	 Chuỗi Trang 4 Nhận diện. Bản gốc tiếng Việt. 							
 strings_scan.xml	scan_title	Nhận diện	Recognize	認識		app		0	
 strings_scan.xml	#	 Nhãn trên ảnh: %1$s = tên món, %2$d = phần trăm, vd "Bún bò Huế 87%" 							
@@ -391,6 +393,7 @@ strings_unknown.xml	unknown_tip_closer	Lại gần	Get closer	近づける		app	
 strings_unknown.xml	unknown_tip_light	Thêm đèn	More light	明るくする		app		0	
 strings_unknown.xml	unknown_tip_whole_plate	Cả đĩa	Whole plate	お皿全体を		app		0	
 strings_unknown.xml	unknown_rescan	Quét lại	Scan again	もう一度スキャン		app		0	
+strings_unknown.xml	unknown_send_photo	Gửi ảnh cho SAN học	Send photo to teach SAN	写真を送ってSANに教える		app	nút dưới Quét lại, cũng là tiêu đề hộp gửi ảnh	0	
 strings_unknown.xml	#	 Mô tả cho trình đọc màn hình 							
 strings_unknown.xml	cd_unknown_illustration	Chưa nhận ra món	Dish not recognized	料理を認識できませんでした		app		0	
 strings_unknown.xml	cd_confidence_bar	Độ tin cậy %1$d%%, cần ít nhất %2$d%%	Confidence %1$d%%, needs at least %2$d%%	信頼度 %1$d%%、%2$d%%以上必要		app		0	
@@ -425,6 +428,16 @@ strings_suggest.xml	suggest_empty	Chưa có gợi ý nào. Bạn gợi ý món �
 strings_suggest.xml	search_suggest	Gợi ý thêm món này	Suggest adding this dish	この料理の追加を提案		app		0	
 strings_suggest.xml	error_food_exists	Món này đã có trong SAN, thử tìm lại nhé.	This dish is already in SAN. Try searching again.	この料理はすでにSANにあります。もう一度検索してください。		app		0	
 strings_suggest.xml	error_suggest_name	Tên món phải có chữ hoặc số.	The dish name must contain letters or numbers.	料理名には文字または数字が必要です。		app		0	
+strings_contribute.xml	#!	 Góp ảnh dạy máy nhận ra món: thẻ ở tab chuông, màn Góp ảnh. Bản gốc tiếng Việt. 							
+strings_contribute.xml	photo_call_text	SAN cần ảnh %1$s	SAN needs photos of %1$s	%1$sの写真を募集中		app	%1$s = tên món	0	
+strings_contribute.xml	photo_call_received	Đã nhận %1$d/%2$d	%1$d/%2$d received	%1$d/%2$d枚		app	số ảnh đã nhận / số ảnh cần	0	
+strings_contribute.xml	contribute_title	Góp ảnh	Share photos	写真を提供		app		0	
+strings_contribute.xml	contribute_pick	Chọn ảnh	Choose photos	写真を選ぶ		app		0	
+strings_contribute.xml	contribute_send#one		Send %1$d photo			app		0	
+strings_contribute.xml	contribute_send#other	Gửi %1$d ảnh	Send %1$d photos	写真を%1$d枚送信		app		0	
+strings_contribute.xml	contribute_note	Quản trị viên sẽ xem ảnh trước khi dùng để dạy máy. Đừng gửi ảnh có mặt người.	An admin reviews each photo before it is used to train SAN. Please don't send photos showing faces.	写真は管理者が確認してから学習に使います。人の顔が写った写真は送らないでください。		app		0	
+strings_contribute.xml	photo_thanks	Cảm ơn bạn đã gửi ảnh!	Thanks for sending photos!	写真を送っていただきありがとうございます！		app		0	
+strings_contribute.xml	photos_limit	Mỗi lần tối đa 5 ảnh, ảnh thừa đã được bỏ.	Up to 5 photos at a time. Extra photos were left out.	写真は一度に5枚までです。超えた分は追加されませんでした。		app	Góp ảnh và Gợi ý món, khi chọn quá 5 ảnh	0	
 strings_seller.xml	#!	 Chủ quán (role seller): chọn vai trò khi đăng ký, Quán của tôi, thêm / sửa quán, menu, mã QR, nhận quán có sẵn. Bản gốc tiếng Việt, EN/JA dịch lúc chạy. 							
 strings_seller.xml	menu_my_store	Quán tôi	My place	自分のお店		app		0	
 strings_seller.xml	role_title	Bạn là ai?	How will you use SAN?	SANの利用目的		app		0	

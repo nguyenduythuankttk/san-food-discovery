@@ -11,6 +11,8 @@ import androidx.compose.ui.platform.LocalClipboard
 import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -404,7 +406,15 @@ fun ProfileEditRoute(onBack: () -> Unit, onMyStore: () -> Unit = {}) {
     }
 }
 
-/** Đọc ảnh đã chọn, thu nhỏ cạnh dài ≤ [maxSide] px, nén JPEG 85% (ảnh điện thoại vài MB, server giới hạn 5MB). */
+/** Góc phải xoay cho ảnh đứng đúng chiều: điện thoại hay lưu ảnh chụp dọc thành ảnh ngang + thẻ EXIF này, nén lại thì mất thẻ. */
+internal fun exifDegrees(orientation: Int): Int = when (orientation) {
+    ExifInterface.ORIENTATION_ROTATE_90 -> 90
+    ExifInterface.ORIENTATION_ROTATE_180 -> 180
+    ExifInterface.ORIENTATION_ROTATE_270 -> 270
+    else -> 0
+}
+
+/** Đọc ảnh đã chọn, xoay đúng chiều, thu nhỏ cạnh dài ≤ [maxSide] px, nén JPEG 85% (ảnh điện thoại vài MB, server giới hạn 5MB). */
 internal suspend fun readJpeg(context: Context, uri: Uri, maxSide: Int = 1600): ByteArray? = withContext(Dispatchers.IO) {
     runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -416,7 +426,12 @@ internal suspend fun readJpeg(context: Context, uri: Uri, maxSide: Int = 1600): 
         } ?: return@runCatching null
         val scale = maxSide.toFloat() / maxOf(bmp.width, bmp.height)
         val sized = if (scale < 1f) bmp.scale((bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), filter = true) else bmp
-        ByteArrayOutputStream().also { sized.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        val turn = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { exifDegrees(ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) }
+        }.getOrNull() ?: 0
+        val upright = if (turn == 0) sized
+        else Bitmap.createBitmap(sized, 0, 0, sized.width, sized.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
+        ByteArrayOutputStream().also { upright.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
     }.getOrNull()
 }
 

@@ -37,6 +37,7 @@ var (
 	frameQ     = quota{"frame", 300, 30000, 300, 10000} // app gửi 2 khung/giây
 	checkinQ   = quota{"checkin", 10, 50, 10, 20}
 	suggestQ   = quota{"suggest", 10, 30, 5, 10}
+	photoQ     = quota{"photo", 20, 100, 10, 30}      // ảnh góp để dạy AI, admin phải xem từng ảnh
 	storeQ     = quota{"store", 10, 30, 5, 10}        // tạo rồi bỏ quán, gửi rồi huỷ yêu cầu nhận quán liên tục
 	translateQ = quota{"translate", 60, 500, 60, 200} // mỗi phút đã có hạn chặt hơn trong internal/translate
 
@@ -64,6 +65,7 @@ var quotas = map[string]quota{
 	"POST /checkins":                                    checkinQ,
 	"POST /store-suggestions":                           suggestQ,
 	"POST /food-suggestions":                            suggestQ,
+	"POST /training-photos":                             photoQ,
 	"POST /stores/:id/claim":                            storeQ,
 	"POST /users/me/store":                              storeQ,
 	"POST /translate":                                   translateQ,

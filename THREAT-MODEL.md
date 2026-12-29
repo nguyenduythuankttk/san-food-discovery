@@ -111,7 +111,7 @@ Máy gửi từng khung ảnh kèm khóa thiết bị. Server chỉ giữ bản 
 
 ### 6. Dịch vụ AI và huấn luyện thêm món
 
-Admin duyệt ảnh ở trang Huấn luyện AI. API kiểm quyền rồi gọi dịch vụ AI kèm khóa nội bộ. Ảnh và các phiên bản model nằm trong volume riêng.
+Admin duyệt ảnh ở trang Huấn luyện AI. API kiểm quyền rồi gọi dịch vụ AI kèm khóa nội bộ. Ảnh và các phiên bản model nằm trong volume riêng. Khách góp ảnh qua `/training-photos`: ảnh chờ duyệt nằm trong kho ảnh chung, admin nhận thì mới chép sang dịch vụ AI.
 
 Train xong, AI chỉ ghi phiên bản mới kèm báo cáo số liệu, không tự đổi model đang dùng: admin đọc báo cáo rồi chọn (`test_bao_cao.py`, `test_train_flow.py`, `test_train_kaggle.py`).
 
@@ -120,9 +120,9 @@ Train xong, AI chỉ ghi phiên bản mới kèm báo cáo số liệu, không t
 | S | Gọi thẳng cổng AI, giả làm API để train hoặc đổi model. | Mọi route trừ `/health` đòi `X-AI-Key`. Chưa đặt khóa thì chỉ chính máy AI được train. Production bắt buộc có khóa và không mở cổng. | `TestInternalKey`, `TestProductionConfiguration`, `test_server.py` | Bản demo để trống `AI_INTERNAL_KEY` thì container khác trong mạng Docker vẫn gọi được phần nhận diện. |
 | T | Nhiều tài khoản xác nhận sai món hoặc gửi ảnh sai để đưa vào bộ huấn luyện. Tráo file model. | Admin duyệt từng ảnh của khách. Không train đè 30 món gốc. Mỗi phiên bản có điểm chấm trên ảnh để riêng, quay về bản cũ được ngay. | `TestTrainingCandidates`, `test_danh_gia.py`, `test_train_flow.py` | Khách đổi được món đã xác nhận sau khi admin mở danh sách duyệt. Lúc nạp model không tính lại mã băm. |
 | R | Admin đổi phiên bản model hoặc xóa ảnh huấn luyện rồi chối. | Lệnh đổi dữ liệu vào `audit_logs`. Lượt train lưu người bấm. Mỗi phiên bản model ghi lượt train, bản cha, mã từng ảnh, tham số. | `TestAdminActionsAreAudited`, `TestTrainingJobs`, `test_train_flow.py` | Nhật ký không ghi ảnh được nhận hay bỏ. |
-| I | Đọc file khác của máy AI bằng tên ảnh kiểu `../../etc`. Thư viện AI tự gửi số liệu sử dụng ra ngoài. | Tên ảnh phải đúng 40 ký tự hex. Danh sách duyệt không kèm người quét hay vị trí. Đã tắt phần gửi số liệu của onnxruntime. | `TestTrainingModelsAndSamples`, `test_sample_store.py`, `test_server.py` | Chưa hỏi ý riêng khi dùng ảnh của khách để huấn luyện: chủ dự án cần quyết. |
-| D | Bấm huấn luyện nhiều lần, gửi ảnh rất lớn để máy AI hết CPU, hết ổ đĩa. | Mỗi lúc một lượt train. Mỗi lần gửi tối đa 8 MB, 20 ảnh. Quá 32 kết nối thì trả 503. | `TestTrainingJobs`, `test_jobs.py`, `test_server.py` | Train chạy chung tiến trình với nhận diện món. Container chưa giới hạn CPU và RAM. |
-| E | Người dùng hoặc chủ quán gọi thẳng API huấn luyện. | Mọi route train nằm trong nhóm `/admin`. Container AI chạy bằng tài khoản `nobody`. | `TestPermissionMatrix`, `TestTrainingModelsAndSamples` | Admin nào cũng đổi model được ngay, không cần người thứ hai duyệt. |
+| I | Đọc file khác của máy AI bằng tên ảnh kiểu `../../etc`. Thư viện AI tự gửi số liệu sử dụng ra ngoài. | Tên ảnh phải đúng 40 ký tự hex. Danh sách duyệt không kèm người quét, người góp hay vị trí. Khách tự bấm Gửi thì ảnh góp mới được gửi; bỏ ảnh hoặc xóa tài khoản thì xóa file. Đã tắt phần gửi số liệu của onnxruntime. | `TestTrainingModelsAndSamples`, `TestTrainingPhotoRejectDeletesFile`, `TestMongoDeleteAccount`, `test_sample_store.py`, `test_server.py` | Chưa hỏi ý riêng khi dùng ảnh lượt quét để huấn luyện: chủ dự án cần quyết. Ảnh góp đã nhận còn trong bộ huấn luyện sau khi xóa tài khoản, không gắn với ai. |
+| D | Bấm huấn luyện nhiều lần, gửi ảnh rất lớn để máy AI hết CPU, hết ổ đĩa. | Mỗi lúc một lượt train. Mỗi lần gửi tối đa 8 MB, 20 ảnh. Khách góp tối đa 20 ảnh một phút, 100 một ngày. Quá 32 kết nối thì trả 503. | `TestTrainingJobs`, `TestEveryCreateRouteIsRateLimited`, `test_jobs.py`, `test_server.py` | Train chạy chung tiến trình với nhận diện món. Container chưa giới hạn CPU và RAM. |
+| E | Người dùng hoặc chủ quán gọi thẳng API huấn luyện. | Mọi route train nằm trong nhóm `/admin`. Khách chỉ gửi được ảnh vào hàng chờ duyệt, ảnh lượt quét phải là của mình. Container AI chạy bằng tài khoản `nobody`. | `TestPermissionMatrix`, `TestTrainingModelsAndSamples`, `TestTrainingPhotoUpload` | Admin nào cũng đổi model được ngay, không cần người thứ hai duyệt. |
 
 ### 7. Bài đăng, bình luận, đánh giá, ảnh tải lên
 

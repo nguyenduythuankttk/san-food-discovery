@@ -34,6 +34,7 @@ var erase = []struct{ table, sql string }{
 	{"store_suggestions", "DELETE FROM store_suggestions WHERE user_id = ?"},
 	{"store_claims", "DELETE FROM store_claims WHERE user_id = ?"},
 	{"food_suggestions", "DELETE FROM food_suggestions WHERE user_id = ?"},
+	{"training_photos", "DELETE FROM training_photos WHERE user_id = ?"},
 	{"devices", "DELETE FROM devices WHERE owner_id = ?"},
 	{"scans", "UPDATE scans SET user_id = NULL, claim_code = NULL, latitude = NULL, longitude = NULL WHERE user_id = ?"},
 }

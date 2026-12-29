@@ -642,6 +642,242 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /api/v1/admin/training-photos:
+    get:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Ảnh khách góp, chờ duyệt làm ảnh huấn luyện"
+      description: "Ảnh khách gửi qua `POST /training-photos`, `training_status` còn NULL, mới nhất trước. Không kèm người gửi."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 1000000, default: 1}
+        - name: size
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 50, default: 12}
+      responses:
+        "200":
+          description: "Một trang ảnh và tổng số."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [photo_id, scan_id, food_id, food_name, name, image_url, predicted, confidence, created_at]
+                      properties:
+                        photo_id: {type: integer}
+                        scan_id: {type: integer, nullable: true, description: "Lượt quét khách báo sai; null = ảnh gửi riêng."}
+                        food_id: {type: integer, nullable: true, description: "Món khách chọn; null khi không chọn hoặc món đã bị xoá."}
+                        food_name: {type: string}
+                        name: {type: string, description: "Tên món khách gõ, trống khi không biết."}
+                        image_url: {type: string, format: uri}
+                        predicted: {type: string, description: "Món AI đoán đứng đầu trong lượt quét đó, trống khi ảnh gửi riêng."}
+                        confidence: {type: number, nullable: true}
+                        created_at: {type: string, format: date-time}
+                  total: {type: integer}
+        "400":
+          description: "Sai tham số (`httpx.BindError`)."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+  /api/v1/admin/training-photos/{id}:
+    post:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Nhận / bỏ một ảnh khách góp"
+      description: "`approve: true`: Go gửi ảnh cho AI như `POST /admin/foods/{id}/training-samples`, vào món `food_id` (bỏ trống thì vào món khách chọn). Ảnh một người gửi trong cùng ngày chung một nhóm `scan-gop-<photo_id đầu tiên>`. AI không nhận thì trả lỗi đó và ảnh vẫn chờ duyệt. `approve: false`: ảnh gửi riêng thì xoá luôn file; ảnh của lượt quét thì để lại cho lịch sử quét."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve: {type: boolean}
+                food_id: {type: integer, minimum: 1, description: "Món admin chốt, kể cả nhóm không phải món ăn."}
+      responses:
+        "200":
+          description: "Đã duyệt."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photo_id, training_status]
+                properties:
+                  photo_id: {type: integer}
+                  training_status: {type: string, enum: [approved, rejected]}
+        "400":
+          description: "`food_id required`: nhận ảnh mà khách không chọn món (hoặc món đó đã bị xoá) và admin chưa chọn; `invalid id`, `malformed request` hoặc thiếu `approve`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          description: "`photo not found` hoặc `food not found`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "`photo already reviewed`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "`no valid image`: AI không đọc được ảnh; ảnh vẫn chờ duyệt."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "502":
+          description: "`cannot read scan image`: không đọc được ảnh từ nơi lưu."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: "AI không phản hồi: `ai service unavailable`. Lỗi khác của AI (4xx) trả nguyên mã và `error` của AI."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/v1/admin/photo-calls:
+    get:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Mọi lời kêu gọi góp ảnh đang mở, cả lời kêu gọi đã đủ ảnh"
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: "Mới mở trước."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [food_id, food_name, label, image_url, target, received, approved, mine, created_at]
+                  properties:
+                    food_id: {type: integer}
+                    food_name: {type: string}
+                    label: {type: string}
+                    image_url: {type: string, description: "Luôn trống ở route này."}
+                    target: {type: integer, description: "Số ảnh cần."}
+                    received: {type: integer, description: "Ảnh đã nhận + chờ duyệt, tính từ lúc mở lời kêu gọi."}
+                    approved: {type: integer, description: "Phần đã nhận trong `received`."}
+                    mine: {type: integer, description: "Phần của tài khoản đang gọi trong `received`."}
+                    created_at: {type: string, format: date-time}
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+  /api/v1/admin/photo-calls/{food_id}:
+    put:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Mở lời kêu gọi góp ảnh cho một món, hoặc đổi số ảnh cần"
+      description: "Đang mở thì chỉ đổi số ảnh cần, không đếm lại. Nhóm không phải món ăn (`not_dish`) không mở được."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: food_id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target]
+              properties:
+                target: {type: integer, minimum: 1, maximum: 1000}
+      responses:
+        "200":
+          description: "Đã mở."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [food_id, target]
+                properties:
+                  food_id: {type: integer}
+                  target: {type: integer}
+        "400":
+          description: "`invalid food_id`, `malformed request` hoặc `target` ngoài 1 đến 1000."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "404":
+          description: "`food not found`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+    delete:
+      tags: ["Quản trị: huấn luyện AI"]
+      summary: "Đóng lời kêu gọi góp ảnh"
+      description: "Ảnh đã gửi vẫn ở lại chờ duyệt. Mở lại thì đếm từ 0. Không có lời kêu gọi nào cũng trả 204."
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: food_id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        "204":
+          description: "Đã đóng."
+        "400":
+          description: "`invalid food_id`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "403":
+          "$ref": "#/components/responses/Forbidden"
+        "500":
+          "$ref": "#/components/responses/InternalError"
   /api/v1/admin/admins:
     get:
       tags:
@@ -4049,6 +4285,115 @@ paths:
                 error: "device not found"
           x-error-messages:
             - "device not found"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+  /api/v1/training-photos:
+    post:
+      tags: ["Món"]
+      summary: "Góp một ảnh để dạy AI"
+      description: "Đúng một trong `image` (multipart) và `scan_id` (JSON hoặc multipart: dùng lại ảnh lượt quét của chính mình). Kèm `food_id` hoặc `name`, bỏ trống cả hai khi không biết món. Báo lại cùng `scan_id` thì đổi câu trả lời khi ảnh còn chờ duyệt, không thêm dòng. Ảnh chỉ vào kho dạy AI sau khi quản trị viên nhận. Hạn mức: 20 ảnh / phút, 100 / ngày; tài khoản dưới 24 giờ 10 và 30."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image: {type: string, format: binary, description: "Ảnh JPEG / PNG / WebP, tối đa 5MB."}
+                scan_id: {type: integer, minimum: 1}
+                food_id: {type: integer, minimum: 1}
+                name: {type: string, maxLength: 255}
+          application/json:
+            schema:
+              type: object
+              required: [scan_id]
+              properties:
+                scan_id: {type: integer, minimum: 1}
+                food_id: {type: integer, minimum: 1}
+                name: {type: string, maxLength: 255}
+      responses:
+        "201":
+          description: "Đã nhận, chờ duyệt."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photo_id]
+                properties:
+                  photo_id: {type: integer}
+        "400":
+          description: "`send image or scan_id`: thiếu cả hai hoặc gửi cả hai; `malformed request`, `cannot read image`, `name` quá 255 ký tự."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "404":
+          description: "`scan not found` (không có, của người khác, hoặc không lưu ảnh) hoặc `food not found`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "`image too large (max 5MB)`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "415":
+          description: "`only jpeg, png, webp are allowed`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          "$ref": "#/components/responses/TooMany"
+        "500":
+          "$ref": "#/components/responses/InternalError"
+        "502":
+          description: "`upload failed`: lưu ảnh lỗi."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: "`image upload is not configured`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /api/v1/photo-calls:
+    get:
+      tags: ["Món"]
+      summary: "Các món đang cần ảnh để dạy AI"
+      description: "Lời kêu gọi chưa đủ ảnh, mới mở trước. Tên món theo `?lang=` / `Accept-Language`."
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: "Mảng, rỗng khi không có món nào cần ảnh."
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [food_id, food_name, label, image_url, target, received, approved, mine, created_at]
+                  properties:
+                    food_id: {type: integer}
+                    food_name: {type: string}
+                    label: {type: string}
+                    image_url: {type: string, description: "Ảnh bìa của món, trống khi món chưa có ảnh."}
+                    target: {type: integer, description: "Số ảnh cần."}
+                    received: {type: integer, description: "Ảnh đã nhận + chờ duyệt, tính từ lúc mở lời kêu gọi."}
+                    approved: {type: integer, description: "Phần đã nhận trong `received`."}
+                    mine: {type: integer, description: "Phần của tài khoản đang gọi trong `received`."}
+                    created_at: {type: string, format: date-time}
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
         "500":
           "$ref": "#/components/responses/InternalError"
   /api/v1/food-suggestions:

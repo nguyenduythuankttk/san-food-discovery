@@ -175,6 +175,11 @@ class PhoneScanViewModel : ViewModel() {
     /** Đang đọc vị trí (có thể mất tới 8 giây khi GPS chưa có vị trí mới) -> lúc chốt món thì CHỜ, không bỏ qua hộp hỏi quán. */
     private var locating: kotlinx.coroutines.Deferred<Pair<Double, Double>?>? = null
 
+    /** Khung chụp sau cùng, chỉ ở trong bộ nhớ: chưa rõ món thì khách có thể tự bấm gửi cho SAN học (Trang 7). Rời màn quét thì bỏ. */
+    private var lastFrame: ByteArray? = null
+
+    fun takeFrame(): ByteArray? = lastFrame.also { lastFrame = null }
+
     /**
      * Mỗi lần vào màn: phiên mới. ViewModel sống theo Activity nên trạng thái lần trước (finished / not_recognized) còn
      * nguyên -> trước đây vào lần 2 là nhảy thẳng sang kết quả cũ (kiểm trên emulator 17/11).
@@ -183,6 +188,7 @@ class PhoneScanViewModel : ViewModel() {
         job?.cancel()
         location = null
         locating = null
+        lastFrame = null
         _state.value = PhoneScanUiState()
     }
 
@@ -214,6 +220,7 @@ class PhoneScanViewModel : ViewModel() {
                     }
                     delay(period); continue
                 }
+                lastFrame = jpeg
                 val r = scanRequest {
                     AppGraph.scanSessions.sendFrame(session.sessionId, jpeg ?: ByteArray(0))
                 }.getOrElse { e ->
@@ -278,6 +285,7 @@ class PhoneScanViewModel : ViewModel() {
 
     fun stop() {
         job?.cancel()
+        lastFrame = null
         _state.update { it.copy(status = SessionStatus.Idle, errorRes = null) }
     }
 }
@@ -285,7 +293,7 @@ class PhoneScanViewModel : ViewModel() {
 /**
  * Màn "Quét món" bằng camera điện thoại (mockup bump-man-moi-1.png). Link "Dùng máy quét" -> [onUseKiosk] (camera ESP32,
  * Trang 4). Từ chối quyền camera -> màn giải thích + nút mở Cài đặt, không crash. Chốt món -> [onResult]; hết giờ ->
- * [onNotRecognized] (Trang 7). Bản API thật cần vị trí cho hộp "Có phải quán X?": chưa có quyền thì hiện màn
+ * [onNotRecognized] (Trang 7) kèm khung cuối. Bản API thật cần vị trí cho hộp "Có phải quán X?": chưa có quyền thì hiện màn
  * "Cho SAN biết bạn đang ở đâu?" trước khi xin.
  */
 @Composable
@@ -294,7 +302,7 @@ fun PhoneScanRoute(
     onTab: (BumpTab) -> Unit,
     onUseKiosk: () -> Unit,
     onResult: (Scan) -> Unit,
-    onNotRecognized: (Scan) -> Unit,
+    onNotRecognized: (Scan, ByteArray?) -> Unit,
     onMessage: (Int) -> Unit,
 ) {
     val context = LocalContext.current
@@ -326,7 +334,7 @@ fun PhoneScanRoute(
     LaunchedEffect(s.finished) { if (s.finished) s.scan?.let(onResult) }
     LaunchedEffect(s.status) {
         if (s.status == SessionStatus.NotRecognized) {
-            onNotRecognized(s.unknownScan())
+            onNotRecognized(s.unknownScan(), vm.takeFrame())
         }
     }
     LaunchedEffect(s.messageRes) { s.messageRes?.let { onMessage(it); vm.consumeMessage() } }

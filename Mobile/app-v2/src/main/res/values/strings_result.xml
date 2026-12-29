@@ -18,4 +18,6 @@
     <string name="wrong_dish_none">Không có trong này</string>
     <string name="wrong_dish_send">Gửi</string>
     <string name="wrong_dish_thanks">Cảm ơn bạn đã báo!</string>
+    <string name="wrong_dish_name">Tên món, nếu bạn biết</string>
+    <string name="wrong_dish_photo_note">Ảnh này sẽ được gửi để dạy máy nhận ra món.</string>
 </resources>

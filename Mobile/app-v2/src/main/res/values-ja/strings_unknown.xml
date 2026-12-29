@@ -7,6 +7,7 @@
     <string name="unknown_tip_light">明るくする</string>
     <string name="unknown_tip_whole_plate">お皿全体を</string>
     <string name="unknown_rescan">もう一度スキャン</string>
+    <string name="unknown_send_photo">写真を送ってSANに教える</string>
     <!-- Mô tả cho trình đọc màn hình -->
     <string name="cd_unknown_illustration">料理を認識できませんでした</string>
     <string name="cd_confidence_bar">信頼度 %1$d%%、%2$d%%以上必要</string>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<!-- Góp ảnh dạy máy nhận ra món: thẻ ở tab chuông, màn Góp ảnh. Bản gốc tiếng Việt. -->
+<resources>
+    <string name="photo_call_text">SAN cần ảnh %1$s</string>
+    <string name="photo_call_received">Đã nhận %1$d/%2$d</string>
+    <string name="contribute_title">Góp ảnh</string>
+    <string name="contribute_pick">Chọn ảnh</string>
+    <plurals name="contribute_send">
+        <item quantity="other">Gửi %1$d ảnh</item>
+    </plurals>
+    <string name="contribute_note">Quản trị viên sẽ xem ảnh trước khi dùng để dạy máy. Đừng gửi ảnh có mặt người.</string>
+    <string name="photo_thanks">Cảm ơn bạn đã gửi ảnh!</string>
+    <string name="photos_limit">Mỗi lần tối đa 5 ảnh, ảnh thừa đã được bỏ.</string>
+</resources>

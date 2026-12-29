@@ -33,6 +33,7 @@ import (
 	"github.com/nguyenduythuankttk/PBL4/server/internal/review"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/scan"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/store"
+	"github.com/nguyenduythuankttk/PBL4/server/internal/training"
 	"github.com/nguyenduythuankttk/PBL4/server/internal/user"
 	"github.com/nguyenduythuankttk/PBL4/server/middleware"
 	"github.com/nguyenduythuankttk/PBL4/server/pkg/testdb"
@@ -53,7 +54,8 @@ func newFullAPI(t *testing.T, needMongo bool) *fullAPI {
 	if err := db.AutoMigrate(&user.User{}, &auth.RefreshToken{}, &auth.OAuthAccount{}, &auth.TOTP{}, &audit.Entry{},
 		&store.Store{}, &store.StoreImage{}, &store.Suggestion{}, &store.Claim{}, &food.Food{}, &food.FoodImage{},
 		&food.FoodTranslation{}, &food.FoodAllergen{}, &food.Suggestion{}, &menu.Menu{}, &favorite.FavoriteStore{}, &favorite.FavoriteFood{},
-		&history.SearchHistory{}, &scan.Scan{}, &scan.ScanResult{}, &checkin.Checkin{}, &device.Device{}); err != nil {
+		&history.SearchHistory{}, &scan.Scan{}, &scan.ScanResult{}, &checkin.Checkin{}, &device.Device{},
+		&training.TrainingPhoto{}, &training.PhotoCall{}); err != nil {
 		t.Fatal(err)
 	}
 	mdb := offlineMongo(t)

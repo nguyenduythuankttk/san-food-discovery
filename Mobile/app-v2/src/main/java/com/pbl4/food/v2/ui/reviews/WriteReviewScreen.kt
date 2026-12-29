@@ -212,9 +212,9 @@ private fun StarPicker(score: Int, onScore: (Int) -> Unit, w: Dp, enabled: Boole
     }
 }
 
-/** Ảnh đã chọn (vuốt ngang) + ô máy ảnh "Thêm ảnh" khi còn chỗ. Mỗi ảnh có nút thùng rác tròn ở góc để bỏ. */
+/** Ảnh đã chọn (vuốt ngang) + ô máy ảnh "Thêm ảnh" khi còn chỗ. Mỗi ảnh có nút thùng rác tròn ở góc để bỏ. Dùng cả ở Góp ảnh, Gợi ý món. */
 @Composable
-private fun PhotoRow(photos: List<DraftPhoto>, w: Dp, onAdd: () -> Unit, onRemove: (Int) -> Unit, enabled: Boolean) {
+internal fun PhotoRow(photos: List<DraftPhoto>, w: Dp, onAdd: () -> Unit, onRemove: (Int) -> Unit, enabled: Boolean) {
     val c = BumpTheme.colors
     val shape = BumpTheme.shapes.small
     val tile = w * 0.24f
@@ -222,11 +222,7 @@ private fun PhotoRow(photos: List<DraftPhoto>, w: Dp, onAdd: () -> Unit, onRemov
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(w * 0.025f)) {
         photos.forEachIndexed { i, photo ->
             Box(Modifier.size(tile)) {
-                val image = Modifier.fillMaxSize().clip(shape).handBorder(c.ink, shape, seed = 640 + i, width = 2.dp)
-                when {
-                    photo.url != null -> RemoteImage(photo.url, null, image)
-                    photo.jpeg != null -> JpegThumb(photo.jpeg, image)
-                }
+                DraftThumb(photo, Modifier.fillMaxSize().clip(shape).handBorder(c.ink, shape, seed = 640 + i, width = 2.dp))
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -258,11 +254,19 @@ private fun PhotoRow(photos: List<DraftPhoto>, w: Dp, onAdd: () -> Unit, onRemov
     }
 }
 
-/** Ảnh mới chọn (JPEG ≤ 1600 px): giải mã thu nhỏ 1/4 cho ô xem trước, đỡ tốn bộ nhớ. */
+/** 1 ảnh trong nháp: ảnh đã có trên server, hoặc ảnh còn trong máy. [shrink]: xem [JpegThumb]. */
 @Composable
-private fun JpegThumb(jpeg: ByteArray, modifier: Modifier) {
+internal fun DraftThumb(photo: DraftPhoto, modifier: Modifier, shrink: Int = 4) = when {
+    photo.url != null -> RemoteImage(photo.url, null, modifier)
+    photo.jpeg != null -> JpegThumb(photo.jpeg, modifier, shrink)
+    else -> Unit
+}
+
+/** Ảnh mới chọn (JPEG ≤ 1600 px): giải mã thu nhỏ [shrink] lần (1, 2, 4…) cho ô xem trước, đỡ tốn bộ nhớ. */
+@Composable
+private fun JpegThumb(jpeg: ByteArray, modifier: Modifier, shrink: Int) {
     val bitmap = remember(jpeg) {
-        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = 4 })?.asImageBitmap()
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = shrink })?.asImageBitmap()
     }
     if (bitmap != null) Image(bitmap, null, modifier, contentScale = ContentScale.Crop)
     else Box(modifier.background(BumpTheme.colors.indigo))

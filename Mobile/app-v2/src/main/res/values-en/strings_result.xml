@@ -17,4 +17,6 @@
     <string name="wrong_dish_none">None of these</string>
     <string name="wrong_dish_send">Send</string>
     <string name="wrong_dish_thanks">Thanks for letting us know!</string>
+    <string name="wrong_dish_name">Dish name, if you know it</string>
+    <string name="wrong_dish_photo_note">This photo will be sent to teach SAN to recognize the dish.</string>
 </resources>

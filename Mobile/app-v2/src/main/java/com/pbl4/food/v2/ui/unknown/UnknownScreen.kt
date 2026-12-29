@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.pbl4.food.v2.ui.i18n.stringResource
 import com.pbl4.food.v2.ui.i18n.translatedText
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import com.pbl4.food.v2.R
 import com.pbl4.food.v2.ui.components.BumpButton
+import com.pbl4.food.v2.ui.components.BumpOutlineButton
 import com.pbl4.food.v2.ui.components.BumpScale
 import com.pbl4.food.v2.ui.components.BumpHeader
 import com.pbl4.food.v2.ui.components.Candidate
@@ -87,6 +89,7 @@ data class UnknownUiState(
  * khung-con-thieu.md): nền chàm; tranh minh họa cao 0,86W (tối đa 49% chiều cao); thanh độ tin cậy rộng 88% W;
  * 3 thẻ mẹo vuông 0,27W (tối đa 108dp) có nhãn dưới; nút "Quét lại" rộng 0,7W dính đáy (bút chì đã bỏ, spec 1.19).
  * Có món gợi ý: thêm khối "Có phải món này?" ngay dưới tranh (29/12, sau mockup), tranh nhường chỗ; bấm món -> [onDish] (Trang 6).
+ * [onSendPhoto] khác null (lượt quét có ảnh): thêm nút viền "Gửi ảnh cho SAN học" dưới "Quét lại" (29/12, sau mockup).
  * Mockup KHÔNG có thanh điều hướng 5 icon ở màn này: làm theo mockup.
  */
 @Composable
@@ -98,6 +101,7 @@ fun UnknownScreen(
     onDish: (Long) -> Unit,
     modifier: Modifier = Modifier,
     hasNewNotification: Boolean = false,
+    onSendPhoto: (() -> Unit)? = null,
 ) {
     val c = BumpTheme.colors
     val d = BumpTheme.dimens
@@ -117,19 +121,21 @@ fun UnknownScreen(
                 )
             },
             bottomBar = {
-                // Hàng nút dính đáy, chừa vùng điều hướng hệ thống
-                Row(
+                // Nút dính đáy, chừa vùng điều hướng hệ thống
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .background(c.indigo)
                         .navigationBarsPadding()
                         .padding(horizontal = side, vertical = d.blockGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                    verticalArrangement = Arrangement.spacedBy(d.blockGap),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // Spec 1.19 (15/11 10:52): bỏ bút chì (chưa có kết quả thì không có gì để báo sai; báo sai món ở Trang 5).
-                    // "Quét lại" đứng một mình, rộng 0,7W như mockup Trang 7.
-                    BumpButton(stringResource(R.string.unknown_rescan), onRescan, Modifier.width(BumpScale.dp(0.7f, 240f, 420f)))
+                    // "Quét lại" rộng 0,7W như mockup Trang 7.
+                    val button = Modifier.width(BumpScale.dp(0.7f, 240f, 420f))
+                    BumpButton(stringResource(R.string.unknown_rescan), onRescan, button)
+                    if (onSendPhoto != null) BumpOutlineButton(stringResource(R.string.unknown_send_photo), onSendPhoto, button)
                 }
             },
         ) { innerPadding ->
@@ -163,11 +169,7 @@ fun UnknownScreen(
                         ),
                         modifier = Modifier.padding(horizontal = w * 0.01f, vertical = d.blockGap / 2),
                     )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TipTile(BumpIcons.HandPhone, stringResource(R.string.unknown_tip_closer), tile, seed = 201)
-                        TipTile(BumpIcons.Bulb, stringResource(R.string.unknown_tip_light), tile, seed = 202)
-                        TipTile(BumpIcons.Viewfinder, stringResource(R.string.unknown_tip_whole_plate), tile, seed = 203)
-                    }
+                    PhotoTips(tile, c.paper)
                 }
             }
         }
@@ -210,9 +212,19 @@ private fun DishSuggestions(dishes: List<Candidate>, onDish: (Long) -> Unit) {
     }
 }
 
-/** Thẻ mẹo: ô vuông vàng nghệ viền kem, hình minh họa, nhãn ≤ 2 từ chữ kem đậm bên dưới. Không bấm. */
+/** 3 mẹo chụp cho máy dễ nhận ra món (màn này và màn Góp ảnh). [line]: màu viền + nhãn, kem trên nền chàm, mực trên nền kem. */
 @Composable
-private fun TipTile(icon: Int, label: String, size: Dp, seed: Int) {
+internal fun PhotoTips(tile: Dp, line: Color) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        TipTile(BumpIcons.HandPhone, stringResource(R.string.unknown_tip_closer), tile, line, seed = 201)
+        TipTile(BumpIcons.Bulb, stringResource(R.string.unknown_tip_light), tile, line, seed = 202)
+        TipTile(BumpIcons.Viewfinder, stringResource(R.string.unknown_tip_whole_plate), tile, line, seed = 203)
+    }
+}
+
+/** Thẻ mẹo: ô vuông vàng nghệ viền [line], hình minh họa, nhãn ≤ 2 từ chữ đậm bên dưới. Không bấm. */
+@Composable
+private fun TipTile(icon: Int, label: String, size: Dp, line: Color, seed: Int) {
     val c = BumpTheme.colors
     val shape = BumpTheme.shapes.card
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -221,7 +233,7 @@ private fun TipTile(icon: Int, label: String, size: Dp, seed: Int) {
                 .size(size)
                 .background(c.turmeric, shape)
                 .paperGrain(c.ink, seed = seed)
-                .handBorder(c.paper, shape, seed = seed, width = 3.dp),
+                .handBorder(line, shape, seed = seed, width = 3.dp),
             contentAlignment = Alignment.Center,
         ) {
             // icon vẽ tay lòng kem (SUA-LAN-2 5B); ô "Cả đĩa": đĩa trống plate_empty (lượt C) trong khung ngắm
@@ -233,7 +245,7 @@ private fun TipTile(icon: Int, label: String, size: Dp, seed: Int) {
         Text(
             label,
             style = BumpTheme.typography.heading,
-            color = c.paper,
+            color = line,
             textAlign = TextAlign.Center,
             maxLines = 2,
             modifier = Modifier.padding(top = 6.dp).width(BumpScale.w().dp * 0.295f),
@@ -296,6 +308,12 @@ private fun UnknownPreviewSmall() = UnknownPreview()
 @Preview(name = "2 · Phổ biến 393×852", widthDp = 393, heightDp = 852)
 @Composable
 private fun UnknownPreviewCommon() = UnknownPreview()
+
+@Preview(name = "2b · Có ảnh để gửi 360×640", widthDp = 360, heightDp = 640)
+@Composable
+private fun UnknownPreviewSendPhoto() = BumpTheme {
+    UnknownScreen(PreviewUnknown, onBack = {}, onNotifications = {}, onRescan = {}, onDish = {}, onSendPhoto = {})
+}
 
 @Preview(name = "3 · Lớn 412×915", widthDp = 412, heightDp = 915)
 @Composable

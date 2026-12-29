@@ -120,7 +120,7 @@ func (h *Handler) JudgeCandidate(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "scan already reviewed"})
 		return
 	}
-	if *req.Approve && !h.addScanSample(c, &sc) {
+	if *req.Approve && !h.addSample(c, *sc.ConfirmedFoodID, fmt.Sprintf("scan-%d", id), sc.ImageURL) {
 		// AI không nhận ảnh: trả scan về chờ duyệt (kể cả khi web đã ngắt kết nối)
 		undo := h.svc.repo.db.WithContext(context.WithoutCancel(ctx)).Model(&scan.Scan{}).
 			Where("scan_id = ? AND training_status = ?", id, candidateApproved).Update("training_status", nil)
@@ -132,10 +132,11 @@ func (h *Handler) JudgeCandidate(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"scan_id": id, "training_status": status})
 }
 
-// addScanSample đọc ảnh scan đã lưu (R2 / thư mục local) và gửi AI như ảnh admin tải lên; false = đã ghi lỗi.
-func (h *Handler) addScanSample(c *gin.Context, sc *scan.Scan) bool {
+// addSample đọc ảnh đã lưu (R2 / thư mục local) của lượt quét hoặc ảnh khách góp (photos.go) và gửi AI như ảnh admin tải lên;
+// false = đã ghi lỗi.
+func (h *Handler) addSample(c *gin.Context, foodID uint, group, imageURL string) bool {
 	ctx := c.Request.Context()
-	label, err := h.svc.repo.foodLabel(ctx, *sc.ConfirmedFoodID)
+	label, err := h.svc.repo.foodLabel(ctx, foodID)
 	if err != nil {
 		respondError(c, err)
 		return false
@@ -143,12 +144,12 @@ func (h *Handler) addScanSample(c *gin.Context, sc *scan.Scan) bool {
 	var body bytes.Buffer
 	mp := multipart.NewWriter(&body)
 	err = func() error {
-		src, err := h.images.Open(ctx, sc.ImageURL)
+		src, err := h.images.Open(ctx, imageURL)
 		if err != nil {
 			return err
 		}
 		defer src.Close()
-		part, err := mp.CreateFormFile("image", fmt.Sprintf("scan-%d.jpg", sc.ScanID))
+		part, err := mp.CreateFormFile("image", group+".jpg")
 		if err == nil {
 			_, err = io.Copy(part, io.LimitReader(src, maxSamplesBody))
 		}
@@ -158,12 +159,11 @@ func (h *Handler) addScanSample(c *gin.Context, sc *scan.Scan) bool {
 		return err
 	}()
 	if err != nil {
-		log.Printf("training: doc anh scan %d (%s): %v", sc.ScanID, sc.ImageURL, err)
+		log.Printf("training: doc anh %s (%s): %v", group, imageURL, err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "cannot read scan image"})
 		return false
 	}
-	group := fmt.Sprintf("scan-%d", sc.ScanID)
-	out, err := h.svc.ai.AddSamples(ctx, *sc.ConfirmedFoodID, label, group, mp.FormDataContentType(), body.Bytes())
+	out, err := h.svc.ai.AddSamples(ctx, foodID, label, group, mp.FormDataContentType(), body.Bytes())
 	if err != nil {
 		respondError(c, err)
 		return false

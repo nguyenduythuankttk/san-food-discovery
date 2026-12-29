@@ -148,8 +148,9 @@ class DebugScreensActivity : ComponentActivity() {
                             hasNewNotification = true,
                         )
                     }
-                    // Trang 7: "Quét lại" -> Trang 4. unknown-edge: 0,596 với ngưỡng 0,6 phải hiện 59%, không phải 60%
-                    "unknown", "unknown-edge", "unknown-suggest" -> {
+                    // Trang 7: "Quét lại" -> Trang 4. unknown-edge: 0,596 với ngưỡng 0,6 phải hiện 59%, không phải 60%.
+                    // unknown-photo: có nút "Gửi ảnh cho SAN học"; dlg-send-photo: hộp gửi ảnh
+                    "unknown", "unknown-edge", "unknown-suggest", "unknown-photo", "dlg-send-photo" -> {
                         BackHandler { screen = "scan" }
                         UnknownScreen(
                             when (screen) {
@@ -162,6 +163,10 @@ class DebugScreensActivity : ComponentActivity() {
                             onRescan = { screen = "scan" },
                             onDish = { screen = "detail" },
                             hasNewNotification = true,
+                            onSendPhoto = if (screen.endsWith("photo")) ({ screen = "dlg-send-photo" }) else null,
+                        )
+                        if (screen == "dlg-send-photo") com.pbl4.food.v2.ui.contribute.SendPhotoDialog(
+                            com.pbl4.food.v2.ui.reviews.DraftPhoto(jpeg = ByteArray(0)), send = {}, onSent = { screen = "unknown" }, onDismiss = { screen = "unknown-photo" },
                         )
                     }
                     "detail", "detail-missing" -> {
@@ -246,6 +251,7 @@ class DebugScreensActivity : ComponentActivity() {
                     // 4a: Trang 5 có link "Không phải món này?" + hộp chọn 3 món đoán tiếp theo
                     "wrong-dish", "wrong-dish-link" -> {
                         var pick by androidx.compose.runtime.remember { mutableStateOf<Long?>(2L) }
+                        var name by androidx.compose.runtime.remember { mutableStateOf("") }
                         val st = com.pbl4.food.v2.ui.result.ResultUiState(
                             1, listOf(
                                 com.pbl4.food.v2.ui.components.Candidate("Bún bò Huế", 0.87f, 1), com.pbl4.food.v2.ui.components.Candidate("Bún mắm", 0.07f, 2),
@@ -257,6 +263,7 @@ class DebugScreensActivity : ComponentActivity() {
                         if (screen == "wrong-dish") com.pbl4.food.v2.ui.result.WrongDishDialog(
                             st.results.drop(1).take(3), pick, sending = false, errorRes = null,
                             onSelect = { pick = it }, onSubmit = { screen = "wrong-dish-link" }, onDismiss = { screen = "wrong-dish-link" },
+                            askName = pick == com.pbl4.food.v2.ui.app.WrongDishViewModel.NONE_OF_THESE, name = name, onName = { name = it },
                         )
                     }
                     "store-card", "store-card-long", "store-card-soldout" -> {
@@ -322,6 +329,7 @@ class DebugScreensActivity : ComponentActivity() {
                     // ---------- 15 màn thêm (bump-man-thieu-1..5) ----------
                     "notifications" -> NotificationsScreen(PreviewNotifications, onMenu = { screen = "menu" }, onOpen = {}, onSelectTab = debugTab)
                     "suggest" -> com.pbl4.food.v2.ui.suggest.FoodSuggestPreviewScreen()
+                    "contribute" -> com.pbl4.food.v2.ui.contribute.ContributePreviewScreen(onBack = { screen = "notifications" })
                     "menu" -> {
                         HomeScreen(PreviewHome, onMenu = {}, onNotifications = {}, onSearch = {}, onPin = {}, onCart = {}, onStore = {}, onSelectTab = debugTab, hasNewNotification = true)
                         MenuDrawer(open = true, selected = MenuItem.Map, onPick = { screen = "home" }, onDismiss = { screen = "home" })
@@ -363,7 +371,7 @@ class DebugScreensActivity : ComponentActivity() {
                             else com.pbl4.food.v2.data.FakeScanSessionRepo.Scenario.NotRecognized
                         com.pbl4.food.v2.ui.phonescan.PhoneScanRoute(
                             onBack = { screen = "home" }, onTab = debugTab, onUseKiosk = { screen = "scan" },
-                            onResult = { screen = "result" }, onNotRecognized = { screen = "unknown" }, onMessage = {},
+                            onResult = { screen = "result" }, onNotRecognized = { _, _ -> screen = "unknown" }, onMessage = {},
                         )
                     }
                     "phone-mid", "phone-ask", "phone-ask-many" -> {

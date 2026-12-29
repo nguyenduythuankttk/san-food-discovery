@@ -70,7 +70,7 @@ func Register(r *gin.Engine, db *gorm.DB, mdb *mongo.Database, cfg *config.Confi
 	registerDevice(api, admin, db, cfg)
 	ai := newAIClient(cfg) // scan và training dùng chung: aiclient nhớ ngưỡng model đang chạy (xem aiclient.Threshold)
 	registerScan(api, admin, db, cfg, images, ai)
-	registerTraining(admin, db, ai, images)
+	registerTraining(api, admin, db, cfg, ai, images)
 	registerStats(admin, db, cfg, images)
 	registerCheckin(api, db, cfg, storeReviews)
 	registerTranslate(api, db, mdb, cfg)
