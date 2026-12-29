@@ -11,6 +11,7 @@ type CreateRequest struct {
 	Sizes       []string `json:"sizes" binding:"required,min=1,unique,dive,required"`
 	Region      *string  `json:"region" binding:"omitempty,oneof=bac trung nam"`
 	Vegetarian  *string  `json:"vegetarian" binding:"omitempty,oneof=yes no depends"`
+	Topic       *string  `json:"topic" binding:"omitempty,oneof=an_vat bun_pho_mi com_xoi_chao banh"` // trống: món gốc tự lấy theo topic.go
 	NotDish     bool     `json:"not_dish"`
 }
 
@@ -22,6 +23,7 @@ type UpdateRequest struct {
 	// "" = xoá về chưa rõ (null); omitempty chỉ bỏ qua con trỏ nil nên oneof phải nhận cả ''
 	Region     *string `json:"region" binding:"omitempty,oneof='' bac trung nam"`
 	Vegetarian *string `json:"vegetarian" binding:"omitempty,oneof='' yes no depends"`
+	Topic      *string `json:"topic" binding:"omitempty,oneof='' an_vat bun_pho_mi com_xoi_chao banh"`
 	NotDish    *bool   `json:"not_dish"`
 }
 
@@ -88,6 +90,7 @@ type Response struct {
 	Lang           string   `json:"lang"` // tiếng của name; khác tiếng đã chọn = chưa có bản dịch
 	Region         *string  `json:"region"`
 	Vegetarian     *string  `json:"vegetarian"`
+	Topic          *string  `json:"topic"`
 	Allergens      []string `json:"allergens"`
 	Ingredients    any      `json:"ingredients"` // []string; ?lang=all: {"vi":[…],"en":[…]}
 	AvailableLangs []string `json:"available_langs"`

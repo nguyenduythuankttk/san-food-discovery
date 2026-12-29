@@ -177,7 +177,7 @@ func TestEveryCreateRouteIsRateLimited(t *testing.T) {
 	for i, path := range []string{"/posts", "/posts/000000000000000000000000/comments",
 		"/posts/000000000000000000000000/comments/000000000000000000000000/replies", "/stores/1/reviews", "/foods/1/reviews",
 		"/stores/1/reviews/000000000000000000000000/replies", "/uploads", "/scans", "/scan-sessions", "/checkins",
-		"/store-suggestions", "/food-suggestions", "/stores/1/claim", "/translate"} {
+		"/store-suggestions", "/food-suggestions", "/stores/1/claim", "/translate", "/stores/along-route"} {
 		_, tok := a.user(fmt.Sprint("u", i), "user", 48*time.Hour)
 		limited := false
 		for range 100 {

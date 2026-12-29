@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<resources>
+    <string name="along_title">On your way</string>
+    <string name="along_from">From</string>
+    <string name="along_to">To</string>
+    <string name="along_to_hint">Address or place</string>
+    <string name="along_want">What would you like?</string>
+    <string name="along_topic_all">Anything</string>
+    <string name="along_topic_snacks">Snacks</string>
+    <string name="along_topic_noodles">Noodles</string>
+    <string name="along_topic_rice">Rice, porridge</string>
+    <string name="along_topic_cakes">Cakes, bread</string>
+    <string name="along_food">Or type a dish</string>
+    <string name="along_radius">Distance from the road</string>
+    <string name="along_open_now">Open now only</string>
+    <string name="along_pick_place">Choose the right place:</string>
+    <string name="along_pick_food">Which dish?</string>
+    <string name="along_to_required">Enter where you are going.</string>
+    <string name="along_address_not_found">Place not found. Add the ward and city.</string>
+    <string name="along_food_not_found">SAN doesn\'t have this dish yet.</string>
+    <string name="along_here_missing">Couldn\'t get your location. Turn on location, or type where you start.</string>
+    <string name="along_ride">%1$s, about %2$d min by motorbike</string>
+    <string name="along_straight">Couldn\'t get the road route. Using a straight line instead.</string>
+    <string name="along_stop">after %1$s, %2$s off the road</string>
+    <string name="along_cut">Showing the first %1$d places. Further along: %2$d more. Filter by dish or reduce the distance to see them.</string>
+    <string name="along_empty">No matching places within %1$s of the road.</string>
+    <string name="along_empty_hint">Try a larger distance or fewer filters.</string>
+    <string name="error_route_too_long">These places are more than 100 km apart. Choose a closer one.</string>
+</resources>

@@ -7314,6 +7314,126 @@ paths:
           "$ref": "#/components/responses/Unauthorized"
         "500":
           "$ref": "#/components/responses/InternalError"
+  /api/v1/stores/along-route:
+    post:
+      tags:
+        - "Quán"
+      summary: "Quán dọc đường từ A đến B, lọc theo món hoặc chủ đề"
+      description: "Quán cách đường đi không quá `radius_m`, gặp trước đứng trước. Có `VIETMAP_API_KEY` (khoá loại `default` của Vietmap, không phải khoá `public tile` của app) thì hỏi Vietmap đường đi xe máy; chưa có khoá, Vietmap lỗi hoặc quá 4 giây thì tính theo đường thẳng (`route.source` = `straight`) nên client phải nói rõ cho người dùng. Nhiều quán hơn `limit` thì các quán gặp sau bị cắt, `total` lớn hơn số `items`: client cũng phải nói rõ. Lọc theo món đang bán; quán bị ẩn không hiện, quán đang đóng vẫn hiện trừ khi `open_now`. Điểm đi, điểm đến không lưu, không ghi nhật ký."
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              required:
+                - "from"
+                - "to"
+              properties:
+                from:
+                  "$ref": "#/components/schemas/LatLng"
+                to:
+                  "$ref": "#/components/schemas/LatLng"
+                topic:
+                  type: "string"
+                  enum:
+                    - "an_vat"
+                    - "bun_pho_mi"
+                    - "com_xoi_chao"
+                    - "banh"
+                  description: "Chỉ quán đang bán món thuộc chủ đề này. Bỏ trống: mọi quán."
+                food_id:
+                  type: "integer"
+                  minimum: 1
+                  description: "Chỉ quán đang bán món này. Bỏ trống: mọi món."
+                radius_m:
+                  type: "number"
+                  minimum: 50
+                  maximum: 1000
+                  default: 300
+                  description: "Quán cách đường tối đa bao nhiêu mét, tính theo đường chim bay."
+                open_now:
+                  type: "boolean"
+                  default: false
+                  description: "true: bỏ quán đang đóng cửa."
+                limit:
+                  type: "integer"
+                  minimum: 1
+                  maximum: 50
+                  default: 30
+                  description: "Số quán tối đa trong `items`, lấy các quán gặp trước."
+            example:
+              from: {lat: 16.0738, lng: 108.1499}
+              to: {lat: 16.0612, lng: 108.227}
+              topic: "an_vat"
+      responses:
+        "200":
+          description: "Đường đi và các quán trên đường. `items` rỗng: không có quán nào hợp."
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "route"
+                  - "total"
+                  - "items"
+                properties:
+                  route:
+                    type: "object"
+                    required:
+                      - "source"
+                      - "distance_m"
+                      - "duration_s"
+                      - "polyline"
+                    properties:
+                      source:
+                        type: "string"
+                        enum:
+                          - "vietmap"
+                          - "straight"
+                      distance_m:
+                        type: "integer"
+                        description: "Quãng đường (m). `straight`: khoảng cách chim bay."
+                      duration_s:
+                        type: "integer"
+                        description: "Thời gian đi xe máy (giây). `straight`: 0."
+                      polyline:
+                        type: "string"
+                        description: "Đường đi mã hoá kiểu Google Polyline, 5 số lẻ. `straight`: chuỗi rỗng."
+                  total:
+                    type: "integer"
+                    description: "Số quán hợp trên cả đường, đếm cả quán bị cắt ở `limit`."
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/AlongStore"
+        "400":
+          description: "Thiếu / sai toạ độ, `topic`, `radius_m`, `limit`; hai điểm cách nhau quá 100 km.\n\n- Lỗi đọc dữ liệu (`httpx.BindError`): sai luật kiểm thì mỗi trường 1 dòng `Key: '<Trường>' Error:Field validation for '<Trường>' failed on the '<luật>' tag` (web dịch theo mẫu này); JSON hỏng / sai kiểu / thiếu body: `malformed request`."
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "route too long (max 100 km)"
+          x-error-messages:
+            - "malformed request"
+            - "route too long (max 100 km)"
+        "401":
+          "$ref": "#/components/responses/Unauthorized"
+        "429":
+          description: "Quá 10 lần / phút hoặc 100 lần / ngày (tài khoản dưới 24 giờ: 10 và 30).\n\n- `too many requests`"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+              example:
+                error: "too many requests"
+          x-error-messages:
+            - "too many requests"
+        "500":
+          "$ref": "#/components/responses/InternalError"
   /api/v1/stores/{id}:
     get:
       tags:
@@ -11149,6 +11269,15 @@ components:
             - "no"
             - "depends"
           nullable: true
+        topic:
+          type: "string"
+          enum:
+            - "an_vat"
+            - "bun_pho_mi"
+            - "com_xoi_chao"
+            - "banh"
+          nullable: true
+          description: "Chủ đề, để tìm quán dọc đường (`POST /stores/along-route`)"
         allergens:
           type: "array"
           items:
@@ -11446,6 +11575,15 @@ components:
             - "no"
             - "depends"
           nullable: true
+        topic:
+          type: "string"
+          enum:
+            - "an_vat"
+            - "bun_pho_mi"
+            - "com_xoi_chao"
+            - "banh"
+          nullable: true
+          description: "Bỏ trống: 30 món gốc tự lấy chủ đề có sẵn, món khác để trống"
         image_urls:
           type: "array"
           items:
@@ -11504,6 +11642,15 @@ components:
             - "depends"
           nullable: true
           description: "`\"\"` = xoá về chưa rõ (null)"
+        topic:
+          type: "string"
+          enum:
+            - "an_vat"
+            - "bun_pho_mi"
+            - "com_xoi_chao"
+            - "banh"
+          nullable: true
+          description: "`\"\"` = bỏ chủ đề (null)"
         not_dish:
           type: "boolean"
           description: "Xem `Food.not_dish`. Đổi xong, scan theo dấu mới ngay; AI nhận dấu này ở lần huấn luyện sau."
@@ -11960,6 +12107,41 @@ components:
         - "store_id"
         - "qr_token"
         - "qr_content"
+    LatLng:
+      type: "object"
+      required:
+        - "lat"
+        - "lng"
+      properties:
+        lat:
+          type: "number"
+          minimum: -90
+          maximum: 90
+        lng:
+          type: "number"
+          minimum: -180
+          maximum: 180
+    AlongStore:
+      allOf:
+        - "$ref": "#/components/schemas/Store"
+        - type: "object"
+          properties:
+            along_m:
+              type: "integer"
+              description: "Gặp quán sau bao nhiêu mét kể từ điểm đi"
+            off_route_m:
+              type: "integer"
+              description: "Quán cách đường bao nhiêu mét, theo đường chim bay"
+            foods:
+              type: "array"
+              maxItems: 3
+              description: "Món đang bán, khớp bộ lọc"
+              items:
+                "$ref": "#/components/schemas/FoodBrief"
+          required:
+            - "along_m"
+            - "off_route_m"
+            - "foods"
     NearbyStore:
       allOf:
         - "$ref": "#/components/schemas/Store"

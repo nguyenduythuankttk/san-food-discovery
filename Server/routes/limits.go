@@ -40,6 +40,7 @@ var (
 	photoQ     = quota{"photo", 20, 100, 10, 30}      // ảnh góp để dạy AI, admin phải xem từng ảnh
 	storeQ     = quota{"store", 10, 30, 5, 10}        // tạo rồi bỏ quán, gửi rồi huỷ yêu cầu nhận quán liên tục
 	translateQ = quota{"translate", 60, 500, 60, 200} // mỗi phút đã có hạn chặt hơn trong internal/translate
+	routeQ     = quota{"route", 10, 100, 10, 30}      // mỗi lần là 1 lượt gọi Vietmap; đổi bộ lọc là tìm lại nên không siết theo phút
 
 	// máy quét. Tài khoản mới cũng cần máy chạy cả ngày nên không siết thêm
 	cameraQ    = quota{"camera", 300, 350000, 300, 350000} // 1 khung/giây lúc chờ, 4 khung/giây lúc quét, kể cả quét suốt ngày
@@ -69,6 +70,7 @@ var quotas = map[string]quota{
 	"POST /stores/:id/claim":                            storeQ,
 	"POST /users/me/store":                              storeQ,
 	"POST /translate":                                   translateQ,
+	"POST /stores/along-route":                          routeQ,
 	"POST /devices/frames":                              cameraQ,
 	"POST /devices/scans":                               kioskQ,
 	"POST /devices/recognitions":                        kioskQ,

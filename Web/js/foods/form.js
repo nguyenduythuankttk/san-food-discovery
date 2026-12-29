@@ -3,6 +3,7 @@ import { Save } from 'lucide'
 import { api, errorMessage, isApiError } from '../shared/api.js'
 import { dishCode, labelField } from '../shared/dish-code.js'
 import { alertBox, btn, field, formValues, h, icon, imageUploader, loadingBlock, render, setBusy, showError, showFieldErrors, tagInput, trackDirty } from '../shared/ui.js'
+import { TOPIC_LABELS } from './content.js'
 
 /** Ô tick của nhóm chỉ dùng để dạy AI (foods.not_dish), dùng chung với "Món mới" ở trang Huấn luyện AI */
 export const notDishField = (id) => h`
@@ -13,9 +14,9 @@ export const notDishField = (id) => h`
   </label>`
 
 /**
- * food: món đang sửa (không có = tạo mới, kèm chọn kích cỡ và ảnh); initial: giá trị điền sẵn khi tạo mới (món người dùng gợi ý).
+ * food: món đang sửa (không có = tạo mới, kèm chọn chủ đề, kích cỡ và ảnh); initial: giá trị điền sẵn khi tạo mới (món người dùng gợi ý).
  * onSubmit(values) ném ApiError 409 thì báo trùng label ngay tại ô nhập.
- * values: { name, label, search_key, description, not_dish, sizes, image_urls }
+ * values: { name, label, search_key, description, not_dish, topic, sizes, image_urls }
  */
 export function foodForm(container, { food, initial, submitLabel, onSubmit, onCancel }) {
   const creating = !food
@@ -32,6 +33,7 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
       ${field('food-description', 'description', 'Mô tả', false, h`<textarea id="food-description" name="description" rows="4" placeholder="Giới thiệu ngắn về món ăn" class="input"></textarea>`)}
       ${notDishField('food-not-dish')}
       ${creating && h`
+        ${field('food-topic', 'topic', 'Chủ đề', false, h`<select id="food-topic" name="topic" class="input"><option value="">Chưa chọn</option>${Object.entries(TOPIC_LABELS).map(([code, label]) => h`<option value="${code}">${label}</option>`)}</select>`, 'Để khách tìm quán dọc đường theo chủ đề.')}
         <fieldset class="space-y-2">
           <legend class="label">Kích cỡ <span class="text-danger">*</span></legend>
           <div data-sizes>${loadingBlock('Đang tải kích cỡ…', 'py-6')}</div>
@@ -103,6 +105,7 @@ export function foodForm(container, { food, initial, submitLabel, onSubmit, onCa
       search_key: tags.value,
       description: v.description,
       not_dish: v.not_dish,
+      topic: v.topic,
       sizes: [...form.querySelectorAll('[data-size]:checked')].map((c) => c.value),
       image_urls: images?.value ?? [],
     }

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<resources>
+    <string name="along_title">ルート沿いのお店</string>
+    <string name="along_from">出発地</string>
+    <string name="along_to">目的地</string>
+    <string name="along_to_hint">住所・場所名</string>
+    <string name="along_want">何を食べたいですか？</string>
+    <string name="along_topic_all">すべて</string>
+    <string name="along_topic_snacks">軽食</string>
+    <string name="along_topic_noodles">麺類</string>
+    <string name="along_topic_rice">ご飯・おかゆ</string>
+    <string name="along_topic_cakes">餅・パン</string>
+    <string name="along_food">または料理名を入力</string>
+    <string name="along_radius">道からの距離</string>
+    <string name="along_open_now">営業中のみ</string>
+    <string name="along_pick_place">場所を選んでください：</string>
+    <string name="along_pick_food">どの料理ですか？</string>
+    <string name="along_to_required">目的地を入力してください。</string>
+    <string name="along_address_not_found">場所が見つかりません。区や市も入力してください。</string>
+    <string name="along_food_not_found">この料理はまだSANにありません。</string>
+    <string name="along_here_missing">現在地を取得できません。位置情報をオンにするか、出発地を入力してください。</string>
+    <string name="along_ride">%1$s、バイクで約%2$d分</string>
+    <string name="along_straight">ルートを取得できないため、直線距離で計算しています。</string>
+    <string name="along_stop">%1$s先、道から%2$s</string>
+    <string name="along_cut">先に通る%1$d件を表示しています。この先にあと%2$d件あります。料理で絞り込むか、道からの距離を短くしてください。</string>
+    <string name="along_empty">道から%1$s以内に該当するお店はありません。</string>
+    <string name="along_empty_hint">距離を広げるか、条件を減らしてみてください。</string>
+    <string name="error_route_too_long">2地点が100km以上離れています。近い場所を選んでください。</string>
+</resources>

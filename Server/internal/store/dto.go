@@ -103,6 +103,13 @@ type NearbyResponse struct {
 	Response
 	DistanceM int `json:"distance_m"`
 }
+
+// AlongResponse: quán gần đường đi, AlongM = gặp sau bao nhiêu mét kể từ điểm đi, OffRouteM = cách đường bao nhiêu mét (chim bay).
+type AlongResponse struct {
+	Response
+	AlongM    int `json:"along_m"`
+	OffRouteM int `json:"off_route_m"`
+}
 type ImageResponse struct {
 	ImageID   uint   `json:"image_id"`
 	URL       string `json:"url"`

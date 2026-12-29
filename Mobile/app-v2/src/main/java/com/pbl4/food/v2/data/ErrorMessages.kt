@@ -68,6 +68,7 @@ object ErrorMessages {
         // 19/11: quét QR trên màn kiosk (POST /scans/claim)
         "invalid or expired claim code" to R.string.error_claim_invalid,
         "scan already claimed" to R.string.error_claim_taken,
+        "route too long (max 100 km)" to R.string.error_route_too_long,
     )
 
     /** raw nội bộ khi gia hạn token thất bại (không phải chuỗi của server) */

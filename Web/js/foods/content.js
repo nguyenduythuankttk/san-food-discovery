@@ -20,6 +20,8 @@ const REGIONS = ['bac', 'trung', 'nam']
 const REGION_LABELS = { bac: 'Miền Bắc', trung: 'Miền Trung', nam: 'Miền Nam' }
 const VEGETARIAN = ['yes', 'no', 'depends']
 const VEG_LABELS = { yes: 'Món chay', no: 'Không chay', depends: 'Tuỳ cách nấu' }
+// = luật oneof của food.CreateRequest.Topic trên server
+export const TOPIC_LABELS = { an_vat: 'Ăn vặt', bun_pho_mi: 'Bún, phở, mì', com_xoi_chao: 'Cơm, xôi, cháo', banh: 'Bánh' }
 const allergenName = (code) => viText[`allergen_${code}`] ?? code
 
 const reload = (food) => api(`/foods/${food.food_id}`, { query: { lang: 'all' }, auth: false })
@@ -103,7 +105,7 @@ export function contentCard(food, onSaved) {
 }
 
 export function metaCard(food, onSaved) {
-  const card = cardSection({ title: 'Dị ứng · miền · chay', description: 'App và kiosk hiện chip dị ứng theo mã, chữ tự dịch theo ngôn ngữ người xem.' })
+  const card = cardSection({ title: 'Dị ứng · miền · chay · chủ đề', description: 'App và kiosk hiện chip dị ứng theo mã, chữ tự dịch theo ngôn ngữ người xem. Chủ đề để khách tìm quán dọc đường.' })
   const option = (value, label, current) => h`<option value="${value}" ${(current ?? '') === value ? h`selected` : ''}>${label}</option>`
   render(
     card.querySelector('[data-body]'),
@@ -117,9 +119,10 @@ export function metaCard(food, onSaved) {
             <code class="ml-auto font-mono text-[11px] text-muted">${code}</code></label>`,
         )}</div>
       </fieldset>
-      <div class="grid gap-5 md:grid-cols-2">
+      <div class="grid gap-5 md:grid-cols-3">
         ${field('meta-region', 'region', 'Miền', false, h`<select id="meta-region" name="region" class="input">${option('', 'Chưa rõ', food.region)}${REGIONS.map((r) => option(r, REGION_LABELS[r], food.region))}</select>`)}
         ${field('meta-vegetarian', 'vegetarian', 'Chay', false, h`<select id="meta-vegetarian" name="vegetarian" class="input">${option('', 'Chưa rõ', food.vegetarian)}${VEGETARIAN.map((x) => option(x, VEG_LABELS[x], food.vegetarian))}</select>`)}
+        ${field('meta-topic', 'topic', 'Chủ đề', false, h`<select id="meta-topic" name="topic" class="input">${option('', 'Chưa chọn', food.topic)}${Object.entries(TOPIC_LABELS).map(([code, label]) => option(code, label, food.topic))}</select>`)}
       </div>
       <div class="flex justify-end border-t border-line pt-5">
         <button type="submit" class="${btn('primary')}">${icon(Save)}${'Lưu thay đổi'}</button>
@@ -139,8 +142,8 @@ export function metaCard(food, onSaved) {
       const sameCodes = codes.join() === (food.allergens ?? []).join()
       if (!sameCodes) await api(`/admin/foods/${food.food_id}/allergens`, { method: 'PUT', body: { codes } })
       // "" = xoá về chưa rõ (UpdateRequest của server)
-      if (v.region !== (food.region ?? '') || v.vegetarian !== (food.vegetarian ?? '')) {
-        await api(`/admin/foods/${food.food_id}`, { method: 'PATCH', body: { region: v.region, vegetarian: v.vegetarian } })
+      if (['region', 'vegetarian', 'topic'].some((key) => v[key] !== (food[key] ?? ''))) {
+        await api(`/admin/foods/${food.food_id}`, { method: 'PATCH', body: { region: v.region, vegetarian: v.vegetarian, topic: v.topic } })
       }
       toast('Đã lưu thay đổi')
       onSaved(await reload(food))
@@ -152,9 +155,10 @@ export function metaCard(food, onSaved) {
   return card
 }
 
-/** Dòng tóm tắt ở đầu trang: miền, chay, dị ứng */
+/** Dòng tóm tắt ở đầu trang: miền, chay, chủ đề, dị ứng */
 export const metaBadges = (food) => [
   food.region && badge(REGION_LABELS[food.region] ?? food.region, 'neutral', 'bg-surface/70'),
   food.vegetarian && badge(VEG_LABELS[food.vegetarian] ?? food.vegetarian, food.vegetarian === 'yes' ? 'success' : 'neutral', 'bg-surface/70'),
+  food.topic && badge(TOPIC_LABELS[food.topic] ?? food.topic, 'neutral', 'bg-surface/70'),
   ...(food.allergens ?? []).map((code) => badge(allergenName(code), 'warning', 'bg-surface/70')),
 ]

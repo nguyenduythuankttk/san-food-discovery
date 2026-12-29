@@ -53,9 +53,10 @@ import com.pbl4.food.v2.ui.components.scaled
 import com.pbl4.food.v2.ui.theme.BumpTheme
 import com.pbl4.food.v2.ui.theme.isCompactHeight
 
-/** 6 mục của Menu ☰ theo mockup + "Gợi ý món" (không có trong mockup, thêm 22/11). */
+/** 6 mục của Menu ☰ theo mockup + "Gợi ý món" (thêm 22/11), "Quán dọc đường" (thêm 29/12): không có trong mockup. */
 enum class MenuItem(val label: Int) {
     Map(R.string.menu_map),
+    Along(R.string.along_title),
     Regions(R.string.menu_regions),
     Profile(R.string.menu_profile),
     /** chỉ hiện với chủ quán */
@@ -149,6 +150,7 @@ private fun MenuIcon(item: MenuItem, size: Dp) {
     val c = BumpTheme.colors
     when (item) {
         MenuItem.Map -> ColorIcon(BumpIcons.Pin, size)
+        MenuItem.Along -> ColorIcon(BumpIcons.Footprints, size)
         // Ba miền: 3 sticker món xếp tháp như mockup (ảnh có sẵn, không vẽ code)
         MenuItem.Regions -> Box(Modifier.size(size)) {
             FoodSticker("", size = size * 0.55f, food = "pho", modifier = Modifier.align(Alignment.TopCenter))

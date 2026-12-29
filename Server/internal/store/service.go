@@ -182,6 +182,23 @@ func (svc *Service) Nearby(q NearbyQuery) ([]NearbyResponse, error) {
 	return items, nil
 }
 
+// Along: quán cách đường đi không quá radiusM, gặp trước đứng trước. So bằng Go như Nearby: vài nghìn quán vẫn nhanh.
+func (svc *Service) Along(line *geo.Line, radiusM float64) ([]AlongResponse, error) {
+	stores, err := svc.repo.Nearby(0)
+	if err != nil {
+		return nil, err
+	}
+	items := []AlongResponse{}
+	for i := range stores {
+		along, off := line.Nearest(geo.Point{Lat: stores[i].Latitude, Lng: stores[i].Longitude})
+		if off <= radiusM {
+			items = append(items, AlongResponse{*toResponse(&stores[i]), int(math.Round(along)), int(math.Round(off))})
+		}
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].AlongM < items[j].AlongM }) // cùng chỗ: store_id nhỏ trước
+	return items, nil
+}
+
 func (svc *Service) UpdateStore(id uint, req *UpdateRequest) (*Response, error) {
 	st, err := svc.findStore(id)
 	if err != nil {

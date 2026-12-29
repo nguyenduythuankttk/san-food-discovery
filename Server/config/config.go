@@ -121,6 +121,8 @@ type Config struct{
 	// Gợi ý quán (N8, docs/goi-y-quan.txt): RECOMMEND_W_RATING / _W_POPULARITY / _W_DISTANCE (0..1, tự chia lại cho
 	// tổng = 1), RECOMMEND_C (hằng số Bayes), RECOMMEND_D0_M (mét: xa thêm d0 thì điểm khoảng cách còn 1/e)
 	Recommend RecommendConfig
+	// Khoá Vietmap loại "default" để hỏi đường đi (POST /stores/along-route). Trống thì tính theo đường thẳng.
+	VietmapKey string
 }
 
 // RecommendConfig: cùng thứ tự trường với recommend.Params (routes đổi kiểu trực tiếp)
@@ -280,6 +282,7 @@ func Load() *Config{
 			C:           getPositiveFloatENV("RECOMMEND_C", 5),
 			D0:          getPositiveFloatENV("RECOMMEND_D0_M", 1500),
 		},
+		VietmapKey: getENV("VIETMAP_API_KEY", ""),
 		SMTP: SMTPConfig{
 			Host:     getENV("SMTP_HOST", ""),
 			Port:     getENV("SMTP_PORT", "587"),

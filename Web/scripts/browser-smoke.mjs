@@ -238,6 +238,17 @@ try {
   await page.locator('[data-none]').click()
   assert(await page.locator('[data-print]').isDisabled())
 
+  // thêm món từ đề xuất: chọn chủ đề ngay trong form, món mới có mặt khi khách tìm quán dọc đường theo chủ đề
+  await page.route('**/api/v1/admin/food-suggestions', (route) => route.fulfill({ json: [{ key: 'tau_hu', name: 'Tàu hũ', count: 1, items: [{ name: 'Tàu hũ', images: ['/san/food_pho.webp'] }] }] }))
+  await page.route('**/api/v1/sizes', (route) => route.fulfill({ json: [{ code: 'M', name: 'Vừa' }] }))
+  await page.goto(`${base}/foods/new.html?suggestion=tau_hu`)
+  await page.locator('[data-size]').check()
+  await page.getByLabel('Chủ đề').selectOption({ label: 'Ăn vặt' })
+  await page.getByRole('button', { name: 'Tạo món' }).click()
+  await page.waitForURL('**/foods/detail.html*')
+  assert.equal(sent.find(([p]) => p === '/admin/foods')[1].topic, 'an_vat')
+  await page.unrouteAll()
+
   await page.goto(`${base}/training/?demo=1`)
   await page.locator('[data-judge]').first().waitFor()
   assert.equal(await page.locator('#guide details').getAttribute('open'), null)

@@ -97,6 +97,7 @@ func toResponse(f *Food, lang string) *Response {
 		NameVI:     vi.Name,
 		Region:     f.Region,
 		Vegetarian: f.Vegetarian,
+		Topic:      f.Topic,
 		Allergens:  allergenCodes(f.Allergens),
 		NotDish:    f.NotDish,
 	}
@@ -184,6 +185,7 @@ func (svc *Service) CreateFood(req *CreateRequest) (*Response, error) {
 		Description: req.Description,
 		Region:      req.Region,
 		Vegetarian:  req.Vegetarian,
+		Topic:       req.Topic,
 		NotDish:     req.NotDish,
 		Images:      images,
 		Variants:    variants,
@@ -247,6 +249,9 @@ func (svc *Service) UpdateFood(id uint, req *UpdateRequest) (*Response, error) {
 	}
 	if req.Vegetarian != nil {
 		f.Vegetarian = emptyToNil(*req.Vegetarian)
+	}
+	if req.Topic != nil {
+		f.Topic = emptyToNil(*req.Topic)
 	}
 	if req.NotDish != nil {
 		f.NotDish = *req.NotDish

@@ -150,17 +150,17 @@ Chủ quán tạo quán hoặc gửi yêu cầu nhận quán có sẵn, người
 | D | Gửi đề xuất rác hàng loạt. Nhồi hàng nghìn ảnh vào một quán. | Đề xuất, tạo quán, gửi yêu cầu: 10 lần một phút, 30 một ngày, tài khoản mới bằng nửa. Mỗi quán tối đa 30 ảnh, mỗi trang 30 quán. | `TestEveryCreateRouteIsRateLimited`, `TestSellerStoreFlow` | Danh sách đề xuất của admin chưa chia trang. |
 | E | Chủ quán tự chấm 5 sao, tự mở lại quán bị ẩn. Khách gọi API của chủ quán. | Chủ quán không đánh giá được quán mình, đánh giá viết trước lúc nhận quán bị loại khỏi điểm. Quán đang bị ẩn thì không bỏ rồi tạo lại được. | `TestSellerStoreFlow`, `TestOnlyVisitorsCountTowardsStoreScore`, `TestPermissionMatrix` | Quán tự tạo chưa bị ẩn thì chủ bỏ rồi tạo lại để xóa đánh giá xấu được. Quán đang bị ẩn thì phải xóa cả tài khoản mới tạo lại được. Quán bị ẩn vẫn đọc được ảnh, thực đơn, đánh giá nếu biết số quán. |
 
-### 9. Check-in, quán gần, gợi ý quán
+### 9. Check-in, quán gần, gợi ý quán, quán dọc đường
 
-App gửi vị trí điện thoại trong nội dung yêu cầu, không nằm trên URL. Chỉ check-in lưu lại vị trí.
+App gửi vị trí điện thoại trong nội dung yêu cầu, không nằm trên URL. Chỉ check-in lưu lại vị trí. Quán dọc đường gửi điểm đi, điểm đến cho Vietmap để hỏi đường khi có `VIETMAP_API_KEY`.
 
 | | Có thể xảy ra | Đang chặn bằng | Kiểm bằng | Còn lại |
 | --- | --- | --- | --- | --- |
 | S | Ngồi nhà giả vị trí để check-in cho đánh giá ảo được tính điểm. | Phải cách quán dưới 100 m, kèm mã QR dán tại quán hoặc lượt quét món của chính mình. Hai lần check-in quá xa so với thời gian thì bị từ chối. | `TestCheckinFlow`, `TestCheckinRejectsImpossibleTravel` | Máy giả GPS vẫn qua được nếu có một lượt quét, và một lượt quét dùng được cho nhiều quán. |
 | T | Dùng lại mã QR cũ. Gửi nhiều check-in cùng lúc để né luật đi quá nhanh. | Tạo mã QR mới thì mã cũ hết hiệu lực. Mỗi người một check-in mỗi quán. Các lần gửi cùng lúc của một người được xếp hàng. | `TestCheckinFlow`, `TestFlows` | Không có. |
 | R | Quán tố người đánh giá check-in giả mà không có gì để đối chiếu. | Lưu người, quán, cách check-in, lượt quét, vị trí và giờ. Không có API sửa. | `TestCheckinFlow` | Lần check-in bị từ chối không được ghi, nên không thấy ai đang thử gian lận. |
-| I | Xem lịch sử đi lại của người khác, đọc vị trí trong log. | Mỗi người chỉ xem được check-in của mình. Vị trí nằm trong nội dung yêu cầu, log không ghi tham số URL. Xóa tài khoản là xóa check-in. | `TestCheckinFlow`, `TestRecommendEndpoint`, `TestAccessLogHidesQuery` | Cách gọi cũ có vị trí trên URL vẫn mở cho app cũ. |
-| D | Gọi dồn gợi ý quán hoặc quán gần để server phải tính khoảng cách mọi quán. | Quán gần cần đăng nhập, bán kính tối đa 5 km, trả tối đa 100 quán. Check-in 10 lần một phút. | `TestCheckinFlow`, `TestRecommendEndpoint`, `TestEveryCreateRouteIsRateLimited` | Gợi ý quán mở cho khách và không giới hạn số lần, mỗi lần đọc mọi quán có bán món. |
+| I | Xem lịch sử đi lại của người khác, đọc vị trí trong log. | Mỗi người chỉ xem được check-in của mình. Vị trí nằm trong nội dung yêu cầu, log không ghi tham số URL. Xóa tài khoản là xóa check-in. Điểm đi, điểm đến của quán dọc đường không lưu; gửi Vietmap không kèm tài khoản, lỗi ghi ra log không có khóa và tọa độ. | `TestCheckinFlow`, `TestRecommendEndpoint`, `TestAccessLogHidesQuery`, `TestRouteErrorsHideKeyAndPlaces` | Cách gọi cũ có vị trí trên URL vẫn mở cho app cũ. Vietmap nhận điểm đi, điểm đến trên URL. |
+| D | Gọi dồn gợi ý quán hoặc quán gần để server phải tính khoảng cách mọi quán. | Quán gần cần đăng nhập, bán kính tối đa 5 km, trả tối đa 100 quán. Check-in 10 lần một phút. Quán dọc đường 10 lần một phút, 100 một ngày, chờ Vietmap tối đa 4 giây. | `TestCheckinFlow`, `TestRecommendEndpoint`, `TestEveryCreateRouteIsRateLimited` | Gợi ý quán mở cho khách và không giới hạn số lần, mỗi lần đọc mọi quán có bán món. Vietmap lỗi hoặc hết hạn mức thì quán dọc đường tính theo đường thẳng, app nói rõ. |
 | E | Dùng lượt quét của người khác để check-in. Check-in quán đã ẩn. | Chỉ nhận lượt quét của chính người gọi. Quán ẩn trả 404. | `TestCheckinFlow`, `TestPermissionMatrix` | Chủ quán có thể đưa mã QR cho người quen check-in từ xa bằng vị trí giả. |
 
 ### 10. Dịch tự động

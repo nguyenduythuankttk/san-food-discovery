@@ -1,5 +1,7 @@
 package com.pbl4.food.v2.ui.app
 
+import com.pbl4.food.v2.ui.along.AlongStoresRoute
+import com.pbl4.food.v2.ui.along.AlongViewModel
 import com.pbl4.food.v2.ui.phonescan.PhoneScanRoute
 import com.pbl4.food.v2.ui.notifications.NotificationsRoute
 import com.pbl4.food.v2.ui.contribute.ContributeRoute
@@ -109,6 +111,8 @@ sealed interface Route {
     data class Contribute(val call: PhotoCall) : Route
     /** Gợi ý món (Menu ☰, hoặc Tìm kiếm không ra món: [prefill] = từ khoá) */
     data class FoodSuggest(val prefill: String? = null) : Route
+    /** Quán dọc đường (Menu ☰) */
+    data object Along : Route
     /** Quán của tôi (chủ quán: Menu ☰, Sửa hồ sơ) */
     data object MyStore : Route
     /** Thêm quán mới ([edit] = false) / sửa quán của tôi */
@@ -189,6 +193,8 @@ fun BumpAppRoot() {
     BackHandler(enabled = stack.size > 1 && !menuOpen) { pop() }
     // cùng ViewModel với SearchRoute (theo Activity): mở Tìm kiếm từ Trang chủ thì ô trống, quay lại từ kết quả thì giữ từ khoá
     val searchVm: SearchViewModel = viewModel()
+    // tương tự với màn Quán dọc đường: mở từ menu thì bỏ danh sách cũ, quay lại từ Thẻ quán thì giữ
+    val alongVm: AlongViewModel = viewModel()
     // lượt quét kiosk vừa nhận qua QR: thay màn quét mã bằng Trang 5 / Trang 7 (back về màn trước đó, không mở lại máy quét)
     val openClaimed: (Scan) -> Unit = { scan ->
         stack.removeAt(stack.lastIndex)
@@ -357,6 +363,8 @@ fun BumpAppRoot() {
 
         is Route.FoodSuggest -> com.pbl4.food.v2.ui.suggest.FoodSuggestRoute(route.prefill, onBack = ::pop)
 
+        Route.Along -> AlongStoresRoute(onBack = ::pop, onStore = { push(Route.StoreCard(it)) })
+
         Route.Qr -> QrRoute(onBack = ::pop, onStore = { id, already -> push(Route.StoreCard(id, already)) }, onScanResult = openClaimed)
 
         Route.Notifications -> NotificationsRoute(onMenu = openMenu, onTab = onTab, onPhotoCall = { push(Route.Contribute(it)) })
@@ -369,6 +377,7 @@ fun BumpAppRoot() {
         items = if (isSeller) MenuItem.entries else MenuItem.entries - MenuItem.MyStore,
         selected = when (current) {
             Route.Home -> MenuItem.Map
+            Route.Along -> MenuItem.Along
             Route.Regions -> MenuItem.Regions
             Route.Profile -> MenuItem.Profile
             Route.Community -> MenuItem.Community
@@ -380,6 +389,7 @@ fun BumpAppRoot() {
             menuOpen = false
             when (item) {
                 MenuItem.Map -> resetTo(Route.Home)
+                MenuItem.Along -> { alongVm.edit { it }; push(Route.Along) }
                 MenuItem.Regions -> resetTo(Route.Regions)
                 MenuItem.Profile -> resetTo(Route.Profile)
                 MenuItem.Community -> resetTo(Route.Community)

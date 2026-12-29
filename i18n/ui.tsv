@@ -632,3 +632,30 @@ strings_reviews.xml	cd_add_photo	Thêm ảnh	Add photo	写真を追加		app		0
 strings_reviews.xml	cd_remove_photo	Bỏ ảnh	Remove photo	写真を削除		app		0	
 strings_reviews.xml	reviews_photos_limit	Mỗi đánh giá tối đa 5 ảnh, ảnh thừa đã được bỏ.	Up to 5 photos per review. Extra photos were left out.	写真は1件につき5枚までです。超えた分は追加されませんでした。		app	toast khi chọn quá 5 ảnh	0	
 strings_app.xml	common_load_more	Xem thêm	Load more	もっと見る		app	Phân trang bảng tin và bình luận	0	
+strings_along.xml	#!	 Quán dọc đường (menu ☰): tìm quán trên đường từ A đến B. Bản gốc tiếng Việt. 							
+strings_along.xml	along_title	Quán dọc đường	On your way	ルート沿いのお店		app	tên màn và mục menu	0	
+strings_along.xml	along_from	Từ	From	出発地		app	nhãn trước ô nơi đi	0	
+strings_along.xml	along_to	Đến	To	目的地		app	nhãn trước ô nơi đến	0	
+strings_along.xml	along_to_hint	Địa chỉ, tên nơi	Address or place	住所・場所名		app	chữ mờ trong ô nơi đến	0	
+strings_along.xml	along_want	Muốn ăn gì?	What would you like?	何を食べたいですか？		app		0	
+strings_along.xml	along_topic_all	Tất cả	Anything	すべて		app	chip: không lọc món	0	
+strings_along.xml	along_topic_snacks	Ăn vặt	Snacks	軽食		app	chủ đề an_vat: bánh bèo, bánh tráng nướng, nem chua…	0	
+strings_along.xml	along_topic_noodles	Bún, phở, mì	Noodles	麺類		app	chủ đề bun_pho_mi	0	
+strings_along.xml	along_topic_rice	Cơm, xôi, cháo	Rice, porridge	ご飯・おかゆ		app	chủ đề com_xoi_chao	0	
+strings_along.xml	along_topic_cakes	Bánh	Cakes, bread	餅・パン		app	chủ đề banh: bánh chưng, bánh mì, bánh giò…	0	
+strings_along.xml	along_food	Hoặc gõ tên món	Or type a dish	または料理名を入力		app	chữ mờ trong ô tên món	0	
+strings_along.xml	along_radius	Cách đường tối đa	Distance from the road	道からの距離		app	nhãn trên 3 chip 300 m, 500 m, 1,0 km	0	
+strings_along.xml	along_open_now	Chỉ quán đang mở	Open now only	営業中のみ		app	chip bật / tắt	0	
+strings_along.xml	along_pick_place	Chọn đúng nơi:	Choose the right place:	場所を選んでください：		app	gõ địa chỉ ra nhiều kết quả	0	
+strings_along.xml	along_pick_food	Bạn muốn món nào?	Which dish?	どの料理ですか？		app	gõ tên món ra nhiều kết quả	0	
+strings_along.xml	along_to_required	Nhập nơi bạn sắp tới.	Enter where you are going.	目的地を入力してください。		app		0	
+strings_along.xml	along_address_not_found	Không tìm thấy nơi này. Ghi thêm phường, thành phố.	Place not found. Add the ward and city.	場所が見つかりません。区や市も入力してください。		app		0	
+strings_along.xml	along_food_not_found	SAN chưa có món này.	SAN doesn't have this dish yet.	この料理はまだSANにありません。		app		0	
+strings_along.xml	along_here_missing	Chưa lấy được vị trí của bạn. Bật vị trí, hoặc gõ nơi đi vào đây.	Couldn't get your location. Turn on location, or type where you start.	現在地を取得できません。位置情報をオンにするか、出発地を入力してください。		app		0	
+strings_along.xml	along_ride	%1$s, đi xe máy khoảng %2$d phút	%1$s, about %2$d min by motorbike	%1$s、バイクで約%2$d分		app	%1$s = quãng đường, vd 9,1 km	0	
+strings_along.xml	along_straight	Chưa lấy được đường đi, đang tính theo đường thẳng.	Couldn't get the road route. Using a straight line instead.	ルートを取得できないため、直線距離で計算しています。		app		0	
+strings_along.xml	along_stop	sau %1$s, cách đường %2$s	after %1$s, %2$s off the road	%1$s先、道から%2$s		app	%1$s, %2$s = khoảng cách, vd sau 5,2 km, cách đường 20 m	0	
+strings_along.xml	along_cut	Đang hiện %1$d quán gặp trước, còn %2$d quán ở đoạn sau. Lọc theo món hoặc giảm khoảng cách để xem tiếp.	Showing the first %1$d places. Further along: %2$d more. Filter by dish or reduce the distance to see them.	先に通る%1$d件を表示しています。この先にあと%2$d件あります。料理で絞り込むか、道からの距離を短くしてください。		app	danh sách dài nên server cắt bớt: %1$d = số quán đang hiện, %2$d = số quán gặp sau chưa hiện	0	
+strings_along.xml	along_empty	Không có quán nào hợp, cách đường tối đa %1$s.	No matching places within %1$s of the road.	道から%1$s以内に該当するお店はありません。		app		0	
+strings_along.xml	along_empty_hint	Chọn khoảng cách xa hơn, hoặc bỏ bớt lựa chọn món.	Try a larger distance or fewer filters.	距離を広げるか、条件を減らしてみてください。		app		0	
+strings_along.xml	error_route_too_long	Hai nơi cách nhau quá 100 km. Chọn nơi gần hơn nhé.	These places are more than 100 km apart. Choose a closer one.	2地点が100km以上離れています。近い場所を選んでください。		app	server: route too long (max 100 km)	0	

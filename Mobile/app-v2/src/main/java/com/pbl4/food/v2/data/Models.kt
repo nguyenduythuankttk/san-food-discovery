@@ -64,7 +64,7 @@ internal fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) nu
 private fun JSONArray?.strings(): List<String> =
     if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf { s -> s.isNotBlank() } }
 
-private fun JSONObject?.stringMap(): Map<String, String> =
+internal fun JSONObject?.stringMap(): Map<String, String> =
     if (this == null) emptyMap() else keys().asSequence().associateWith { optString(it) }.filterValues { it.isNotBlank() }
 
 internal fun parseScan(o: JSONObject): Scan {

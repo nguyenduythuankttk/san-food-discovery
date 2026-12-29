@@ -84,7 +84,7 @@ import com.pbl4.food.v2.ui.unknown.UnknownScreen
  * Trang 11–19 (dữ liệu giả): welcome | login | register | otp | settings | search | qr | profile (bấm tab đổi) | community
  * (bấm bài -> post). Thanh dưới: nhà -> home, la bàn -> regions, chat -> community, người -> profile.
  * 15 màn thêm theo bump-man-thieu-1..5: notifications | menu | compose | profile-footprints | profile-saved | profile-reposts |
- * search-none | suggest | forgot | login-error | error | loading | dlg-language | dlg-email | dlg-password | dlg-rotate | dlg-key |
+ * search-none | suggest | along | along-ask | forgot | login-error | error | loading | dlg-language | dlg-email | dlg-password | dlg-rotate | dlg-key |
  * dlg-logout | community-empty | otp-reset | store-form (form Thêm quán thật: tìm địa chỉ, bản đồ, hộp hỏi ghim). A4: community (bài Minh Anh có ⋯) | post-mine.
  * Phần 2 (HOP-DONG-API mục 6, dữ liệu giả): phone-scan (camera thật + phiên giả chốt món) | phone-scan-fail (phiên giả
  * hết giờ -> Trang 7) | phone-mid (trạng thái giữa phiên, không bật camera) | phone-ask | phone-ask-many | checkin-moment |
@@ -349,6 +349,8 @@ class DebugScreensActivity : ComponentActivity() {
                         LoginUiState(busy = true, errorRes = com.pbl4.food.v2.R.string.error_invalid_login), "", { _, _ -> },
                         onBack = { screen = "welcome" }, onRegister = { screen = "register" }, initialEmail = "minhanh@gmail.com", initialPassword = "minhanh123",
                     )
+                    "along" -> com.pbl4.food.v2.ui.along.AlongPreviewScreen()
+                    "along-ask" -> com.pbl4.food.v2.ui.along.AlongPreviewScreen(com.pbl4.food.v2.ui.along.PreviewAlongAsk)
                     "error" -> StatusScreen("Bản đồ", "Không kết nối được", onMenu = { screen = "menu" }, onRetry = {}, selectedTab = BumpTab.Explore, onSelectTab = debugTab)
                     "loading" -> StatusScreen("Bản đồ", null, loading = true, onMenu = {}, selectedTab = BumpTab.Explore, onSelectTab = debugTab)
                     "dlg-language", "dlg-email", "dlg-password", "dlg-rotate", "dlg-key", "dlg-logout" -> {

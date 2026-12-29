@@ -53,6 +53,9 @@ object AppGraph {
     /** Gợi ý quán cho món vừa nhận diện (A11, API N8): dữ liệu giả khi build với -PfakeApi=true */
     lateinit var recommendations: RecommendRepo
         private set
+    /** Quán dọc đường từ A đến B */
+    lateinit var alongRoutes: AlongRouteRepository
+        private set
 
     /** true = API phiên quét / check-in dùng dữ liệu giả. Mặc định false; -PfakeApi=true khi build. */
     val fakeApi: Boolean = BuildConfig.FAKE_API
@@ -84,5 +87,6 @@ object AppGraph {
         scanSessions = if (fakeApi) FakeScanSessionRepo() else ApiScanSessionRepo(auth)
         checkins = if (fakeApi) FakeCheckinRepo() else ApiCheckinRepo(auth)
         recommendations = if (fakeApi) FakeRecommendRepo() else ApiRecommendRepo(http)
+        alongRoutes = AlongRouteRepository(auth)
     }
 }

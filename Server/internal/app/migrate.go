@@ -42,10 +42,12 @@ func Migrate(ctx context.Context, db *gorm.DB, mdb *mongo.Database, cfg *config.
 	if err := db.AutoMigrate(
 		&auth.RefreshToken{}, &auth.OAuthAccount{}, &auth.TOTP{},
 		&store.Store{}, &store.StoreImage{},
-		&food.Food{}, &food.FoodImage{}, &food.Size{}, &food.FoodVariant{},
-		&food.FoodTranslation{}, &food.FoodAllergen{},
 	); err != nil {
 		return fmt.Errorf("Migrate loi: %w", err)
+	}
+	// lần đầu có cột topic thì điền chủ đề cho món gốc đang có
+	if err := food.Migrate(db); err != nil {
+		return fmt.Errorf("Migrate bang mon loi: %w", err)
 	}
 	if err := food.SeedSizes(db); err != nil {
 		return fmt.Errorf("Tao bang size loi: %w", err)

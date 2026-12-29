@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FILE SINH TỰ ĐỘNG — sửa i18n/*.tsv rồi chạy: python3 scripts/i18n_build.py -->
+<!-- Quán dọc đường (menu ☰): tìm quán trên đường từ A đến B. Bản gốc tiếng Việt. -->
+<resources>
+    <string name="along_title">Quán dọc đường</string>
+    <string name="along_from">Từ</string>
+    <string name="along_to">Đến</string>
+    <string name="along_to_hint">Địa chỉ, tên nơi</string>
+    <string name="along_want">Muốn ăn gì?</string>
+    <string name="along_topic_all">Tất cả</string>
+    <string name="along_topic_snacks">Ăn vặt</string>
+    <string name="along_topic_noodles">Bún, phở, mì</string>
+    <string name="along_topic_rice">Cơm, xôi, cháo</string>
+    <string name="along_topic_cakes">Bánh</string>
+    <string name="along_food">Hoặc gõ tên món</string>
+    <string name="along_radius">Cách đường tối đa</string>
+    <string name="along_open_now">Chỉ quán đang mở</string>
+    <string name="along_pick_place">Chọn đúng nơi:</string>
+    <string name="along_pick_food">Bạn muốn món nào?</string>
+    <string name="along_to_required">Nhập nơi bạn sắp tới.</string>
+    <string name="along_address_not_found">Không tìm thấy nơi này. Ghi thêm phường, thành phố.</string>
+    <string name="along_food_not_found">SAN chưa có món này.</string>
+    <string name="along_here_missing">Chưa lấy được vị trí của bạn. Bật vị trí, hoặc gõ nơi đi vào đây.</string>
+    <string name="along_ride">%1$s, đi xe máy khoảng %2$d phút</string>
+    <string name="along_straight">Chưa lấy được đường đi, đang tính theo đường thẳng.</string>
+    <string name="along_stop">sau %1$s, cách đường %2$s</string>
+    <string name="along_cut">Đang hiện %1$d quán gặp trước, còn %2$d quán ở đoạn sau. Lọc theo món hoặc giảm khoảng cách để xem tiếp.</string>
+    <string name="along_empty">Không có quán nào hợp, cách đường tối đa %1$s.</string>
+    <string name="along_empty_hint">Chọn khoảng cách xa hơn, hoặc bỏ bớt lựa chọn món.</string>
+    <string name="error_route_too_long">Hai nơi cách nhau quá 100 km. Chọn nơi gần hơn nhé.</string>
+</resources>

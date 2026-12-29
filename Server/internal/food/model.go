@@ -14,6 +14,7 @@ type Food struct {
 	Description  *string  `gorm:"type:text"`
 	Region       *string  `gorm:"type:varchar(10)"`       // bac | trung | nam
 	Vegetarian   *string  `gorm:"type:varchar(10)"`       // yes | no | depends
+	Topic        *string  `gorm:"type:varchar(20)"`       // chủ đề (topic.go), để tìm "ăn vặt" dọc đường
 	NotDish      bool     `gorm:"not null;default:false"` // nhóm để dạy AI (vd đồ điện tử), không phải món: ẩn với khách, quét ra thì "Chưa rõ"
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
