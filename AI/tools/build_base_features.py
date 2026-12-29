@@ -2,7 +2,7 @@
 
 Vì sao chạy trên Kaggle: dataset 30VNFoods (~25 nghìn ảnh) nằm sẵn ở đó, không tải về máy, không đưa lên GitHub.
 Vì sao phải đúng tập val gốc: đặc trưng val phải là ảnh backbone CHƯA TỪNG HỌC. Chia lại khác lúc train rn50_strong
-thì "val" có thể lẫn ảnh đã học -> cổng kiểm định G1 đẹp giả. Script dùng nguyên thư mục Train / Validate của dataset
+thì "val" có thể lẫn ảnh đã học -> điểm 30 món gốc trong báo cáo đẹp giả. Script dùng nguyên thư mục Train / Validate của dataset
 (30VNFoods chia sẵn: train 17.581 / val 2.515 / test 5.040, đúng số trong model_info.json). KHÔNG tính tập test.
 Đã đối chiếu notebook 03-tune-resnet50-and-export (26/11): Ô 1 dùng datasets.ImageFolder(Images/Train | Images/Validate),
 val_tf = Resize(256, BICUBIC) + CenterCrop(224) + ToTensor + Normalize. Script dùng ĐÚNG val_tf đó (torchvision có sẵn

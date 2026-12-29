@@ -55,8 +55,8 @@ type Client struct {
 	PredictTimeout time.Duration
 	FrameTimeout   time.Duration
 	// ngưỡng của model AI đang chạy, nhớ theo lần dự đoán / khung / GET /models gần nhất. nil = chưa biết: Go vừa chạy,
-	// model vừa đổi (activate, lượt train Done), hoặc AI cũ không gửi ngưỡng. Scan và training dùng chung 1 Client
-	// (routes.Register) để activate / train qua trang admin xoá được ngưỡng cũ.
+	// model vừa đổi (activate), hoặc AI cũ không gửi ngưỡng. Scan và training dùng chung 1 Client (routes.Register) để
+	// activate qua trang admin xoá được ngưỡng cũ.
 	threshold atomic.Pointer[float64]
 }
 
@@ -305,6 +305,14 @@ func (c *Client) ActivateModel(ctx context.Context, version uint) (json.RawMessa
 	return out, err
 }
 
+// ModelReport: báo cáo số liệu của 1 version (AI/ai-service/bao_cao.py), chuyển nguyên tới web.
+func (c *Client) ModelReport(ctx context.Context, version uint) (json.RawMessage, error) {
+	var out json.RawMessage
+	path := fmt.Sprintf("/models/%d/report", version)
+	err := c.trainingRequest(ctx, trainingTimeout, http.MethodGet, path, "", nil, &out)
+	return out, err
+}
+
 func (c *Client) Samples(ctx context.Context, foodID uint) (json.RawMessage, error) {
 	var out json.RawMessage
 	path := fmt.Sprintf("/samples/%d", foodID)
@@ -358,9 +366,6 @@ func (c *Client) TrainStatus(ctx context.Context, jobID uint) (TrainingStatus, e
 	var out TrainingStatus
 	path := fmt.Sprintf("/train/%d", jobID)
 	err := c.trainingRequest(ctx, trainingTimeout, http.MethodGet, path, "", nil, &out)
-	if err == nil && out.Status == "Done" { // lượt đạt cổng: AI đã chuyển sang version mới (train_flow.py)
-		c.forgetThreshold()
-	}
 	return out, err
 }
 

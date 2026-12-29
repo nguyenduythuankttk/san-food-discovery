@@ -88,6 +88,7 @@ def fit(X, y, Xv, yv, W0, b0, n_classes, cfg, init="mean", log=None):
     acc, bal = top1_hai_kieu(W, b, Xv, yv)
     best = (bal, W.copy(), b.copy(), 0, acc)  # chọn theo top-1 CÂN BẰNG, giữ kèm top-1 chung của đúng vòng đó
     start_top1, start_bal = acc, bal
+    lich_su = [[0, None, acc, bal]]
     con_lai = cfg.HEAD_DUNG_SOM
     for it in range(1, cfg.HEAD_SO_VONG + 1):
         P = softmax(X @ W.T + b)                     # (n, K)
@@ -106,13 +107,16 @@ def fit(X, y, Xv, yv, W0, b0, n_classes, cfg, init="mean", log=None):
             best, con_lai = (bal, W.copy(), b.copy(), it, acc), cfg.HEAD_DUNG_SOM
         else:
             con_lai -= 1
+        loss = abs(float((np.log(np.clip(P[np.arange(len(y)), y], 1e-12, 1)) * sw).sum()))
+        lich_su.append([it, round(loss, 5), acc, bal])
         if log and it % 25 == 0:
-            loss = float(-(np.log(np.clip(P[np.arange(len(y)), y], 1e-12, 1)) * sw).sum())
             log(f"vòng {it}: loss {loss:.4f}, top-1 val {acc:.2%} (cân bằng {bal:.2%})")
         if con_lai <= 0:
             break
     info = {"iterations": it, "best_iteration": best[3], "val_top1_start": start_top1, "val_top1": best[4],
             "val_top1_balanced_start": start_bal, "val_top1_balanced": best[0],
-            "seconds": round(time.time() - t0, 2), "lr": lr, "l2": l2, "max_iter": cfg.HEAD_SO_VONG,
-            "early_stop": cfg.HEAD_DUNG_SOM, "init": init, "n_train": int(len(y)), "n_val": int(len(yv))}
+            "seconds": round(time.time() - t0, 2), "optimizer": "Adam, mỗi vòng học cả bộ ảnh",
+            "balance": "món ít ảnh được tính nặng hơn (trọng số tỉ lệ nghịch số ảnh học)", "lr": lr, "l2": l2, "max_iter": cfg.HEAD_SO_VONG,
+            "early_stop": cfg.HEAD_DUNG_SOM, "init": init, "n_train": int(len(y)), "n_val": int(len(yv)),
+            "history": lich_su}  # [[vòng, loss, top-1 val, top-1 val cân bằng]], vòng 0 = trước khi học
     return best[1], best[2], info

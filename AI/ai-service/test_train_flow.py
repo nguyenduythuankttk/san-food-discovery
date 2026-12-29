@@ -3,6 +3,7 @@
 - Thứ tự lỗi: chưa món nào đủ ảnh -> báo thiếu ảnh (kể cả khi thiếu base_features); có món đủ ảnh mà thiếu
   base_features.npz -> câu lỗi tiếng Việt cho admin (thiếu đặc trưng 30 món gốc).
 - K3 (giao việc phần 2): thêm 1 món mới bằng dữ liệu giả -> v2; activate v1 -> chỉ còn món gốc, model_version = 1.
+- Train xong luôn ra version kèm báo cáo, kể cả khi kém hơn; model đang chạy chỉ đổi khi admin chọn.
 - Món mới 0 ảnh được nêu tên trong câu lỗi + skipped; đổi mã món đã train -> đổi tên lớp tại chỗ (không thành 2 lớp);
   món đã train dưới MIN_ANH vẫn train, không nêu trong skipped; hết ảnh -> bỏ lớp + nêu lý do; không món nào đủ -> không
   ra version.
@@ -106,8 +107,15 @@ if __name__ == "__main__":
             clf.reload(v)
             models.set_current(v, reason)
 
-        def chay(job_id, foods):
-            return train_flow.run(job_id, foods, clf, models, samples, base, Cfg, activate, log=lambda s: None)
+        def chay(job_id, foods, dung=True, **kw):
+            """1 lượt train. dung: rồi admin bấm "Dùng bản này"."""
+            truoc = clf.version
+            out = train_flow.run(job_id, foods, clf, models, samples, base, Cfg, log=lambda s: None, **kw)
+            assert clf.version == models.current() == truoc, "train xong không được tự đổi model đang chạy"
+            assert read_json(models.vdir(out["version"]) / "bao_cao.json")["parent"] == truoc
+            if dung:
+                activate(out["version"], "admin")
+            return out
 
         foods = [{"food_id": 31, "label": "tau_hu"}]
 
@@ -161,15 +169,27 @@ if __name__ == "__main__":
         except JobFailed as e:
             assert "không khớp" in str(e), e
 
-        # 5) K3: đủ ảnh + base đúng -> v2 có món mới, kích hoạt; rollback v1 -> chỉ còn món gốc
+        # 5) K3: đủ ảnh + base đúng -> v2 có món mới, admin chọn thì chạy; rollback v1 -> chỉ còn món gốc
         ghi_base(base, arrays)
-        out = chay(5, foods)
-        assert out["version"] == 2 and clf.version == 2, out
+        out = chay(5, foods, dung=False)
+        assert out["version"] == 2, out
+        # chưa dùng v2 mà bấm train lần nữa: không train lại y hệt, chỉ chỗ xem báo cáo
+        try:
+            chay(5, foods)
+            raise AssertionError("phải lỗi")
+        except JobFailed as e:
+            assert "v2 đã học đúng bộ ảnh này" in str(e) and "báo cáo" in str(e), e
+        assert models.version_numbers() == [1, 2]
+        activate(2, "admin")
+        moi = read_json(models.vdir(2) / "metrics.json")["train"]["history"]
+        assert moi[0] == [0, None, 1.0, 1.0] and [r[0] for r in moi] == list(range(len(moi))), moi
         assert out["metrics"]["foods"][0]["label"] == "tau_hu" and out["metrics"]["foods"][0]["food_id"] == 31, out
         assert clf.labels == ["banh_beo", "bun_bo_hue", "pho", "tau_hu"], clf.labels
         x_moi = featurize([cv2.imdecode(np.frombuffer(anh(rng, 99), np.uint8), cv2.IMREAD_COLOR)])
         assert clf.predict(x_moi, 1)[0][0] == "tau_hu", clf.predict(x_moi, 3)
         man = models.info(2)["manifest"]
+        cach = man["params"]  # trang báo cáo hiện cho người kỹ thuật
+        assert cach["optimizer"].startswith("Adam,") and "lật ngang" in cach["augment"] and "tỉ lệ nghịch" in cach["balance"], cach
         assert man["source"] == "system" and man["job_id"] == 5 and man["parent"] == 1 and "31" in man["samples"]
         assert all(r["split"] for r in samples.index(31)), "tập ảnh đã dùng phải được khoá"
         activate(1, "rollback")
@@ -186,8 +206,8 @@ if __name__ == "__main__":
             return [(x["label"], x["food_id"]) for x in sorted(models.info(v)["labels"], key=lambda x: x["index"])]
         goc3 = [("banh_beo", None), ("bun_bo_hue", None), ("pho", None)]
 
-        # 6) admin đổi mã món đã train (tau_hu -> "Dau hu"): đổi tên lớp TẠI CHỖ, 1 food_id chỉ 1 lớp, cổng không báo
-        #    "2 món quá giống nhau"; món đổi tên là món cũ (G2), không phải món mới (G3)
+        # 6) admin đổi mã món đã train (tau_hu -> "Dau hu"): đổi tên lớp TẠI CHỖ, 1 food_id chỉ 1 lớp; món đổi tên là món cũ,
+        #    không phải món mới
         out = chay(6, [{"food_id": 31, "label": "Dau hu", "name": "Đậu hũ"}])
         assert out["version"] == 3 and out["skipped"] == [], out
         # món học lại (không phải món mới) vẫn có điểm trên ảnh kiểm tra (trước đây bảng version hiện "–")
@@ -270,6 +290,16 @@ if __name__ == "__main__":
             assert str(e).startswith("Không có món mới hay ảnh mới nào để train"), e
         out = chay(15, foods2)
         assert out["version"] == 9 and not clf.not_dish and not any("not_dish" in x for x in models.info(9)["labels"])
+
+        # 9e) train ra bản kém hẳn (lớp cuối bị xáo): vẫn ra version và báo cáo nói rõ kém bao nhiêu, model đang chạy giữ nguyên
+        def fit_hong(*a, **k):
+            W, b, info = train_flow.train_head.fit(*a, **k)
+            return np.roll(W, 1, 0), np.roll(b, 1), info
+        samples.add(31, [anh(rng, 3) for _ in range(6)], group="them-4", source="video")
+        out = chay(16, foods2, dung=False, fit=fit_hong)
+        bc = read_json(models.vdir(10) / "bao_cao.json")
+        assert out["version"] == 10 and clf.version == 9 and bc["changes"]["broken"] > 30 > bc["changes"]["fixed"], bc["changes"]
+        assert out["metrics"]["base_top1"] < 0.5 < out["metrics"]["base_top1_before"], out["metrics"]
 
         # 10) đọc / ghi cùng 1 file JSON từ nhiều luồng (Windows: os.replace đè lúc luồng khác đang mở đọc)
         p = Path(tmp) / "data" / "tranh_chap.json"

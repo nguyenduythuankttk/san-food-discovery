@@ -37,8 +37,3 @@ def chon_nguong(bang, muc_tieu, lo, hi):
         if r["kept"] and r["acc_kept"] >= muc_tieu:
             return float(min(max(r["t"], lo), hi))
     return float(hi)
-
-
-def tai_nguong(bang, t):
-    """Dòng của bảng tại ngưỡng t (gần nhất)."""
-    return min(bang, key=lambda r: abs(r["t"] - t))

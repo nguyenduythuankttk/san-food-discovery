@@ -120,9 +120,18 @@ if __name__ == "__main__":
         store.delete_version(2)
         assert store.version_numbers() == [1]
 
-        # current.json hỏng -> lấy version lớn nhất còn lại
-        (store.root / "current.json").write_text("hỏng", encoding="utf-8")
+        # current.json hỏng -> bản được chọn gần nhất mà vẫn còn, KHÔNG lấy bản mới hơn mà chưa ai chọn
+        def hong():
+            (store.root / "current.json").write_text("hỏng", encoding="utf-8")
+        hong()
         assert store.current() == 1
+        assert store.new_version(W2, b2, labels2, {"threshold": 0.55}, {"backbone": goc, "source": "system"}) == 2
+        assert store.current() == 1, "v2 mới train xong, admin chưa chọn"
+        store.set_current(2, "admin")
+        hong()
+        assert store.current() == 2
+        (store.root / "history.jsonl").unlink()
+        assert store.current() == 1, "không còn dấu vết nào thì về bản gốc"
 
     # thiếu cả file tách lẫn food30.onnx -> câu lỗi nói rõ thiếu gì
     with tempfile.TemporaryDirectory() as tmp:

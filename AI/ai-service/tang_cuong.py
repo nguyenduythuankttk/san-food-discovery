@@ -12,6 +12,8 @@ Vì sao làm lúc thêm ảnh: cách A train trên ĐẶC TRƯNG tính sẵn (20
 import cv2
 import numpy as np
 
+MO_TA = "lật ngang, cắt 80 đến 100% mỗi cạnh, đổi sáng và tương phản 20% (chỉ ảnh học của món thêm)"  # ghi vào báo cáo
+
 
 def tang_cuong(bgr, sha1, so_ban, cat_min=0.8, sang=0.2):
     """Ảnh BGR -> list so_ban ảnh BGR đã biến đổi (cùng kích thước ảnh vào)."""

@@ -2,7 +2,7 @@
 // Chạy trên bản đã build (npm run build && npm run preview -- --port 8000): chính sách CSP chỉ có trong bản build.
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 const base = process.env.PBL4_WEB_URL || 'http://127.0.0.1:8000'
 const browser = await chromium.launch({ headless: true })
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } })
@@ -235,6 +235,65 @@ try {
     })), `training action clipped at ${width}px`)
   }
 
+  // báo cáo mẫu của mô hình gốc: không có bản trước để so
+  await page.goto(`${base}/training/report.html?v=1&demo=1`)
+  await page.getByText('Đây là mô hình gốc nên không có bản trước để so.').waitFor()
+  assert.doesNotMatch(await page.locator('#report').innerText(), /v0|lượt #|undefined|null|NaN/)
+
+  // báo cáo huấn luyện (số thật của một lượt train thử): bản mới chờ admin chọn, phần kỹ thuật mở bằng nút, tên món là dữ liệu lạ
+  const answer = (body, status = 200) => (route) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  const model = (version) => ({ version, created_at: new Date().toISOString(), source: 'system', job_id: version, base_top1: 0.86, foods: [] })
+  const report = JSON.parse(await readFile(new URL('../js/training/demo-report.json', import.meta.url), 'utf8'))
+  await page.route('**/api/v1/admin/models', answer({ current: 4, base_labels: ['pho'], versions: [model(5), model(4)] }))
+  await page.route('**/api/v1/admin/models/5/report', answer(report))
+  await page.route(/\/api\/v1\/foods\?/, answer({ items: [{ food_id: 34, name: payload, label: 'banh_bao' }], total: 1 }))
+  await page.goto(`${base}/training/`)
+  await page.locator('#train').getByText('v5 mới hơn bản đang dùng.').waitFor()
+  await page.locator('#train').getByRole('link', { name: 'Xem báo cáo v5' }).click()
+  await page.getByRole('heading', { name: 'Báo cáo v5', exact: true }).waitFor()
+  const sheet = page.locator('article')
+  assert.match(await sheet.innerText(), /86\s+trên 100 ảnh[\s\S]*75 đúng tên món[\s\S]*22 “Chưa rõ”[\s\S]*3 sai tên món/)
+  await sheet.locator('strong', { hasText: payload }).waitFor()
+  assert.equal(await page.evaluate(() => window.__injected), undefined)
+  const tech = page.locator('#tech')
+  const more = sheet.getByRole('button', { name: 'Thông số kỹ thuật cụ thể' })
+  assert(await tech.isHidden(), 'technical numbers stay closed until asked for')
+  await more.focus()
+  await page.keyboard.press('Enter')
+  assert.equal(await more.getAttribute('aria-expanded'), 'true')
+  assert.equal(await tech.locator('canvas').count(), 4)
+  assert.equal(await tech.locator('[data-matrix] tbody tr').count(), report.classes.length)
+  const byDish = tech.getByRole('region', { name: 'Số đo từng món' })
+  assert.match(await byDish.locator('tbody tr').first().innerText(), /66,7%/, 'weakest dish first')
+  await byDish.getByRole('button', { name: 'F1' }).click()
+  assert.match(await byDish.locator('tbody tr').first().innerText(), /0,984/)
+  assert.equal(await byDish.locator('th[aria-sort=descending]').innerText().then((s) => s.slice(0, 2)), 'F1')
+  await tech.locator('[data-at="28 25"]').click()
+  assert.match(await tech.locator('[data-read]').innerText(), /^pho: đoán nhầm thành hu_tieu 9 trên 81 ảnh \(11,1%\)$/)
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 })
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth > 0), false, `report overflows at ${width}px`)
+  }
+  await more.click()
+  assert(await tech.isHidden())
+  await sheet.getByRole('button', { name: 'Dùng bản này' }).click()
+  assert.match(await page.locator('dialog').innerText(), /Dùng v5\?[\s\S]*quay lại v4/)
+  assert.equal(sent.some(([p]) => p.endsWith('/activate')), false, 'reading a report must not change the model in use')
+  await page.locator('dialog [data-confirm]').click()
+  await page.locator('[data-state]').getByText('Đang dùng').waitFor()
+  assert.deepEqual(sent.at(-1), ['/admin/models/5/activate', null])
+  assert.equal(await sheet.getByRole('button', { name: 'Dùng bản này' }).count(), 0)
+  // bản học trước khi có báo cáo chỉ còn điểm lúc đầu và lúc dừng: nói rõ bằng chữ, không vẽ biểu đồ rỗng
+  await page.route('**/api/v1/admin/models/5/report', answer({ ...report, training: { ...report.training, history: [[0, null, 0.6, 0.5], [16, null, 0.8, 0.9]] } }))
+  await page.reload()
+  await more.click()
+  await tech.getByText('không lưu số đo từng vòng').waitFor()
+  assert.equal(await tech.locator('canvas').count(), 2)
+  await page.route('**/api/v1/admin/models/5/report', answer({ error: 'model report not available' }, 404))
+  await page.reload()
+  await page.getByText('Chưa lập được báo cáo của v5').waitFor()
+  await page.unrouteAll()
+
   // huấn luyện toàn bộ ảnh (Kaggle): hỏi trước khi gửi, hiện tiến độ, dừng được giữa chừng
   await page.goto(`${base}/training/`)
   const train = page.locator('#train')
@@ -245,6 +304,8 @@ try {
   assert.equal(await page.evaluate(() => window.__injected), undefined)
   assert.match(await jobRow(5).innerText(), /Toàn bộ ảnh[\s\S]*v2[\s\S]*87\.3% → 89\.1%[\s\S]*60\.0% → 85\.0%/)
   assert.equal(await jobRow(5).getByRole('link', { name: /Kaggle/ }).getAttribute('rel'), 'noreferrer noopener')
+  const [toReport, toKaggle] = await Promise.all([/báo cáo/, /Kaggle/].map((name) => jobRow(5).getByRole('link', { name }).boundingBox()))
+  assert(toKaggle.x - toReport.x - toReport.width >= 8, 'the two links of a finished run must not touch')
   const trainingPosts = () => sent.filter(([p]) => p.startsWith('/admin/training-jobs'))
   await full.click()
   assert.match(await page.locator('dialog').innerText(), /Kaggle[\s\S]*riêng tư[\s\S]*phi thương mại/)

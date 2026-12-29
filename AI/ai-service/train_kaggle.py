@@ -2,15 +2,15 @@
 
   máy chủ AI (file này)                                       Kaggle (kaggle_train.py)
   1. chọn món, gói ảnh đã thu + model đang dùng ── gửi ──►    2. train cả model: 30VNFoods + ảnh đã thu (~45 phút)
-  4. tải về, TỰ KIỂM LẠI, đạt thì mới đổi model ◄── chờ ──    3. model mới + số liệu để kiểm
+  4. tải về, TỰ KIỂM LẠI, ghi version + báo cáo ◄── chờ ──    3. model mới + số liệu để kiểm
 
 Khác cách A (train_flow.py, ~30 giây, chỉ học lớp cuối): học lại cả "mắt nhìn" của model, học được ảnh thêm của 30 món gốc
 (vd ảnh chụp từ kiosk), và không cần có món mới.
 
 - Ảnh khách quét (la_anh_quet) KHÔNG rời máy chủ, trừ khi bật config.KAGGLE_GUI_ANH_SCAN. Tập test của món mới cũng không
   gửi: để dành cho số liệu báo cáo.
-- Model mới chỉ thay model đang dùng khi: chạy trên máy này ra đúng kết quả lúc train; qua cổng G1–G4 (danh_gia.py); và nếu
-  không thêm món nào thì phải HƠN RÕ model đang dùng (hon_ro). Không đạt thì kho model và kho ảnh không đổi gì.
+- Model mới chạy trên máy này phải ra đúng kết quả lúc train, không thì coi là hỏng: kho model và kho ảnh không đổi gì. Còn hơn
+  hay kém model đang dùng thì vẫn ghi version kèm báo cáo (bao_cao.py), KHÔNG tự đổi model: admin đọc báo cáo rồi chọn.
 - AI tắt giữa chừng: bật lại thì JobRunner gọi lại run() với luot.viec đã nhớ, vào thẳng bước chờ, không gửi lại.
 
 <AI_DATA_DIR>/kaggle/<job_id>/: goi/ (bộ dữ liệu gửi đi), lenh/ (script), ke_hoach.json, ket_qua/. Xong lượt thì xoá file nặng.
@@ -30,13 +30,14 @@ from pathlib import Path
 import numpy as np
 
 import kaggle_train
+from bao_cao import lap_sau_train
 from danh_gia import danh_gia
 from kaggle_cli import LENH, Kaggle, LoiKaggle
 from labels_map import to_dish_code
 from model_store import file_tam, read_json, sha256_12, thay_file, write_json
 from sample_store import doc_anh
 from train_api import featurizer
-from train_flow import JobFailed, chon_lop, ghep_so_do, nhan_json
+from train_flow import THIEU_BASE, JobFailed, anh_da_dung, chon_lop, da_hoc_roi, ghep_so_do, nhan_json
 from train_head import softmax
 
 BO_DU_LIEU, SCRIPT = "san-du-lieu-train", "san-train-toan-bo"  # tên trên Kaggle, trong tài khoản đang đăng nhập, riêng tư
@@ -74,14 +75,19 @@ def chon_mon(foods, v, models, samples, cfg):
     return chon, kho
 
 
+def cach_train(cfg):
+    """Tham số học ghi vào manifest của version (báo cáo hiện lại, hoc_het_roi so)."""
+    return {**kaggle_train.CACH_TRAIN, **cfg.KAGGLE_TRAIN}
+
+
 def hoc_het_roi(chon, kho, models, v):
-    """Model đang dùng đã là kết quả train toàn bộ trên đúng các món và ảnh này: train nữa chỉ ra bản gần như cũ, mỗi lần tốn
-    45 phút GPU (cùng luật "không có gì mới thì không ra version" của train_flow)."""
+    """Version v đã là kết quả train toàn bộ trên đúng các món, các ảnh và cách học này: train nữa chỉ ra bản gần như cũ, mỗi lần
+    tốn 45 phút GPU (cùng luật "không có gì mới thì không ra version" của train_flow)."""
     x = models.info(v)
-    if x["manifest"]["source"] != "kaggle" or [lb for lb, _, _ in chon.lop] != [m["label"] for m in x["labels"]]:
+    if (x["manifest"]["source"] != "kaggle" or not json.loads(json.dumps(cach_train(kho.cfg))).items() <= x["manifest"]["params"].items()
+            or [(lb, lb in chon.not_dish) for lb, _, _ in chon.lop] != [(m["label"], m.get("not_dish", False)) for m in x["labels"]]):
         return False
-    da_hoc = {int(f): {s for anh in tap.values() for s in anh} for f, tap in x["manifest"]["samples"].items()}
-    return da_hoc == {f: {r["sha1"] for r in kho.index(f)} for f in [f for _, f, _ in chon.lop if f is not None] + list(chon.goc_them)}
+    return anh_da_dung(x["manifest"]) == {f: {r["sha1"] for r in kho.index(f)} for f in [f for _, f, _ in chon.lop if f is not None] + list(chon.goc_them)}
 
 
 def dong_goi(thu_muc, tai_khoan, chon, kho, models, v, cfg, thu):
@@ -125,7 +131,7 @@ def dong_goi(thu_muc, tai_khoan, chon, kho, models, v, cfg, thu):
         "machine_shape": cfg.KAGGLE_MAY, "dataset_sources": [f"{tai_khoan}/{BO_DU_LIEU}", cfg.KAGGLE_BO_ANH],
         "competition_sources": [], "kernel_sources": [], "model_sources": []})
     write_json(thu_muc / "ke_hoach.json", {
-        "ma_goi": ma_goi, "version": v, "lop": chon.lop, "nhan_cu": chon.nhan_cu, "goc": chon.goc, "names": chon.names,
+        "ma_goi": ma_goi, "version": v, "lop": chon.lop, "nhan_cu": chon.nhan_cu, "goc": chon.goc,
         "not_dish": sorted(chon.not_dish), "skipped": chon.skipped, "samples": da_dung, "tap": tap_nhom})
     return len(anh)
 
@@ -133,9 +139,15 @@ def dong_goi(thu_muc, tai_khoan, chon, kho, models, v, cfg, thu):
 def gui(thu_muc, kg, luot, foods, v, models, samples, cfg, thu):
     """Gói, gửi, cho Kaggle chạy. Trả việc đã giao {"ref", "url", "luc"} (đã nhớ vào lượt)."""
     chon, kho = chon_mon(foods, v, models, samples, cfg)
-    if not thu and hoc_het_roi(chon, kho, models, v):
-        raise JobFailed(f"Model đang dùng (v{v}) đã học đúng bộ ảnh này ở lượt trước, train nữa cũng ra gần như cũ nên không chạy. "
-                        "Thêm ảnh mới rồi bấm lại.", chon.skipped)
+    if not thu:
+        if not models.base_features(models.info(v)["manifest"]["backbone"]).is_file():  # báo cáo cần file này: báo trước khi học 2 giờ
+            raise JobFailed(THIEU_BASE, chon.skipped)
+        if hoc_het_roi(chon, kho, models, v):
+            raise JobFailed(f"Model đang dùng (v{v}) đã học đúng bộ ảnh này ở lượt trước, train nữa cũng ra gần như cũ nên không "
+                            "chạy. Thêm ảnh mới rồi bấm lại.", chon.skipped)
+        for x in models.con_cua(v):
+            if hoc_het_roi(chon, kho, models, x["version"]):
+                raise JobFailed(da_hoc_roi(x["version"]), chon.skipped)
     luot.bao("Đang kiểm tài khoản Kaggle")
     tai_khoan, gio = kg.tai_khoan(), kg.gio_gpu_con()
     if gio is not None and gio < cfg.KAGGLE_GIO_GPU_TOI_THIEU:
@@ -197,14 +209,8 @@ def khop(a, b):
     return float((cos > 0.99).mean()) >= 0.9
 
 
-def hon_ro(cu, moi, lan):
-    """Số ảnh sửa đúng thêm trừ số ảnh làm sai đạt từ `lan` lần sai số trở lên (sai số = căn bậc hai của tổng 2 số đó)."""
-    sua, hong = int((moi & ~cu).sum()), int((cu & ~moi).sum())
-    return sua - hong >= lan * max(sua + hong, 1) ** 0.5
-
-
 def kiem(thu_muc, kh, clf, models, prep, cfg):
-    """Chấm model mới bằng chính máy này. Trả (W, b, hàm đặc trưng của backbone mới, số đo, vì sao không nhận | "")."""
+    """Kiểm model mới chạy đúng trên máy này rồi chấm nó. Trả (W, b, hàm đặc trưng của backbone mới, số đo)."""
     ra = thu_muc / "ket_qua"
     kq = read_json(ra / "ket_qua.json") if (ra / "ket_qua.json").is_file() else {}
     if kq.get("ma_goi") != kh["ma_goi"]:
@@ -234,7 +240,8 @@ def kiem(thu_muc, kh, clf, models, prep, cfg):
         raise JobFailed("Kaggle chấm model đang dùng ra kết quả khác máy chủ nên không so được với model mới. Model đang dùng "
                         "không đổi, báo người phụ trách AI.")
 
-    # ảnh val = 30 món gốc + các món đã thêm (cổng G1–G4 chấm phần này) + ảnh thêm của món gốc (chấm riêng, không trộn vào G1)
+    # ảnh val = 30 món gốc + các món đã thêm (điểm và ngưỡng của version tính trên phần này) + ảnh thêm của món gốc (chấm riêng,
+    # không trộn vào điểm 30 món gốc)
     nhan, X_cu, X_moi, y = [lb for lb, _, _ in kh["lop"]], X_goc_cu, X_goc, y_goc
     them = kaggle_train.doc_goi(thu_muc / "goi")[1]["val"]
     if them:
@@ -243,7 +250,7 @@ def kiem(thu_muc, kh, clf, models, prep, cfg):
         y = np.concatenate([y, [nhan[k] for *_, k in them]])
     them_goc = np.isin(y, kh["goc"]) & (np.arange(len(y)) >= len(y_goc))
     p_cu, p_moi = softmax(X_cu @ W0.T + b0), softmax(X_moi @ W.T + b)
-    g = danh_gia(p_cu[~them_goc], kh["nhan_cu"], p_moi[~them_goc], nhan, y[~them_goc], kh["goc"], cfg, names=kh["names"])
+    g = danh_gia(p_cu[~them_goc], kh["nhan_cu"], p_moi[~them_goc], nhan, y[~them_goc], kh["goc"], cfg)
     dung_cu = np.array(kh["nhan_cu"])[p_cu.argmax(1)] == y
     dung_moi = np.array(nhan)[p_moi.argmax(1)] == y
 
@@ -252,21 +259,11 @@ def kiem(thu_muc, kh, clf, models, prep, cfg):
     if them_goc.any():
         so_do["added_base"] = {"images": int(them_goc.sum()), "top1_before": float(dung_cu[them_goc].mean()),
                                "top1": float(dung_moi[them_goc].mean())}
-    ly_do = "" if g["pass"] else " ".join(g["messages"]) or "Không qua cổng kiểm định."
-    # Không thêm món nào. Toàn bộ ảnh: đòi 3 lần sai số, vì Kaggle đã chọn vòng tốt nhất theo chính các ảnh này nên may rủi cũng
-    # ra "hơn": lượt 27/12 hơn 2,1 lần (+0,84 điểm) mà kém 0,77 điểm trên 3.250 ảnh từ nguồn khác. Riêng ảnh đã thêm vào kho thì
-    # 2 lần là đủ: thường chỉ vài chục ảnh, và học được chúng chính là lý do bấm nút.
-    da_them = np.arange(len(y)) >= len(y_goc)
-    if all(i is not None for _, _, i in kh["lop"]) and not (
-            hon_ro(dung_cu, dung_moi, 3) or hon_ro(dung_cu[da_them], dung_moi[da_them], 2)):
-        ly_do = (f"Model train lại đúng {dung_moi.sum()}/{len(y)} ảnh kiểm tra, model đang dùng đúng {dung_cu.sum()} (sửa đúng thêm "
-                 f"{(dung_moi & ~dung_cu).sum()} ảnh, làm sai {(dung_cu & ~dung_moi).sum()} ảnh): không hơn rõ nên giữ model đang "
-                 "dùng. Muốn AI nhận đúng hơn thì thêm ảnh chụp ở nhiều chỗ khác nhau rồi bấm lại.")
-    return W, b, ft_moi, so_do, ly_do
+    return W, b, ft_moi, so_do
 
 
-def nhan_model(job_id, thu_muc, kh, viec, W, b, ft_moi, so_do, models, samples, cfg, activate):
-    """Đưa model mới vào kho và đổi sang nó. Trả số version."""
+def nhan_model(job_id, thu_muc, kh, viec, W, b, ft_moi, so_do, models, samples, cfg, log):
+    """Đưa model mới vào kho và lập báo cáo. Trả số version."""
     ra = thu_muc / "ket_qua"
     backbone = models.add_backbone(ra / "backbone.onnx")
     dac_trung = models.base_features(backbone)
@@ -276,14 +273,16 @@ def nhan_model(job_id, thu_muc, kh, viec, W, b, ft_moi, so_do, models, samples, 
     thay_file(tam, dac_trung)
     for fid in samples.foods():  # tính sẵn cho backbone mới: lúc thêm ảnh Go chỉ chờ 15 giây
         samples.bu_dac_trung(fid, (models.duoi_dac_trung(backbone), ft_moi))
+    for fid in kh["samples"]:  # báo cáo chấm cả model đang dùng trên các ảnh này: ảnh thêm lúc dùng backbone khác thì chưa tính
+        samples.bu_dac_trung(int(fid))
     nhan = nhan_json(kh["lop"], kh.get("not_dish", ()))  # lượt gửi đi bằng bản AI trước 28/12 chưa ghi not_dish
     v = models.new_version(W, b, nhan, so_do, {
         "backbone": backbone, "source": "kaggle", "job_id": job_id, "parent": kh["version"],
         "base_features": sha256_12(dac_trung), "samples": kh["samples"],
-        "params": {"mode": "full", "kaggle": viec["url"], **cfg.KAGGLE_TRAIN}})
+        "params": {"mode": "full", "kaggle": viec["url"], **cach_train(cfg)}})
     for fid, tap in kh["tap"].items():
         samples.khoa_tap(int(fid), tap)
-    activate(v, f"lượt train {job_id} (toàn bộ ảnh, Kaggle) đạt cổng kiểm định")
+    lap_sau_train(models, samples, cfg, v, lambda x: log(f"[train {job_id}] {x}"))
     return v
 
 
@@ -295,9 +294,9 @@ def don(thu_muc):
                 p.unlink()
 
 
-def run(job_id, foods, luot, clf, models, samples, prep, cfg, activate, log=print, lenh=LENH, thu=False):
-    """foods: như train_flow.run. Trả {"version", "skipped", "metrics"}; lỗi / không đạt -> JobFailed; admin huỷ -> DaHuy.
-    thu: lượt chạy thử, kiểm mọi thứ rồi dừng, không đổi model ("version": None, thêm "ly_do")."""
+def run(job_id, foods, luot, clf, models, samples, prep, cfg, log=print, lenh=LENH, thu=False):
+    """foods: như train_flow.run. Trả {"version", "skipped", "metrics"}; lỗi -> JobFailed; admin huỷ -> DaHuy.
+    thu: lượt chạy thử, kiểm mọi thứ rồi dừng, không ghi version ("version": None)."""
     thu_muc = Path(cfg.AI_DATA_DIR) / "kaggle" / str(job_id)
     kg, skipped = Kaggle(lenh, luot.da_huy), []
     try:
@@ -308,15 +307,14 @@ def run(job_id, foods, luot, clf, models, samples, prep, cfg, activate, log=prin
         han = max(viec["luc"] + cfg.KAGGLE_CHO_TOI_DA, time.time() + 1800)
         cho_va_tai(kg, viec["ref"], thu_muc / "ket_qua", luot, cfg, han)
         luot.bao("Đã tải về, máy chủ đang kiểm lại model mới")
-        W, b, ft_moi, so_do, ly_do = kiem(thu_muc, kh, clf, models, prep, cfg)
+        W, b, ft_moi, so_do = kiem(thu_muc, kh, clf, models, prep, cfg)
         out = {"skipped": skipped, "metrics": {k: so_do[k] for k in ("base_top1", "base_top1_before", "foods", "added_base") if k in so_do}}
         if thu:
-            return {"version": None, "ly_do": ly_do or "đạt cổng kiểm định", **out}
-        if ly_do:
-            raise JobFailed(ly_do, metrics=so_do)
+            return {"version": None, **out}
         luot.cho(0)  # từ đây ghi vào kho: bấm Dừng không dừng nữa
-        v = nhan_model(job_id, thu_muc, kh, viec, W, b, ft_moi, so_do, models, samples, cfg, activate)
-        log(f"[train {job_id}] xong: version {v}, top-1 val 30 món {so_do['base_top1_before']:.2%} -> {so_do['base_top1']:.2%}")
+        v = nhan_model(job_id, thu_muc, kh, viec, W, b, ft_moi, so_do, models, samples, cfg, log)
+        log(f"[train {job_id}] xong: version {v}, top-1 val 30 món {so_do['base_top1_before']:.2%} -> {so_do['base_top1']:.2%}, "
+            f"model đang chạy vẫn là v{kh['version']}")
         return {"version": v, **out}
     except LoiKaggle as e:
         raise JobFailed(str(e), skipped) from None
@@ -357,13 +355,13 @@ def main():
 
     try:
         out = run("thu", [{"food_id": f, "label": samples.label(f)} for f in samples.foods()], Luot({"job_id": "thu"}, bao),
-                  clf, clf.store, samples, prep, config, None, thu=True)
+                  clf, clf.store, samples, prep, config, thu=True)
     except JobFailed as e:
         sys.exit(f"CHƯA CHẠY ĐƯỢC: {e}")
     except KeyboardInterrupt:
         sys.exit("Đã dừng ở máy này. Phần đã giao cho Kaggle vẫn chạy tới khi xong.")
     print(f"CHẠY ĐƯỢC: gửi, train, tải về và kiểm lại đều ổn. Model đang dùng không đổi.\n"
-          f"(Điểm lượt thử không có ý nghĩa vì chỉ học 1 vòng trên ít ảnh: {out['ly_do']})")
+          f"(Lượt thử đúng {out['metrics']['base_top1']:.1%} ảnh 30 món gốc; điểm này không có ý nghĩa vì chỉ học 1 vòng trên ít ảnh.)")
 
 
 if __name__ == "__main__":

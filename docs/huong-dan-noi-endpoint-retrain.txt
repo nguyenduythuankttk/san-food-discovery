@@ -5,7 +5,7 @@ Trang web admin /training/ (Web/html/training/index.html, Web/js/training/index.
 Go đã có API cho model, lượt train và kho ảnh (mục 1–3). Hai phần thu ảnh trên kiosk và duyệt ảnh scan (mục 4–5)
 đang chờ nối. File này liệt kê các API và dạng JSON trang đọc.
 
-Kế hoạch kỹ thuật đầy đủ (tách model, train lớp cuối, cổng kiểm định, lưu ảnh trong volume AI):
+Kế hoạch kỹ thuật đầy đủ (tách model, train lớp cuối, lưu ảnh trong volume AI; phần cổng kiểm định trong đó đã bỏ 29/12/2026):
 docs/ke-hoach-them-mon-train-lai-ai.md (file .md bị .gitignore, chỉ có trên máy đã viết; xin bản đó nếu thiếu).
 File này chỉ là HỢP ĐỒNG giữa web và Go.
 
@@ -61,10 +61,76 @@ GET /api/v1/admin/models
 POST /api/v1/admin/models/:version/activate
   Go: AI POST /models/<v>/activate (đổi models/current, nạp lại lớp cuối trong RAM).
   200: {"current": 1}       404: {"error": "model version not found"}
-  Web dùng: nút "Dùng version này" (rollback), sau đó tải lại GET /admin/models.
-  Đổi xong (và khi Go thấy lượt train Done: AI đã tự chuyển sang version mới), Go quên ngưỡng model đã nhớ; phiên quét
-  điện thoại mở sau đó hỏi lại AI GET /models nên báo đúng ngưỡng model mới. Scan và trang này dùng chung 1 aiclient
-  (Server/routes/routes.go).
+  Web dùng: nút "Dùng bản này" ở bảng "Phiên bản mô hình" và cuối trang báo cáo. Đây là cách DUY NHẤT để đổi model: train xong
+  AI chỉ ghi version mới, vẫn chạy version cũ.
+  Đổi xong, Go quên ngưỡng model đã nhớ; phiên quét điện thoại mở sau đó hỏi lại AI GET /models nên báo đúng ngưỡng model
+  mới. Scan và trang này dùng chung 1 aiclient (Server/routes/routes.go).
+
+GET /api/v1/admin/models/:version/report
+  Go: chuyển nguyên AI GET /models/<v>/report. AI lập báo cáo ngay khi train xong và lưu lại; version có từ trước 29/12/2026 thì
+  lập lúc mở lần đầu (vài giây). Version được chấm cùng với version nó được train ra (parent) trên CÙNG các ảnh không dùng để học.
+  404: {"error": "model version not found"} | {"error": "model report not available"} (kho AI thiếu ảnh hoặc đặc trưng)
+  Web dùng: trang /training/report.html?v=<version>. Mọi tỉ lệ là 0..1. Tên món là mã chuẩn, web ghép tên bằng GET /foods.
+  200:
+  {
+    "format": 1,
+    "version": 5, "parent": 4,                       // parent null với model gốc: khi đó mọi số của bản trước là null
+    "created_at": "2026-12-29T10:55:01+07:00", "source": "system", "job_id": 5,
+    "mode": "head",                                  // "head" | "full" | null (model gốc)
+    "threshold": 0.75, "threshold_before": 0.75,     // ngưỡng "Chưa rõ" của version này và của parent
+    "threshold_rule": {"target": 0.949, "min": 0.4, "max": 0.9},   // lấy ngưỡng nhỏ nhất trong khoảng mà acc_kept >= target
+    "labels": ["banh_beo", "..."],                   // theo thứ tự lớp của model
+    "dropped": [],                                   // món parent có mà version này bỏ
+    "sets": [                                        // số đo theo bộ ảnh; bộ không có ảnh thì không có trong mảng
+      {
+        "id": "all",                                 // all: mọi ảnh kiểm tra | known: ảnh của các món cả 2 version đều biết
+                                                     // base: val của 30 món gốc | base_extra: ảnh thêm của món gốc (lượt "full")
+                                                     // added_val / added_test: ảnh kiểm tra / ảnh để dành của món đã thêm
+        "n": 2635,
+        "now": {                                     // version này
+          "right": 2263, "top1": 0.858824, "ci": [0.845006, 0.871597],   // ci: khoảng tin cậy 95% (Wilson) của top1
+          "top5": 0.972676,
+          "precision": 0.851052, "recall": 0.858058, "f1": 0.852988,     // trung bình các món có ảnh trong bộ
+          "f1_weighted": 0.859688,                   // trung bình theo số ảnh
+          "confidence": 0.856008,                    // độ chắc trung bình
+          "coverage": 0.782543, "acc_kept": 0.955383,   // phần ảnh đạt ngưỡng, phần đúng trong đó (null khi không ảnh nào đạt)
+          "log_loss": 0.52926,                       // null khi bộ có món mà version đó không biết
+          "ece": 0.014037,                           // 10 khoảng đều theo độ chắc
+          "outcome": {"n": 2595, "right": 1944, "unsure": 564, "wrong": 87}   // ảnh món ăn: khách thấy đúng tên / "Chưa rõ" / sai tên
+        },
+        "before": {"...": "..."}                     // parent trên cùng ảnh, cùng dạng "now"; món parent chưa học tính là đoán sai
+      }
+    ],
+    "not_dish": {"n": 40, "named": 1, "named_before": 1},   // ảnh không phải món ăn mà bị gọi thành tên món; null khi không có ảnh loại này
+    "classes": [                                     // từng lớp, theo thứ tự labels
+      {
+        "label": "banh_bao", "food_id": 34, "not_dish": false,   // food_id null: món gốc
+        "kind": "new",                               // base: món gốc | kept: món thêm đã có ở parent | new: món mới
+        "n": 40, "right": 30,
+        "right_before": null, "fixed": null, "broken": null,   // parent đúng mấy ảnh; sai thành đúng; đúng thành sai (null khi parent chưa học)
+        "predicted": 46,                             // số ảnh AI đoán là món này
+        "precision": 0.652174, "recall": 0.75, "ci": [0.59806, 0.858129], "f1": 0.697674, "confidence": 0.635636,   // null khi n = 0
+        "unsure": 29, "wrong_sure": 1,               // khách thấy "Chưa rõ" | thấy sai tên
+        "mistaken_for": [{"label": "banh_duc", "n": 3}],     // tối đa 3 món
+        "images": {"train": 151, "val": 20, "test": 20}
+      }
+    ],
+    "confusion": [[0, 0, 58], [0, 1, 2]],            // [món thật, món AI đoán, số ảnh]; 2 số đầu là vị trí trong labels, ô 0 không ghi
+    "thresholds": [{"t": 0.3, "coverage": 0.985243, "acc_kept": 0.869531, "kept": 2537}],   // 0,30 đến 0,95; trên base + added_val
+    "calibration": [{"from": 0.1, "to": 0.2, "n": 5, "confidence": 0.176164, "accuracy": 0.4}],   // 10 khoảng; trên mọi ảnh kiểm tra
+    "changes": {"n": 2595, "fixed": 5, "broken": 18, "p": 0.010622},   // trên bộ known; p: McNemar chính xác 2 phía. null khi không có parent
+    "images": {"train": 18021, "val": 2575, "test": 60},
+    "training": {
+      "params": {"mode": "head", "optimizer": "Adam, mỗi vòng học cả bộ ảnh", "lr": 0.001},   // mọi thông số, tuỳ cách train
+      "seconds": 2.58, "epochs": 29, "best_epoch": 9,
+      "machine": null,                               // lượt "full": máy của Kaggle
+      "history": [[0, null, 0.712621, 0.689438], [1, 0.60218, 0.753786, 0.733691]]   // [vòng, loss, top1, top1 cân bằng], vòng 0 = trước khi học
+    },
+    "model": {"name": "resnet50.a1_in1k", "input": 224, "params_m": 23.57, "backbone": "3ed42f93267e", "classes": 33,
+              "head_params": 67617, "size_mb": 93.958489},   // name, input, params_m null khi thiếu model/model_info.json
+    "original_test": {"top1": 0.8819, "top5": 0.9802, "data": "30VNFoods (Train 17581 / Val 2515 / Test 5040)"},   // model gốc trên tập test, đo 1 lần; có thể null
+    "ms_per_image": 20.8                             // AI đo lúc trả, không lưu cùng báo cáo; null khi không đo được
+  }
 
 
 2. Lượt train
@@ -90,9 +156,10 @@ POST /api/v1/admin/training-jobs              {"mode": "head" | "full"}   (body 
   503: {"error": "ai service unavailable"}     - AI từ chối vì lý do khác (4xx).
   AI từ chối rõ ràng (4xx, kể cả 409 của AI): Go giữ dòng đó trong lịch sử, status "Failed". AI tắt, quá giờ hoặc trả 5xx: chưa biết
   AI đã nhận hay chưa nên Go trả 201, giữ lượt ở "Pending" kèm "error", rồi GET đối soát với AI. Câu Go tự ghi vào "error" là
-  tiếng Việt ("AI khởi động lại giữa lượt, bấm Train lại"); câu do AI gửi (lý do không đạt) giữ nguyên.
+  tiếng Việt ("AI khởi động lại giữa lượt, bấm Train lại"); câu do AI gửi (vì sao lượt không chạy được) giữ nguyên.
   Web dùng: 2 nút trong thẻ "Mô hình đang dùng"; nút "Huấn luyện toàn bộ ảnh" hỏi lại trước khi gửi. Bấm xong web hỏi
-  GET /admin/training-jobs mỗi 3 giây tới khi không còn job Pending/Running, rồi tải lại GET /admin/models.
+  GET /admin/training-jobs mỗi 3 giây tới khi không còn job Pending/Running, rồi tải lại GET /admin/models. Có version mới hơn bản
+  đang dùng thì web nhắc "v5 mới hơn bản đang dùng" kèm nút "Xem báo cáo".
 
 POST /api/v1/admin/training-jobs/:id/cancel
   Go: AI POST /train/<job_id>/cancel, ghi trạng thái AI trả về.
@@ -114,17 +181,17 @@ GET /api/v1/admin/training-jobs
       "status": "Done",                            // Pending | Running | Done | Failed (đúng StatusEnum sẵn có)
       "created_at": "2026-11-22T11:24:00+07:00",
       "finished_at": "2026-11-22T11:24:06+07:00",  // null khi chưa xong
-      "version": 3,                                // version mới tạo ra; null nếu Failed / chưa xong
+      "version": 3,                                // version mới tạo ra, CHƯA dùng tới khi admin chọn; null nếu Failed / chưa xong
       "progress": null,                            // câu tiến độ tiếng Việt của AI khi đang chạy, vd "Đã tải về, máy chủ đang kiểm lại model mới"
       "kaggle_url": "https://www.kaggle.com/code/...",   // trang của lượt trên Kaggle; null với "head" hoặc khi chưa gửi xong
-      "error": null,                               // Failed: lý do, vd "Bún chả chỉ đạt 71% trên 18 ảnh kiểm tra (cần ≥ 80%)"
+      "error": null,                               // Failed: vì sao không chạy được, vd "Không có món mới hay ảnh mới nào để train nên không tạo version (vẫn dùng v2)."
       "skipped": [                                 // món chưa đủ ảnh nên không vào lượt này
         {"food_id": 32, "label": "banh_can_moi", "name": "Bánh căn", "images": 12, "groups": 1,
          "reason": "có 12 ảnh (cần ≥ 100)"}      // câu tiếng Việt của AI, Go giữ nguyên tới web; web hiện nguyên câu
       ],
       "metrics": {                                 // null khi chưa xong / Failed
         "base_top1": 0.891,
-        "base_top1_before": 0.873,                 // chỉ lượt "full": điểm của model cũ trên CÙNG bộ ảnh kiểm tra; web hiện "87.3% → 89.1%"
+        "base_top1_before": 0.873,                 // điểm của model đang dùng lúc đó trên CÙNG bộ ảnh; web hiện "87.3% → 89.1%". Lượt trước 29/12/2026 có thể không có
         "added_base": {"images": 40, "top1_before": 0.6, "top1": 0.85},   // chỉ lượt "full" có thêm ảnh cho 30 món gốc
         "foods": [{"food_id": 31, "name": "Bún chả", "top1": 0.893}]
       }

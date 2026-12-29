@@ -76,7 +76,7 @@ def train_gia(script):
         Xv, yv = np.concatenate([moi(g["X_val"]), moi(anh["val"])]), np.concatenate([np.array(goc)[g["y_val"]], y["val"]])
         giu = [i for i in cfg["giu"] if i is not None]
         W, b = W_cu[giu][:, ::-1], b_cu[giu]
-        if kieu == "hon_it":  # đúng thêm 8 ảnh kiểm tra: hơn 2,8 lần sai số, chưa tới 3 (train_kaggle.hon_ro)
+        if kieu == "hon_it":  # đúng thêm 8 ảnh kiểm tra
             dich = ((Xv @ W.T + b).argmax(1) == yv).sum() + 8
             while ((Xv @ W.T + b).argmax(1) == yv).sum() < dich:
                 b[goc[-1]] += 0.05

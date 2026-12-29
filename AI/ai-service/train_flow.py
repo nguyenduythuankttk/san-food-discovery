@@ -11,9 +11,9 @@ Thứ tự:
   2. Ghép dữ liệu: đặc trưng 30 món gốc (base_features.npz, train + val) + món mới (train có bản tăng cường, val bản gốc).
      Tập test của món mới KHÔNG dùng ở đây (để dành cho số liệu báo cáo).
   3. Train -> xác suất val của model mới; model đang chạy chấm CÙNG tập val.
-  4. Cổng G1–G4 (danh_gia.py) + bảng ngưỡng mới.
-  5. Đạt -> ghi version mới (backbone giữ nguyên) -> khoá tập ảnh đã dùng -> kích hoạt + nạp nóng.
-     Không đạt -> lỗi kèm câu giải thích, version đang chạy giữ nguyên.
+  4. Chấm so với model đang chạy, chọn ngưỡng mới (danh_gia.py). Không có mức đạt hay không đạt.
+  5. Ghi version mới (backbone giữ nguyên) -> khoá tập ảnh đã dùng -> lập báo cáo (bao_cao.py). Model đang chạy KHÔNG đổi:
+     admin đọc báo cáo rồi chọn có dùng version mới không (POST /models/<v>/activate).
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,18 +21,19 @@ from pathlib import Path
 import numpy as np
 
 import train_head
+from bao_cao import lap_sau_train
 from danh_gia import danh_gia
 from labels_map import to_dish_code
 from model_store import sha256_12
+from tang_cuong import MO_TA
 
 
 class JobFailed(Exception):
-    """Lượt train không đạt / không chạy được. str(e) là câu cho admin (Go trả nguyên vào "error")."""
+    """Lượt train không chạy được. str(e) là câu cho admin (Go trả nguyên vào "error")."""
 
-    def __init__(self, message, skipped=None, metrics=None):
+    def __init__(self, message, skipped=None):
         super().__init__(message)
         self.skipped = skipped or []
-        self.metrics = metrics
 
 
 THIEU_BASE = ("Chưa train được: máy chủ AI thiếu file base_features.npz (đặc trưng 30 món gốc). Người kỹ thuật xin file "
@@ -58,7 +59,7 @@ GOC_KHONG_HOC = "món gốc: ảnh thêm chỉ được học khi train toàn b�
 class ChonLop:
     """Các lớp của model mới, chọn từ món Go gửi + kho ảnh + version đang chạy (chon_lop)."""
     lop: list       # [(mã món, food_id | None = món gốc, hàng W0 | None = món mới)] theo thứ tự lớp; món mới đứng cuối
-    nhan_cu: list   # mã món theo hàng W0, đã đổi tên theo Go: để cổng so với model cũ ĐẦY ĐỦ
+    nhan_cu: list   # mã món theo hàng W0, đã đổi tên theo Go: để so với model cũ ĐẦY ĐỦ
     goc: list       # 30 mã món gốc theo thứ tự lớp của v1
     goc_them: dict  # food_id -> mã món gốc có ảnh thêm trong kho
     du: list        # food_id các món Go gửi (ngoài 30 món gốc) đủ ảnh
@@ -76,6 +77,17 @@ def nhan_json(lop, not_dish):
     """labels.json của version mới. Chỉ nhóm không phải món ăn mới có "not_dish"."""
     return [{"index": i, "label": lb, "food_id": fid, **({"not_dish": True} if lb in not_dish else {})}
             for i, (lb, fid, _) in enumerate(lop)]
+
+
+def anh_da_dung(manifest):
+    """{food_id: tập sha1 mọi ảnh (học, kiểm tra, để dành) mà 1 version đã dùng}."""
+    return {int(f): {s for anh in tap.values() for s in anh} for f, tap in (manifest.get("samples") or {}).items()}
+
+
+def da_hoc_roi(v):
+    """Câu cho admin khi lượt này chỉ train lại y hệt version v, version đó train ra từ model đang dùng và chưa được chọn."""
+    return (f"Bản v{v} đã học đúng bộ ảnh này nên không train lại. Mở báo cáo của v{v} để xem rồi chọn có dùng không, "
+            "hoặc thêm ảnh mới rồi bấm lại.")
 
 
 def chon_lop(foods, v_cur, models, samples, cfg):
@@ -143,7 +155,7 @@ def chon_lop(foods, v_cur, models, samples, cfg):
 
 
 def ghep_so_do(g, food_of):
-    """Kết quả cổng (danh_gia) -> (điểm từng món đã thêm, metrics.json của version). food_of: mã món -> food_id."""
+    """Kết quả danh_gia() -> (điểm từng món đã thêm, metrics.json của version). food_of: mã món -> food_id."""
     foods = [{"food_id": food_of.get(f["label"]), "label": f["label"], "top1": f["top1"], "test_images": f["n"]}
              for f in g["foods"]]
     # món đã thêm ở version trước, lượt này học lại: điểm trên ảnh kiểm tra lấy từ bảng món cũ (trước đây hiện "–")
@@ -151,11 +163,10 @@ def ghep_so_do(g, food_of):
     foods += [{"food_id": food_of[r["label"]], "label": r["label"], "top1": r["top1_moi"], "test_images": r["n"]}
               for r in g["cu"] if r["label"] in food_of and r["label"] not in moi_lb]
     return foods, {"base_top1": g["base_top1_moi"], "base_top1_before": g["base_top1_cu"], "val_top1": g["base_top1_moi"],
-                   "foods": foods, "threshold": g["threshold"], "threshold_table": g["threshold_table"], "gate": g["checks"],
-                   "old_foods": g["cu"][:10]}
+                   "foods": foods, "threshold": g["threshold"], "threshold_table": g["threshold_table"], "old_foods": g["cu"][:10]}
 
 
-def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=True, log=print, fit=train_head.fit):
+def run(job_id, foods, clf, models, samples, base_path, cfg, use_aug=True, log=print, fit=train_head.fit):
     """foods: [{"food_id", "label", "name"?}] (mọi món Go đang có). Trả {"version", "skipped", "metrics"}; lỗi -> JobFailed.
 
     "name" (tên tiếng Việt Go lấy từ foods.name) chỉ dùng cho câu lỗi gửi admin; thiếu thì dùng mã món như cũ.
@@ -176,14 +187,18 @@ def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=T
     # Chỉ ra version mới khi có gì đổi so với version đang chạy: món mới được train, món đã có thêm / bớt ảnh, lớp đổi tên,
     # đổi dấu không phải món ăn hoặc bị bỏ. Không thì lượt này chỉ học lại y nguyên (v3 ≈ v2, 27/11: Gà nướng bị bỏ qua mà
     # vẫn "Xong") -> báo rõ, giữ model.
-    da_dung = manifest0.get("samples") or {}
-    doi = [fid for _, fid, i in lop if fid is not None and (
-        i is None or {r["sha1"] for r in samples.index(fid)} != {x for xs in (da_dung.get(str(fid)) or {}).values() for x in xs})]
+    anh = {fid: {r["sha1"] for r in samples.index(fid)} for _, fid, _ in lop if fid is not None}
+    da_dung = anh_da_dung(manifest0)
+    doi = [fid for _, fid, i in lop if fid is not None and (i is None or anh[fid] != da_dung.get(fid, set()))]
     if not (doi or chon.bo or any(i is not None and (lb != lop0[i]["label"] or (lb in chon.not_dish) != lop0[i].get("not_dish", False))
                                   for lb, _, i in lop)):
         ly_do = chon.ly_do(skipped)
         raise JobFailed(f"Không có món mới hay ảnh mới nào để train nên không tạo version (vẫn dùng v{v_cur})"
                         + (f". Bỏ qua: {ly_do}." if ly_do else "."), skipped)
+    labels_json = nhan_json(lop, chon.not_dish)
+    for x in models.con_cua(v_cur):
+        if x["manifest"]["source"] == "system" and x["labels"] == labels_json and anh_da_dung(x["manifest"]) == anh:
+            raise JobFailed(da_hoc_roi(x["version"]), skipped)
     labels = [lb for lb, _, _ in lop]
     food_of = {lb: fid for lb, fid, _ in lop if fid is not None}
     giu = [i for _, _, i in lop if i is not None]  # hàng W0 của lớp giữ lại, đứng trước món mới (train_head.khoi_tao)
@@ -214,25 +229,25 @@ def run(job_id, foods, clf, models, samples, base_path, cfg, activate, use_aug=T
     p_old = train_head.softmax(X_val @ W0.T + b0)
     p_new = train_head.softmax(X_val @ W.T + b)
 
-    # 4. cổng
-    g = danh_gia(p_old, chon.nhan_cu, p_new, labels, yv_code, base["codes"], cfg, names=chon.names)
+    # 4. so với model đang chạy, chọn ngưỡng
+    g = danh_gia(p_old, chon.nhan_cu, p_new, labels, yv_code, base["codes"], cfg)
     foods_metrics, metrics = ghep_so_do(g, food_of)
     metrics["train"] = info
-    if not g["pass"]:
-        raise JobFailed(" ".join(g["messages"]) or "Không qua cổng kiểm định.", skipped, metrics)
 
-    # 5. ghi version + kích hoạt
-    labels_json = nhan_json(lop, chon.not_dish)
+    # 5. ghi version + báo cáo
     manifest = {
         "backbone": manifest0["backbone"], "source": "system", "job_id": job_id, "parent": v_cur,
         "base_features": sha256_12(base_path),
         "samples": {str(fid): {s: sorted(r["sha1"] for r in samples.index(fid) if sp.get(r["group"]) == s)
                                for s in ("train", "val", "test")} for fid, sp in used.items()},
-        "params": {"mode": "head", "augment": use_aug, **{k: info[k] for k in ("lr", "l2", "max_iter", "early_stop", "init")}},
+        "params": {"mode": "head", "augment": use_aug and MO_TA,
+                   **{k: info[k] for k in ("optimizer", "balance", "lr", "l2", "max_iter", "early_stop", "init")}},
     }
     v = models.new_version(W, b, labels_json, metrics, manifest)
     for fid, sp in used.items():
         samples.khoa_tap(fid, sp)
-    activate(v, f"lượt train {job_id} (cách A) đạt cổng kiểm định")
-    log(f"[train {job_id}] xong: version {v}, top-1 val 30 món {g['base_top1_moi']:.2%}, ngưỡng {g['threshold']:g}")
-    return {"version": v, "skipped": skipped, "metrics": {"base_top1": g["base_top1_moi"], "foods": foods_metrics}}
+    lap_sau_train(models, samples, cfg, v, lambda x: log(f"[train {job_id}] {x}"))
+    log(f"[train {job_id}] xong: version {v}, top-1 val 30 món {g['base_top1_cu']:.2%} -> {g['base_top1_moi']:.2%}, "
+        f"ngưỡng {g['threshold']:g}, model đang chạy vẫn là v{v_cur}")
+    return {"version": v, "skipped": skipped,
+            "metrics": {"base_top1": g["base_top1_moi"], "base_top1_before": g["base_top1_cu"], "foods": foods_metrics}}

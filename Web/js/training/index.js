@@ -9,6 +9,7 @@ import { initAdmin } from '../shared/layout.js'
 import { alertBox, badge, btn, confirmDialog, emptyState, field, formatDateTime, h, icon, imageUploader, loadingBlock, render, setBusy, showError, showFieldErrors, thumb, toast } from '../shared/ui.js'
 import { demoApi, demoBlob } from './demo.js'
 import { describePick, dirOf, droppedPicks } from './pick.js'
+import { MODEL_SOURCE, allFoods, confirmActivate } from './shared.js'
 
 initAdmin('training')
 
@@ -61,10 +62,10 @@ function failed(el, err, endpoint, retry) {
   )
 }
 
-const MODEL_SOURCE = { factory: 'Mô hình gốc', kaggle: 'Toàn bộ ảnh (Kaggle)', system: 'Hệ thống (lớp cuối)' }
+const reportLink = (v, cls, label = 'Xem báo cáo') => h`<a href="/training/report.html?v=${v}${DEMO && '&demo=1'}" class="${cls}" aria-label="${label} v${v}">${label}</a>`
 const MODE = { head: 'Lớp cuối', full: 'Toàn bộ ảnh' }
 const percent = (v) => (v == null ? '—' : `${(v * 100).toFixed(1)}%`)
-/** Điểm trước và sau lượt train; lượt nhanh không có điểm trước */
+/** Điểm trước và sau lượt train; lượt cũ có thể không ghi điểm trước */
 const change = (before, after) => (before == null ? percent(after) : `${percent(before)} → ${percent(after)}`)
 /** Trang của lượt trên Kaggle: nơi duy nhất dừng hẳn được lượt đã giao */
 const kaggleLink = (url, cls) =>
@@ -77,7 +78,7 @@ const STATUS = {
   Pending: ['Đang chờ', 'neutral'],
   Running: ['Đang huấn luyện', 'info'],
   Done: ['Xong', 'success'],
-  Failed: ['Không đạt', 'danger'],
+  Failed: ['Không hoàn tất', 'danger'],
 }
 const statusBadge = (s) => badge(STATUS[s]?.[0] ?? s, STATUS[s]?.[1] ?? 'neutral')
 
@@ -194,8 +195,16 @@ function drawTrain() {
     if (!models) return loadingBlock('Đang tải mô hình…', 'py-8')
     if (models.error) return h`<div data-error></div>`
     const cur = models.versions.find((v) => v.version === models.current)
+    const newest = models.versions[0]
     const job = running()
     return h`<div class="space-y-5">
+      ${
+        newest?.version > models.current &&
+        h`<div class="flex flex-col gap-3 rounded-tile bg-warning-soft p-4 sm:flex-row sm:items-center sm:justify-between">
+          <p class="min-w-0 text-sm leading-relaxed text-fg"><strong>v${newest.version} mới hơn bản đang dùng.</strong> Đọc báo cáo rồi chọn có đổi sang bản này không.</p>
+          ${reportLink(newest.version, btn('primary'))}
+        </div>`
+      }
       <dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
         <div><dt class="text-xs text-muted">Phiên bản</dt><dd class="font-display text-3xl font-black text-fg tabular">v${models.current}</dd></div>
         <div><dt class="text-xs text-muted">Nguồn</dt><dd class="mt-1.5 text-sm font-semibold text-fg">${MODEL_SOURCE[cur?.source] ?? '—'}</dd></div>
@@ -205,7 +214,7 @@ function drawTrain() {
       <div class="border-t border-line pt-5">${job ? runningBox(job) : startButtons()}</div>
     </div>`
   })()
-  section(trainEl, 'Mô hình đang dùng', 'Bản mới không đạt thì hệ thống giữ bản đang dùng.', body)
+  section(trainEl, 'Mô hình đang dùng', 'Học xong, AI vẫn dùng bản này tới khi bạn chọn bản khác.', body)
   if (models?.error) failed(trainEl.querySelector('[data-error]'), models.error, 'GET /admin/models', loadModels)
   trainEl.querySelector('[data-train="head"]')?.addEventListener('click', async (e) => {
     const b = e.currentTarget
@@ -231,9 +240,10 @@ function jobResult(j) {
   if (j.status === 'Failed') return h`<p class="text-danger">${j.error ?? 'Không rõ lý do'}</p>`
   if (j.status !== 'Done') return h`<p class="text-muted">${j.progress ?? '—'}</p>`
   const added = j.metrics?.added_base
-  return h`<p class="text-fg">Lên <strong>v${j.version}</strong> · 30 món gốc ${change(j.metrics?.base_top1_before, j.metrics?.base_top1)}</p>
+  return h`<p class="text-fg">Ra <strong>v${j.version}</strong> · 30 món gốc ${change(j.metrics?.base_top1_before, j.metrics?.base_top1)}</p>
     ${added && h`<p class="mt-0.5 text-xs text-muted">Ảnh thêm của món gốc ${change(added.top1_before, added.top1)} (${added.images} ảnh kiểm tra)</p>`}
-    ${j.metrics?.foods?.length > 0 && h`<p class="mt-0.5 text-xs text-muted">${j.metrics.foods.map((f) => `${f.name} ${percent(f.top1)}`).join(' · ')}</p>`}`
+    ${j.metrics?.foods?.length > 0 && h`<p class="mt-0.5 text-xs text-muted">${j.metrics.foods.map((f) => `${f.name} ${percent(f.top1)}`).join(' · ')}</p>`}
+    ${reportLink(j.version, 'mr-4 inline-flex min-h-9 items-center text-sm font-semibold text-primary hover:underline')}`
 }
 
 function drawJobs() {
@@ -277,7 +287,7 @@ function drawVersions() {
   section(
     versionsEl,
     'Phiên bản mô hình',
-    'Có thể quay lại bản cũ ngay.',
+    'Đổi sang bản nào cũng được, kể cả quay lại bản cũ.',
     h`<div class="relative -mx-5 overflow-x-auto sm:-mx-6"><table class="w-full min-w-[44rem] text-left text-sm [&_td:first-child]:pl-6 [&_td:last-child]:pr-6 [&_th:first-child]:pl-6 [&_th:last-child]:pr-6">
       <thead class="border-y border-line text-[13px] whitespace-nowrap text-muted"><tr>
         <th scope="col" class="px-4 py-3 font-medium">Phiên bản</th><th scope="col" class="px-4 py-3 font-medium">Tạo lúc</th>
@@ -289,28 +299,17 @@ function drawVersions() {
           <td class="px-4 py-3 whitespace-nowrap"><span class="font-semibold text-fg tabular">v${v.version}</span> <span class="text-xs text-muted">${MODEL_SOURCE[v.source] ?? '—'}</span></td>
           <td class="px-4 py-3 whitespace-nowrap text-muted">${formatDateTime(v.created_at)}</td>
           <td class="px-4 py-3 whitespace-nowrap tabular">${percent(v.base_top1)}</td>
-          <td class="px-4 py-3">${v.foods.length ? v.foods.map((f) => h`<span class="mr-1 mb-1 inline-block">${badge(`${f.name} ${percent(f.top1)}`, f.top1 >= 0.8 ? 'success' : 'warning')}</span>`) : h`<span class="text-muted">—</span>`}</td>
-          <td class="px-4 py-3 text-right whitespace-nowrap">${
-            v.version === models.current ? badge('Đang dùng', 'primary') : h`<button type="button" class="${btn('secondary', 'sm')}" data-activate="${i}">${icon(RotateCcw)}Dùng bản này</button>`
-          }</td>
+          <td class="px-4 py-3">${v.foods.length ? v.foods.map((f) => h`<span class="mr-1 mb-1 inline-block">${badge(`${f.name} ${percent(f.top1)}`)}</span>`) : h`<span class="text-muted">—</span>`}</td>
+          <td class="px-4 py-3 text-right whitespace-nowrap">
+            ${reportLink(v.version, btn('ghost', 'sm'), 'Báo cáo')}
+            ${v.version === models.current ? badge('Đang dùng', 'primary') : h`<button type="button" class="${btn('secondary', 'sm')}" data-activate="${i}">${icon(RotateCcw)}Dùng bản này</button>`}
+          </td>
         </tr>`,
       )}</tbody></table></div>`,
   )
-  versionsEl.querySelectorAll('[data-activate]').forEach((b) => {
-    const v = models.versions[Number(b.dataset.activate)]
-    b.addEventListener('click', () =>
-      confirmDialog({
-        title: `Dùng lại v${v.version}?`,
-        confirmLabel: 'Đổi phiên bản',
-        body: `AI sẽ nhận diện bằng v${v.version} ngay. AI sẽ không nhận ra các món chỉ có ở bản mới hơn.`,
-        onConfirm: async () => {
-          await api(`/admin/models/${v.version}/activate`, { method: 'POST' })
-          toast(`Đang dùng v${v.version}`)
-          loadModels()
-        },
-      }),
-    )
-  })
+  versionsEl
+    .querySelectorAll('[data-activate]')
+    .forEach((b) => b.addEventListener('click', () => confirmActivate(api, models.versions[Number(b.dataset.activate)].version, models.current, loadModels)))
 }
 
 // ================= ảnh huấn luyện của 1 món =================
@@ -330,22 +329,12 @@ let samplesReq = 0 // chỉ nhận kết quả của lần tải ảnh mới nh�
 let shown = GRID_STEP
 const thumbUrls = new Map() // sha1 -> object URL (ảnh cần token nên không gắn thẳng vào <img src>)
 
-/** Mọi món, kèm nhóm không phải món ăn (GET /foods tối đa 30 / trang) */
-async function allFoods() {
-  const out = []
-  for (let page = 1; ; page++) {
-    const r = await realApi('/foods', { query: { include_not_dish: true, page, size: 30 }, auth: false })
-    out.push(...r.items)
-    if (out.length >= r.total || !r.items.length) return out
-  }
-}
-
 async function initSamples() {
   section(samplesEl, 'Ảnh huấn luyện', '', loadingBlock('Đang tải danh sách món…', 'py-8'))
   try {
     let base
     ;[foods, devices, base] = await Promise.all([
-      DEMO ? demoApi('/foods') : allFoods(),
+      DEMO ? demoApi('/foods') : allFoods(realApi),
       COLLECT ? api('/admin/devices', { query: { page: 1, size: 30 } }).then((r) => r.items, () => []) : [],
       initialLabels,
     ])
@@ -1016,3 +1005,5 @@ const initialLabels = loadModels()
 loadJobs()
 initSamples()
 loadCandidates()
+// bấm Quay lại từ trang Báo cáo: trình duyệt có thể đưa ra trang cũ đã nhớ, lúc đó phiên bản đang dùng có thể đã đổi
+addEventListener('pageshow', (e) => e.persisted && reloadAll())

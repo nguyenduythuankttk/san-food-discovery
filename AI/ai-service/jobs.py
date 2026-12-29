@@ -156,7 +156,7 @@ class JobRunner:
             job.update(status="Done", version=out["version"], skipped=out["skipped"], metrics=out["metrics"])
         except JobFailed as e:
             job.update(status="Failed", error=str(e), skipped=e.skipped)
-            self.log(f"[train {job['job_id']}] KHÔNG ĐẠT: {e}")
+            self.log(f"[train {job['job_id']}] không chạy được: {e}")
         except DaHuy:
             job.update(status="Failed", error=HUY_KAGGLE if job.get("kaggle_url") else HUY)
             self.log(f"[train {job['job_id']}] admin đã huỷ")

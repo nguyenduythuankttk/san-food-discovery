@@ -1,4 +1,4 @@
-AI SERVICE — NHẬN DIỆN MÓN + TRAIN THÊM MÓN (cập nhật 28/12/2026)
+AI SERVICE — NHẬN DIỆN MÓN + TRAIN THÊM MÓN (cập nhật 29/12/2026)
 
 !!! BẢO MẬT !!!
 Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI model) chỉ dành cho backend Go:
@@ -44,6 +44,7 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
 
 4. Route train thêm món (train_api.py; JSON đúng docs/huong-dan-noi-endpoint-retrain.txt, "name" món do Go điền)
   GET    /models                       version đang chạy + danh sách version
+  GET    /models/<v>/report            báo cáo số liệu của version đó, chấm cùng ảnh với version nó được train ra
   POST   /models/<v>/activate          đổi version / rollback (nạp nóng, không khởi động lại)
   GET    /samples/<food_id>            số ảnh, số nhóm, danh sách ảnh, ready / reason (đủ để train chưa: CÙNG cách kiểm
                                        của lượt train, gồm cả val >= 20, test >= 20, train >= 3 nhóm sau khi chia tập)
@@ -64,10 +65,11 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
   model_split.py    tách food30.onnx
   sample_store.py   kho ảnh, chia train / val / test THEO NHÓM (1 video = 1 nhóm)
   nguong.py         bảng ngưỡng mỗi version
-  danh_gia.py       cổng kiểm định G1–G4 + câu giải thích cho admin
+  danh_gia.py       chấm model mới cùng ảnh với model đang dùng + chọn ngưỡng (chỉ đo, không phán đạt hay không đạt)
+  bao_cao.py        báo cáo số liệu của 1 version, lưu ở models/v<N>/bao_cao.json
   train_head.py     cách A: train lại lớp cuối trên CPU
-  train_flow.py     1 lượt train cách A: dữ liệu -> train -> cổng -> version mới
-  train_kaggle.py   1 lượt train toàn bộ ảnh: gói ảnh + model -> gửi Kaggle -> chờ -> tải về, kiểm lại -> cổng -> version mới
+  train_flow.py     1 lượt train cách A: dữ liệu -> train -> chấm -> version mới + báo cáo
+  train_kaggle.py   1 lượt train toàn bộ ảnh: gói ảnh + model -> gửi Kaggle -> chờ -> tải về, kiểm lại -> version mới + báo cáo
   kaggle_train.py   phần chạy TRÊN Kaggle (PyTorch); máy này chỉ gửi nó đi, không chạy
   kaggle_cli.py     gọi công cụ dòng lệnh `kaggle`
   kaggle_chay.py    chạy `kaggle` sau khi sửa lỗi xin khoá đăng nhập muộn 30 phút của nó
@@ -78,8 +80,8 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
 
 6. Test (không cần model)
   python test_server.py && python test_reporter.py && python test_decision.py
-  python test_model_store.py && python test_sample_store.py && python test_danh_gia.py && python test_jobs.py
-  python test_train_head.py && python test_train_flow.py
+  python test_model_store.py && python test_sample_store.py && python test_danh_gia.py && python test_bao_cao.py
+  python test_jobs.py && python test_train_head.py && python test_train_flow.py
   python test_kaggle_cli.py && python test_train_kaggle.py && python test_kaggle_train.py
   (test_kaggle_train.py cần thêm torch + torchvision mới chạy phần train; thiếu thì chỉ kiểm phần còn lại)
 
@@ -95,14 +97,13 @@ Các route /samples (thêm / XOÁ ảnh), /train, /models/<v>/activate (ĐỔI m
   Image Docker không có công cụ kaggle: nút này chỉ dùng được khi chạy AI bằng Python như trên.
 
   Một lượt: gói model đang dùng + ảnh trong kho -> bộ dữ liệu RIÊNG TƯ san-du-lieu-train -> script RIÊNG TƯ
-  san-train-toan-bo chạy trên GPU -> tải model mới về -> máy này tự chấm lại -> qua cổng G1–G4 mới đổi model. Lượt không có
-  món mới thì còn phải HƠN RÕ model đang dùng (hon_ro trong train_kaggle.py). Không đạt: giữ nguyên model đang dùng.
-  - Hơn rõ = số ảnh sửa đúng thêm trừ số ảnh làm sai đạt từ 3 lần sai số trở lên trên mọi ảnh kiểm tra, hoặc từ 2 lần trên
-    riêng ảnh đã thêm vào kho. Ảnh thêm của món gốc: cứ 5 nhóm thì 1 nhóm để chấm, và phải đúng thêm ít nhất 4 ảnh ở phần đó.
+  san-train-toan-bo chạy trên GPU -> tải model mới về -> máy này chạy lại, phải ra đúng kết quả lúc train -> version mới + báo cáo.
+  - Cả 2 cách train đều KHÔNG tự đổi model đang dùng, hơn hay kém cũng ra version mới: admin đọc báo cáo (web: Huấn luyện AI ->
+    Xem báo cáo) rồi bấm "Dùng bản này". Từ 29/12/2026 không còn cổng kiểm định tự loại model kém.
+  - Ảnh thêm của món gốc: cứ 5 nhóm thì 1 nhóm để chấm, không học.
   - Muốn điểm tăng thì phải có thêm ảnh mới. Lượt 27/12/2026 chỉ thêm 132 ảnh Tàu hũ: tăng 0,84 điểm trên ảnh kiểm tra nhưng
-    giảm 0,77 điểm trên 3.250 ảnh từ nguồn khác, luật này không nhận.
-  - Model đang dùng đã học đúng bộ ảnh này ở lượt toàn bộ trước thì báo ngay, không chạy: thêm ảnh mới rồi hãy bấm lại.
-    (Muốn train lại cùng bộ ảnh với thông số khác thì quay về version trước rồi bấm.)
+    giảm 0,77 điểm trên 3.250 ảnh từ nguồn khác. Báo cáo ghi rõ mức chênh có thể chỉ là may rủi hay không: đọc trước khi đổi.
+  - Đã có version học đúng bộ ảnh này từ model đang dùng thì báo ngay, không chạy: đọc báo cáo của version đó hoặc thêm ảnh mới.
   - Ảnh khách quét KHÔNG gửi đi. Muốn gửi: ghi tên Kaggle vào trang quyền riêng tư (Server/routes/privacy.html) trước, rồi
     mới bật KAGGLE_GUI_ANH_SCAN trong config.py. Tập test của món mới cũng không gửi, để dành cho số liệu báo cáo.
   - Điều khoản Kaggle: tài khoản của ai người đó dùng, phi thương mại. 30VNFoods: CC BY-NC-SA 4.0.

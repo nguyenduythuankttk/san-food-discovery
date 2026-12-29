@@ -1,4 +1,4 @@
-"""Kiểm bảng ngưỡng + cổng G1–G4 bằng số giả, không cần model: python test_danh_gia.py"""
+"""Kiểm bảng ngưỡng + điểm model mới so với model đang chạy bằng số giả, không cần model: python test_danh_gia.py"""
 import numpy as np
 
 import config
@@ -37,10 +37,6 @@ def make_case(old_correct, new_correct_old, new_food_correct, n_per=40, n_new=25
     return one_hot_probs(pc, 3, cc), nhan_cu, one_hot_probs(pm, 4, cm), nhan_moi, y, goc
 
 
-def check(res, id_):
-    return next(c for c in res["checks"] if c["id"] == id_)["pass"]
-
-
 if __name__ == "__main__":
     # ---------- bảng ngưỡng ----------
     probs = np.array([[0.9, 0.1], [0.7, 0.3], [0.55, 0.45], [0.2, 0.8]])
@@ -59,50 +55,22 @@ if __name__ == "__main__":
           {"t": 0.65, "coverage": 0.8008, "acc_kept": 0.9563058589870904, "kept": 2014}]
     assert chon_nguong(v1, config.NGUONG_MUC_TIEU, config.NGUONG_MIN, config.NGUONG_MAX) == 0.6
 
-    # ---------- đạt cả 4 ----------
+    # ---------- thêm 1 món mới: điểm 30 món gốc trước / sau, điểm món mới, ngưỡng chọn từ chính các ảnh này ----------
     full = {"a": 36, "b": 35, "c": 36}
-    r = danh_gia(*make_case(full, full, 24), config)
-    assert r["pass"] and not r["messages"], r["messages"]
-    assert r["foods"][0]["label"] == "x" and abs(r["foods"][0]["top1"] - 24 / 25) < 1e-9
-    assert config.NGUONG_MIN <= r["threshold"] <= config.NGUONG_MAX
-
-    # ---------- G1 trượt: 30 món gốc giảm 5 điểm tổng ----------
     r = danh_gia(*make_case(full, {"a": 32, "b": 33, "c": 36}, 24), config)
-    assert not check(r, "G1") and check(r, "G3"), r["checks"]
-    assert any("30 món gốc" in m and "Món mới đang lấn" in m for m in r["messages"])
-    # train lại mà không thêm món nào: không đổ lỗi cho món mới
-    pc, nc, pm, _, yv, goc = make_case(full, {"a": 32, "b": 33, "c": 36}, 0, n_new=0)
-    r = danh_gia(pc, nc, pm[:, :3], nc, yv, goc, config)
-    assert not check(r, "G1") and not any("Món mới" in m for m in r["messages"]), r["messages"]
+    assert set(r) == {"base_top1_cu", "base_top1_moi", "foods", "cu", "threshold", "threshold_table"}, "chỉ đo, không phán đạt hay không"
+    assert abs(r["base_top1_cu"] - 107 / 120) < 1e-9 and abs(r["base_top1_moi"] - 101 / 120) < 1e-9, r
+    assert r["foods"] == [{"label": "x", "n": 25, "top1": 24 / 25}], r["foods"]
+    assert [(m["label"], m["n"], m["top1_cu"], m["top1_moi"]) for m in r["cu"]] == [
+        ("a", 40, 0.9, 0.8), ("b", 40, 0.875, 0.825), ("c", 40, 0.9, 0.9)], r["cu"]  # món giảm nhiều nhất đứng đầu
+    assert config.NGUONG_MIN <= r["threshold"] <= config.NGUONG_MAX and len(r["threshold_table"]) == len(config.NGUONG_BUOC)
 
-    # ---------- G2 (giới hạn 10 điểm từ 27/11): b tụt đúng 10 điểm -> đạt; tụt 12,5 điểm -> trượt (G1 vẫn đạt do trung bình) ----------
-    cfg = type("C", (), {k: getattr(config, k) for k in dir(config) if k.isupper()})
-    cfg.G1_GIAM_TOI_DA = 5.0
-    assert config.G2_GIAM_TOI_DA == 10.0
-    r = danh_gia(*make_case(full, {"a": 36, "b": 31, "c": 36}, 24), cfg, names={"b": "Bánh khọt"})
-    assert check(r, "G2"), r["checks"]
-    r = danh_gia(*make_case(full, {"a": 36, "b": 30, "c": 36}, 24), cfg, names={"b": "Bánh khọt"})
-    assert check(r, "G1") and not check(r, "G2"), r["checks"]
-    cau = next(m for m in r["messages"] if "Bánh khọt tụt" in m)
-    assert "thêm ảnh khác biệt" in cau and "cách B" not in cau, cau  # admin không biết "cách B / C" là gì
-
-    # ---------- G3 trượt: món mới 18/25 = 72% ----------
-    r = danh_gia(*make_case(full, full, 18), config, names={"x": "Tàu hũ"})
-    assert not check(r, "G3"), r["checks"]
-    assert any(m.startswith("Tàu hũ đạt 72% trên 25 ảnh") for m in r["messages"]), r["messages"]
-
-    # ---------- G3 trượt vì quá ít ảnh kiểm tra ----------
-    r = danh_gia(*make_case(full, full, 10, n_new=12), config, names={"x": "Tàu hũ"})
-    assert not check(r, "G3") and any("chỉ có 12 ảnh kiểm tra" in m for m in r["messages"]), r["messages"]
-
-    # ---------- G4 trượt: model mới kém tự tin (mọi xác suất 0.35) ----------
+    # ---------- model mới kém tự tin (mọi xác suất 0,35): vẫn chấm, ngưỡng lên mức chặt nhất ----------
     pc, nc, pm, nm, yv, goc = make_case(full, full, 24)
-    pm_low = one_hot_probs(pm.argmax(1), 4, 0.35)
-    r = danh_gia(pc, nc, pm_low, nm, yv, goc, config)
-    assert not check(r, "G4") and any("Chưa rõ" in m for m in r["messages"]), r["checks"]
+    assert danh_gia(pc, nc, one_hot_probs(pm.argmax(1), 4, 0.35), nm, yv, goc, config)["threshold"] == config.NGUONG_MAX
 
-    # ---------- lượt chỉ thêm ảnh, không món mới: G3 bỏ qua ----------
+    # ---------- lượt chỉ thêm ảnh, không có món mới ----------
     pc, nc, _, _, yv, goc = make_case(full, full, 0, n_new=0)
     r = danh_gia(pc, nc, pc, nc, yv, goc, config)
-    assert r["pass"] and r["foods"] == [], r["checks"]
+    assert r["foods"] == [] and r["base_top1_cu"] == r["base_top1_moi"], r
     print("test_danh_gia: đạt")

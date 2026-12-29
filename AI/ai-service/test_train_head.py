@@ -53,6 +53,10 @@ if __name__ == "__main__":
     W2, b2, info2 = train_head.fit(Xn, yn, Xnv, ynv, W, b, 4, cfg)
     assert info2["val_top1"] >= 0.99 and info2["val_top1"] >= info2["val_top1_start"], info2
     assert info2["init"] == "mean" and info2["n_train"] == len(yn)
+    # đường học cho báo cáo: vòng 0 = trước khi học, mỗi vòng [vòng, loss, top-1, top-1 cân bằng]
+    h = info2["history"]
+    assert h[0] == [0, None, info2["val_top1_start"], info2["val_top1_balanced_start"]] and len(h) == info2["iterations"] + 1
+    assert h[info2["best_iteration"]][2:] == [info2["val_top1"], info2["val_top1_balanced"]] and h[-1][1] < h[1][1], h[:2]
 
     # trọng số lớp: lớp ít ảnh nặng hơn; trung bình theo ảnh = 1
     w = train_head.trong_so_lop(yn, 4)

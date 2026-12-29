@@ -57,6 +57,7 @@ func TestInternalKey(t *testing.T) {
 	c.ResetFrames(ctx, 1)
 	c.Models(ctx)
 	c.ActivateModel(ctx, 2)
+	c.ModelReport(ctx, 2)
 	c.Samples(ctx, 3)
 	c.AddSamples(ctx, 3, "pho", "", "image/jpeg", []byte("x"))
 	c.SampleImage(ctx, 3, "abc")
@@ -64,7 +65,7 @@ func TestInternalKey(t *testing.T) {
 	c.Train(ctx, 4, nil, "head")
 	c.TrainStatus(ctx, 4)
 	c.CancelTrain(ctx, 4)
-	if len(seen) != 12 {
+	if len(seen) != 13 {
 		t.Fatalf("mới thử %d route: %v", len(seen), seen)
 	}
 	for route, key := range seen {
@@ -87,7 +88,8 @@ func TestWrongKeyIsUnavailable(t *testing.T) {
 }
 
 // Ngưỡng model đang chạy (phiên quét báo cho app): chưa biết thì hỏi GET /models rồi nhớ; dự đoán gửi ngưỡng thì nhớ ngưỡng
-// đó; activate / lượt train Done (AI đã đổi version) thì quên, lần sau hỏi lại. AI tắt: nil (nơi gọi dùng AI_MIN_CONFIDENCE).
+// đó; activate thì quên, lần sau hỏi lại. Lượt train Done không đổi model đang chạy nên giữ ngưỡng đã nhớ. AI tắt: nil (nơi gọi
+// dùng AI_MIN_CONFIDENCE).
 func TestThreshold(t *testing.T) {
 	var current, models atomic.Int32
 	current.Store(1)
@@ -132,7 +134,7 @@ func TestThreshold(t *testing.T) {
 	if _, err := c.TrainStatus(ctx, 5); err != nil {
 		t.Fatal(err)
 	}
-	check("sau luot train Done", 0.4, 3)
+	check("sau luot train Done", 0.4, 2)
 
 	ai.Close()
 	if got := New(ai.URL).Threshold(ctx); got != nil {

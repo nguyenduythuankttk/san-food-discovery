@@ -39,16 +39,6 @@ MIN_ANH, MIN_NHOM = 100, 5        # món "đủ để train"
 MIN_VAL = MIN_TEST = 20           # ảnh tối thiểu của tập val / test món mới (mỗi tập >= 1 nhóm riêng)
 MIN_NHOM_TRAIN = 3
 
-# Cổng kiểm định (danh_gia.py)
-G1_GIAM_TOI_DA = 1.5    # điểm %: top-1 val 30 món gốc giảm tối đa so với version đang chạy
-# điểm %: top-1 val TỪNG món cũ giảm tối đa. Nới 5 -> 10 (Wang chốt 27/11): cách A không học lại "mắt nhìn", món mới giống
-# 1 món cũ (tàu hũ / bánh đúc: lượt 27/11 bánh đúc 70% -> 61%) thì món cũ đó tụt vài ảnh; chưa kịp làm cách B / C.
-# Đổi lại món cũ giống món mới có thể bị nhận nhầm nhiều hơn; G1 (30 món gốc tổng) vẫn chặn ở 1,5 điểm.
-G2_GIAM_TOI_DA = 10.0
-G3_TOP1_TOI_THIEU = 0.80  # top-1 val từng món mới, trên >= MIN_VAL ảnh
-G4_ACC_KEPT_TOI_THIEU = 0.93
-G4_COVERAGE_TOI_THIEU = 0.75
-
 # Tăng cường dữ liệu (tang_cuong.py): mỗi ảnh món mới sinh thêm ngần này bản lúc thêm vào kho (0 = tắt)
 SO_BAN_TANG_CUONG = 5
 TRAIN_DUNG_TANG_CUONG = True  # False = train chỉ bản gốc (thí nghiệm E4), không cần thêm ảnh lại
