@@ -1,14 +1,14 @@
 [versions]
-agp = "9.3.3"
-kotlin = "2.2.10"
-composeBom = "2026.02.01"
+agp = "9.5.3"
+kotlin = "2.5.0"
+composeBom = "2026.12.00"
 vietmap = "4.1.1"
 activityCompose = "1.13.0"
 junit = "4.13.2"
 codeScanner = "16.1.0"
 credentials = "1.6.0"
-googleId = "1.2.0"
-zxing = "3.5.4" # chỉ sinh ảnh mã QR quán cho chủ quán (Quán của tôi); quét QR vẫn dùng code-scanner
+googleId = "1.2.1"
+zxing = "3.6.0" # chỉ sinh ảnh mã QR quán cho chủ quán (Quán của tôi); quét QR vẫn dùng code-scanner
 camerax = "1.6.2" # CameraX ổn định 26/08/2026; phụ thuộc Compose UI 1.7.8 / Kotlin 2.1.20, không kéo nâng (đã duyệt 14/11)
 lifecycle = "2.9.4" # trùng bản lifecycle activity-compose 1.13.0 đang kéo vào (app-v2)
 
@@ -24,8 +24,8 @@ androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "l
 vietmap = { group = "com.github.vietmap-company", name = "maps-sdk-android", version.ref = "vietmap" }
 vietmap-geojson = { group = "com.github.vietmap-company", name = "vietmap-services-geojson-android", version = "1.0.0" }
 vietmap-turf = { group = "com.github.vietmap-company", name = "vietmap-services-turf-android", version = "1.0.2" }
-okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version = "4.12.0" }
-gson = { group = "com.google.code.gson", name = "gson", version = "2.11.0" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version = "5.5.1" }
+gson = { group = "com.google.code.gson", name = "gson", version = "2.15.0" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
